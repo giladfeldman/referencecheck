@@ -28,6 +28,9 @@ import axios, { AxiosError } from 'axios';
 import { crossrefGet } from '../http/crossref.js';
 import { formatDateParts } from '../util/normalize.js';
 import { sameDoi } from '../abstract/index.js';
+import { DOI_SHAPE } from '../util/normalize.js';
+import { europePmcDoiQuery } from '../util/unavailable.js';
+import { log } from '../util/log.js';
 
 export interface ExpressionOfConcernIssue {
   type: 'expression-of-concern';
@@ -139,8 +142,16 @@ async function checkCrossrefForEOC(doi: string): Promise<EocSourceOutcome> {
     if (!data || typeof data !== 'object' || Array.isArray(data)) {
       return malformed('Crossref 200 without a work record');
     }
-
-    const updates: any[] = Array.isArray(data['updated-by']) ? data['updated-by'] : [];
+    // A record of another work is no answer about this one (v0.4.0 consult, Sol B1).
+    if (DOI_SHAPE.test(doi) && !sameDoi(data.DOI, doi)) {
+      return malformed(`Crossref record is for another DOI (${String(data.DOI).slice(0, 80)})`);
+    }
+    // A present `updated-by` that is not a list is unreadable, not "no notices" (Sol B4).
+    const rawUpdates = data['updated-by'];
+    if (rawUpdates !== undefined && rawUpdates !== null && !Array.isArray(rawUpdates)) {
+      return malformed('Crossref updated-by is not a list');
+    }
+    const updates: any[] = Array.isArray(rawUpdates) ? rawUpdates : [];
     // Any case, like the correction and retraction readers (final review 2026-11-20).
   const eocs = updates.filter((u) => typeof u?.type === 'string' && u.type.toLowerCase() === 'expression_of_concern');
     if (eocs.length === 0) return { status: 'clean' };
@@ -177,7 +188,7 @@ async function checkCrossrefForEOC(doi: string): Promise<EocSourceOutcome> {
   } catch (error: any) {
     const outcome = classifyEocError(error, 'not_indexed');
     if (outcome.status === 'unavailable' && outcome.reason === 'server_error') {
-      console.warn(`Error checking CrossRef for EOC on ${doi}:`, error?.message ?? error);
+      log.warn(`Error checking CrossRef for EOC on ${doi}:`, error?.message ?? error);
     }
     return outcome;
   }
@@ -199,7 +210,7 @@ async function checkPubmedForEOC(doi: string): Promise<EocSourceOutcome> {
   try {
     const response = await axios.get('https://www.ebi.ac.uk/europepmc/webservices/rest/search', {
       params: {
-        query: `DOI:"${doi}"`,
+        query: europePmcDoiQuery(doi),
         format: 'json',
         pageSize: 1,
         resultType: 'core',
@@ -241,28 +252,20 @@ async function checkPubmedForEOC(doi: string): Promise<EocSourceOutcome> {
   } catch (error) {
     const outcome = classifyEocError(error);
     if (outcome.status === 'unavailable' && outcome.reason === 'server_error') {
-      console.warn(`Error checking PubMed for EOC on ${doi}:`, (error as Error)?.message ?? error);
+      log.warn(`Error checking PubMed for EOC on ${doi}:`, (error as Error)?.message ?? error);
     }
     return outcome;
   }
 }
 
 /**
- * Check a list of known expression of concern DOIs.
- *
- * Not implemented — there is no maintained list wired up. It reports `clean`
- * rather than `unavailable` because a list that does not exist cannot be
- * unreachable, and marking every reference incomplete over an unimplemented
- * source would make `complete` permanently false and therefore meaningless.
+ * The sources asked, every one of which performs a real lookup. A third source, `KnownList`,
+ * was listed here until 0.5.0: it performed no lookup and always answered `clean`, so it was
+ * named in `sourcesChecked` without having checked anything. It is removed, not stubbed.
  */
-async function checkKnownEOCList(_doi: string): Promise<EocSourceOutcome> {
-  return { status: 'clean' };
-}
-
 const SOURCES: Array<{ name: string; check: (doi: string) => Promise<EocSourceOutcome> }> = [
   { name: 'CrossRef', check: checkCrossrefForEOC },
   { name: 'PubMed', check: checkPubmedForEOC },
-  { name: 'KnownList', check: checkKnownEOCList },
 ];
 
 /**

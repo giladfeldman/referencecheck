@@ -117,6 +117,7 @@ import type { MetadataCredentials } from '../http/credentials.js';
 import { cleanDoiInput, DOI_SHAPE, formatDateParts } from '../util/normalize.js';
 import { isShortFormDoi } from '../doi/doiShape.js';
 import { DEFAULT_POLITE_EMAIL } from '../http/credentials.js';
+import { log } from '../util/log.js';
 
 export type RetractionUnavailableReason =
   | 'rate_limited'
@@ -401,9 +402,16 @@ function classifyRequestFailure(
     // answer; a parked or misrouted host's HTML 404 is no answer (v0.3.0 review 12).
     if (source === 'openretractions') {
       const body = error?.response?.data;
-      return body && typeof body === 'object' && !Array.isArray(body)
-        ? null
-        : { source, reason: 'server_error', detail: '404 without a JSON body' };
+      if (!body || typeof body !== 'object' || Array.isArray(body)) {
+        return { source, reason: 'server_error', detail: '404 without a JSON body' };
+      }
+      // A gateway's own JSON 404 ({"message": "Route not found"}) is about the route, not the
+      // DOI: no answer (v0.4.0 consult, Sol D1).
+      const said = [body.message, body.error].filter((x) => typeof x === 'string').join(' ');
+      if (/\b(?:route|endpoint|path|gateway|resource)\b/i.test(said)) {
+        return { source, reason: 'server_error', detail: `404 from the gateway: ${said.slice(0, 80)}` };
+      }
+      return null;
     }
     return { source, reason: 'not_indexed', detail: '404' };
   }
@@ -481,6 +489,27 @@ function relationDate(relation: any): string | undefined {
   return datePartsToString({ 'date-parts': [parts] }) ?? formatDateParts(parts);
 }
 
+/**
+ * Order two notices by date, earliest first, at the precision both carry. A year-only notice
+ * is not "January 1": against a dated notice of the same year it cannot be ordered, and the
+ * notice whose date is known to the day is taken first (before 0.5.0 the year-only one sorted
+ * first as Jan 1, v0.4.0 consult). Exact date-times on both sides are compared as instants; a
+ * notice with no readable date sorts last.
+ */
+function compareRelationDates(a: any, b: any): number {
+  const ka = relationSortKey(a);
+  const kb = relationSortKey(b);
+  const exact = (r: any) => Number.isFinite(Date.parse(String(r?.updated?.['date-time'] ?? r?.date?.['date-time'] ?? '')));
+  if (exact(a) && exact(b)) return ka - kb;
+  const pa = parsePartialDate(relationDate(a));
+  const pb = parsePartialDate(relationDate(b));
+  if (!pa || !pb) return pa ? -1 : pb ? 1 : 0;
+  const order = comparePartialDates(pa, pb);
+  if (order !== 'same_period') return order;
+  const precision = (p: PartialDate) => (p.d !== undefined ? 3 : p.m !== undefined ? 2 : 1);
+  return precision(pb) - precision(pa);
+}
+
 /** Sortable form of a relation's date, for picking the earliest notice. */
 function relationSortKey(relation: any): number {
   const ts = relation?.updated?.['date-time'] ?? relation?.date?.['date-time'];
@@ -531,7 +560,7 @@ function findRetractionRelation(
       UPDATE_TYPES_BY_SEVERITY.indexOf(a.type) - UPDATE_TYPES_BY_SEVERITY.indexOf(b.type);
     if (bySeverity !== 0) return bySeverity;
     if (a.dateUsable !== b.dateUsable) return a.dateUsable ? -1 : 1;
-    return relationSortKey(a.relation) - relationSortKey(b.relation);
+    return compareRelationDates(a.relation, b.relation);
   });
   return candidates[0];
 }
@@ -597,6 +626,16 @@ function isWorkRecord(message: unknown): message is Record<string, any> {
 }
 
 /** DOI-shaped: `10.<digits>/<suffix>` or the short form `10/<token>`. */
+/**
+ * A work record that is the record OF `doi`. A 200 carrying another work's record (Sol B1,
+ * v0.4.0 consult) is no answer about this DOI. A shortDOI cannot be compared (Crossref answers
+ * with the full DOI), so only the record shape is checked for one.
+ */
+function isWorkRecordFor(message: unknown, doi: string): message is Record<string, any> {
+  if (!isWorkRecord(message)) return false;
+  return !DOI_SHAPE.test(doi) || sameDoiLoose(String(message.DOI), doi);
+}
+
 /** The shared DOI shape (`DOI_SHAPE`) or a shortDOI: one reader for the whole library. */
 function isDoiShaped(doi: string): boolean {
   return DOI_SHAPE.test(doi) || isShortFormDoi(doi);
@@ -630,7 +669,10 @@ function validPartialDate(y: number, m?: number, d?: number): PartialDate | null
  */
 function parsePartialDate(value: unknown): PartialDate | null {
   if (typeof value !== 'string') return null;
-  const m = /^\s*(\d{4})(?:-(\d{1,2})(?:-(\d{1,2}))?)?(?:T[\d:.]+(?:Z|[+-]\d{2}:?\d{2})?)?\s*$/.exec(
+  // The time part of a date-time is read only to be valid (00-23 hours, 00-59 minutes and
+  // seconds, a real offset) and is then dropped: before 0.5.0 any digits, colons and dots
+  // ("T99:99") were accepted (Sonnet D1).
+  const m = /^\s*(\d{4})(?:-(\d{1,2})(?:-(\d{1,2}))?)?(?:T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z|[+-](?:[01]\d|2[0-3]):?[0-5]\d)?)?\s*$/.exec(
     value
   );
   if (!m) return null;
@@ -646,6 +688,8 @@ function datePartsToString(field: any): string | null {
   const parts = field?.['date-parts']?.[0];
   if (!Array.isArray(parts) || parts.length === 0) return null;
   const [y, m, d] = parts;
+  // A day with no month ([[2022, null, 42]]) is not a date: before 0.5.0 it read as "2022" (Sol D3).
+  if (m == null && d != null) return null;
   const valid = validPartialDate(y, m ?? undefined, m == null ? undefined : d ?? undefined);
   if (!valid) return null;
   return formatPartialDate(valid);
@@ -712,11 +756,11 @@ export async function resolveCitingPublicationDate(
       creds
     );
     const message = res?.data?.message;
-    if (res?.status !== 200 || !isWorkRecord(message)) {
+    if (res?.status !== 200 || !isWorkRecordFor(message, clean)) {
       return {
         unavailable: {
           reason: 'server_error',
-          detail: res?.status === 200 ? '200 without a work record' : String(res?.status),
+          detail: res?.status === 200 ? '200 without a work record of this DOI' : String(res?.status),
         },
       };
     }
@@ -962,7 +1006,7 @@ async function getWork(doi: string, creds?: MetadataCredentials): Promise<Lookup
       creds
     );
     const message = res?.data?.message;
-    if (res?.status !== 200 || !isWorkRecord(message)) {
+    if (res?.status !== 200 || !isWorkRecordFor(message, doi)) {
       return { ok: false, reason: 'malformed_response', detail: `crossref ${doi}` };
     }
     return { ok: true, value: message };
@@ -991,7 +1035,7 @@ async function getLabsUpdates(doi: string, creds?: MetadataCredentials): Promise
       creds
     );
     const message = res?.data?.message;
-    if (res?.status !== 200 || !isWorkRecord(message)) {
+    if (res?.status !== 200 || !isWorkRecordFor(message, doi)) {
       return { ok: false, reason: 'malformed_response', detail: 'crossref-labs' };
     }
     const block = message['cr-labs-updates'];
@@ -1279,7 +1323,7 @@ async function lookupRetraction(
         error.code !== 'EAI_AGAIN' &&
         error.response?.status !== 404
       ) {
-        console.warn('OpenRetractions check failed:', error.message);
+        log.warn('OpenRetractions check failed:', error.message);
       }
     }
   }
@@ -1300,6 +1344,13 @@ async function lookupRetraction(
         // body, a list, a record without a DOI) is not Crossref's answer: before,
         // `?? {}` read it as a work with no retraction, so it counted as checked-clean.
         sourcesUnavailable.push({ source: 'crossref', reason: 'server_error', detail: '200 without a work record' });
+      } else if (crossrefResponse.status === 200 && !isWorkRecordFor(message, cleanDOI)) {
+        // Another work's record says nothing about this one (Sol B1).
+        sourcesUnavailable.push({ source: 'crossref', reason: 'server_error', detail: `200 with the record of another DOI (${String(message.DOI).slice(0, 80)})` });
+      } else if (crossrefResponse.status === 200 && message['updated-by'] != null && !Array.isArray(message['updated-by'])) {
+        // A present `updated-by` that is not a list cannot be read; before 0.5.0 it read as
+        // "no notices" and the work as clean (Sol B4).
+        sourcesUnavailable.push({ source: 'crossref', reason: 'server_error', detail: '200 with an updated-by that is not a list' });
       } else if (crossrefResponse.status === 200) {
         sourcesChecked.push('crossref');
 
@@ -1387,7 +1438,7 @@ async function lookupRetraction(
 
       // Only log unexpected errors (5xx server errors)
       if (error.response?.status && error.response.status >= 500) {
-        console.warn('Crossref retraction check failed:', error.message);
+        log.warn('Crossref retraction check failed:', error.message);
       }
     }
   }

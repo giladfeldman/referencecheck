@@ -12,10 +12,12 @@ import { cleanDoiInput, DOI_SHAPE, SHORT_DOI } from '../util/normalize.js';
 import { doiRegistrant } from './registrants.js';
 
 /**
- * Heuristic: returns true if `doi` looks malformed/truncated. Replication
- * lookup must skip these — the doi plugin owns DOI validity reporting, and
- * passing a partial DOI (e.g. '10.1037/0', '10.1146/annurev') to CrossRef
- * yields meaningless results that contaminate replication output.
+ * True when `doi` is not DOI-shaped at all: empty, or neither the full shape
+ * (`10.<registrant>/<suffix>`, `DOI_SHAPE`) nor a shortDOI (`10/<token>`).
+ *
+ * It is a SHAPE test only. A truncated DOI that still has the shape, such as
+ * '10.1037/0' or '10.1146/annurev', is NOT flagged: whether such a DOI names a
+ * work is for `validateDOI` (Crossref, then the doi.org resolver) to answer.
  */
 export function isMalformedDoi(doi: string): boolean {
   if (typeof doi !== 'string') return true;

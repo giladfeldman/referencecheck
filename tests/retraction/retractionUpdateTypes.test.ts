@@ -11,7 +11,20 @@
  * Watched failing first against commit 91d11c8 (the first cut of v0.1.4).
  */
 import { describe, it, expect, jest, beforeEach } from '@jest/globals';
-import { crossrefFixture as fixture } from '../fixtures/crossrefFixture.js';
+import { crossrefFixture } from '../fixtures/crossrefFixture.js';
+
+/**
+ * A recorded record is the record of ONE DOI, and from 0.5.0 a record of another DOI is no answer
+ * (v0.4.0 consult, Sol B1). So each test asks about the DOI of the record it serves: `servedDoi()`
+ * is that DOI, or the file's own placeholder DOI when no record was served.
+ */
+let lastServedDoi: string | undefined;
+const fixture = (name: string) => {
+  const body = crossrefFixture(name);
+  lastServedDoi = body.data?.message?.DOI;
+  return body;
+};
+const servedDoi = () => lastServedDoi ?? DOI;
 
 const crossrefGetMock = jest.fn<any>();
 const axiosGetMock = jest.fn<any>();
@@ -49,6 +62,7 @@ const checkRetractionDetailed = mod.checkRetractionDetailed as (
 const DOI = '10.1000/abc';
 
 beforeEach(() => {
+  lastServedDoi = undefined;
   crossrefGetMock.mockReset();
   axiosGetMock.mockReset();
 });
@@ -61,7 +75,7 @@ describe('a withdrawn or removed paper is not a clean reference', () => {
     // publisher has pulled.
     crossrefGetMock.mockResolvedValue(fixture('withdrawn-cochrane.json'));
 
-    const r = await checkRetraction(DOI);
+    const r = await checkRetraction(servedDoi());
 
     expect(r.isRetracted).toBe(true);
     expect(r.retractionType).toBe('withdrawal');
@@ -71,7 +85,7 @@ describe('a withdrawn or removed paper is not a clean reference', () => {
   it('a withdrawal listed alongside an erratum is still found', async () => {
     crossrefGetMock.mockResolvedValue(fixture('withdrawn-with-erratum.json'));
 
-    const r = await checkRetraction(DOI);
+    const r = await checkRetraction(servedDoi());
 
     expect(r.isRetracted).toBe(true);
     expect(r.retractionType).toBe('withdrawal');
@@ -82,7 +96,7 @@ describe('a withdrawn or removed paper is not a clean reference', () => {
     // withdrawal of any kind. Position-based selection gets this wrong.
     crossrefGetMock.mockResolvedValue(fixture('removed-elsevier.json'));
 
-    const r = await checkRetraction(DOI);
+    const r = await checkRetraction(servedDoi());
 
     expect(r.isRetracted).toBe(true);
     expect(r.retractionType).toBe('removal');
@@ -92,7 +106,7 @@ describe('a withdrawn or removed paper is not a clean reference', () => {
     // Two-sided. Widening the type list must not make everything positive.
     crossrefGetMock.mockResolvedValue(fixture('not-retracted.json'));
 
-    const r = await checkRetraction(DOI);
+    const r = await checkRetraction(servedDoi());
 
     expect(r.isRetracted).toBe(false);
     expect(r.retractionType).toBeUndefined();
@@ -106,7 +120,7 @@ describe('the verdict is the most severe notice, not the first one deposited', (
     // retraction" understates a full retraction to the reader.
     crossrefGetMock.mockResolvedValue(fixture('multi-update-severity.json'));
 
-    const r = await checkRetraction(DOI);
+    const r = await checkRetraction(servedDoi());
 
     expect(r.isRetracted).toBe(true);
     expect(r.retractionType).toBe('retraction');
@@ -120,7 +134,7 @@ describe('the verdict is the most severe notice, not the first one deposited', (
     // earliest date dated the retraction 15 months too early.
     crossrefGetMock.mockResolvedValue(fixture('multi-retraction-dates.json'));
 
-    const r = await checkRetraction(DOI);
+    const r = await checkRetraction(servedDoi());
 
     expect(r.retractionDate).toBe('2022-12-06');
     expect(r.retractionNoticeUrl).toBeUndefined(); // both entries name the article itself
@@ -134,7 +148,7 @@ describe('the title fallback catches the forms publishers actually use', () => {
     // ALL-CAPS-only rule reported it clean.
     crossrefGetMock.mockResolvedValue(fixture('retracted-title-case.json'));
 
-    const r = await checkRetraction(DOI);
+    const r = await checkRetraction(servedDoi());
 
     expect(r.isRetracted).toBe(true);
     expect(r.retractionType).toBe('retraction');
@@ -143,7 +157,7 @@ describe('the title fallback catches the forms publishers actually use', () => {
   it('Spandidos "[Retracted] …" with an empty updated-by is caught', async () => {
     crossrefGetMock.mockResolvedValue(fixture('retracted-bracketed.json'));
 
-    const r = await checkRetraction(DOI);
+    const r = await checkRetraction(servedDoi());
 
     expect(r.isRetracted).toBe(true);
     expect(r.retractionType).toBe('retraction');
@@ -156,7 +170,7 @@ describe('the title fallback catches the forms publishers actually use', () => {
     // author is a false claim about their bibliography.
     crossrefGetMock.mockResolvedValue(fixture('withdrawn-preprint.json'));
 
-    const r = await checkRetraction(DOI);
+    const r = await checkRetraction(servedDoi());
 
     expect(r.isRetracted).toBe(true);
     expect(r.retractionType).toBe('withdrawal');
@@ -169,7 +183,7 @@ describe('the title fallback catches the forms publishers actually use', () => {
     // field called `retractionDate` — a wrong number straight into a report.
     crossrefGetMock.mockResolvedValue(fixture('retracted-title-case.json'));
 
-    const r = await checkRetraction(DOI);
+    const r = await checkRetraction(servedDoi());
 
     expect(r.isRetracted).toBe(true);
     expect(r.retractionDate).toBeUndefined();
@@ -181,7 +195,7 @@ describe('the title fallback catches the forms publishers actually use', () => {
     // paper, and widening the marker must not catch it.
     crossrefGetMock.mockResolvedValue(fixture('about-retraction-not-retracted.json'));
 
-    const r = await checkRetraction(DOI);
+    const r = await checkRetraction(servedDoi());
 
     expect(r.isRetracted).toBe(false);
   });
@@ -189,7 +203,7 @@ describe('the title fallback catches the forms publishers actually use', () => {
   it('CONTROL: a retraction NOTICE is still not reported as a retracted paper', async () => {
     crossrefGetMock.mockResolvedValue(fixture('retraction-notice.json'));
 
-    const r = await checkRetraction(DOI);
+    const r = await checkRetraction(servedDoi());
 
     expect(r.isRetracted).toBe(false);
   });
@@ -204,7 +218,7 @@ describe('a Crossref 404 is not a clean bill of health', () => {
     // complete clean.
     crossrefGetMock.mockRejectedValue(httpError(404));
 
-    const d = await checkRetractionDetailed(DOI);
+    const d = await checkRetractionDetailed(servedDoi());
 
     expect(d.retraction.isRetracted).toBe(false);
     expect(d.retraction.checked).toBe(false);
@@ -225,7 +239,7 @@ describe('a Crossref 404 is not a clean bill of health', () => {
     axiosGetMock.mockRejectedValue(notIndexed);
     crossrefGetMock.mockResolvedValue(fixture('not-retracted.json'));
 
-    const r = await checkRetraction(DOI, { sources: ['openretractions', 'crossref'] });
+    const r = await checkRetraction(servedDoi(), { sources: ['openretractions', 'crossref'] });
 
     expect(r.checked).toBe(true);
     expect(r.sourcesChecked.sort()).toEqual(['crossref', 'openretractions']);
@@ -237,7 +251,7 @@ describe('a check that consulted nothing is not a check', () => {
   it('sources: [] is UNCHECKED, not a confident clean', async () => {
     // Returned `checked: true, complete: true, sourcesChecked: []` — a clean
     // bill of health from consulting no source at all.
-    const d = await checkRetractionDetailed(DOI, { sources: [] });
+    const d = await checkRetractionDetailed(servedDoi(), { sources: [] });
 
     expect(d.retraction.isRetracted).toBe(false);
     expect(d.retraction.checked).toBe(false);
@@ -251,7 +265,7 @@ describe('a check that consulted nothing is not a check', () => {
     // reaches neither array would compute `checked: true` off an empty list.
     crossrefGetMock.mockResolvedValue({ status: 204, data: {} });
 
-    const r = await checkRetraction(DOI);
+    const r = await checkRetraction(servedDoi());
 
     expect(r.checked).toBe(false);
     expect(r.sourcesUnavailable).toEqual([

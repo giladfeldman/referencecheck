@@ -145,9 +145,11 @@ export function doiForUrl(doi: string | null | undefined): string {
 }
 
 /**
- * Fold text for similarity matching: Unicode-aware. Accents are removed by decomposition
- * (Müller -> muller), every letter and digit of every script is kept (Иванов stays
- * иванов), all other characters become one space.
+ * Fold text for similarity matching: Unicode-aware. Accents on Latin, Greek and Cyrillic
+ * letters are removed by decomposition (Müller -> muller, й -> и); every letter, digit and
+ * combining mark of every other script is kept, recomposed (が stays が, not か; the Devanagari
+ * vowel sign in हिंदी stays). Before 0.5.0 every combining mark was dropped, so が matched か
+ * and Indic words lost their vowels (review r3 2026-11-19). All other characters become one space.
  */
 const FOLD_EXTRA: Record<string, string> = { 'ø': 'o', 'ł': 'l', 'ß': 'ss', 'đ': 'd', 'ı': 'i', 'æ': 'ae', 'œ': 'oe', 'þ': 'th' };
 
@@ -155,11 +157,12 @@ export function foldForMatch(text: string | null | undefined): string {
   if (typeof text !== 'string') return '';
   return text
     .normalize('NFKD')
-    .replace(/\p{M}+/gu, '')
+    .replace(/([\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}])\p{M}+/gu, '$1')
+    .normalize('NFC')
     .toLowerCase()
     // Letters NFKD does not decompose: Østergaard, Łukasz, Straße, Đorđević, ı.
     .replace(/[øłßđıæœþ]/g, (c) => FOLD_EXTRA[c] ?? c)
-    .replace(/[^\p{L}\p{N}\s]+/gu, ' ')
+    .replace(/[^\p{L}\p{M}\p{N}\s]+/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -368,6 +371,8 @@ export function splitAuthorList(authors: string | readonly string[] | null | und
 export function formatDateParts(parts: unknown): string | undefined {
   if (!Array.isArray(parts) || typeof parts[0] !== 'number') return undefined;
   const [y, m, d] = parts as number[];
+  // A day with no month ([2022, null, 42]) is not a date; before 0.5.0 it read as "2022".
+  if (typeof m !== 'number' && d !== undefined && d !== null) return undefined;
   let s = String(y).padStart(4, '0');
   if (typeof m === 'number') s += `-${String(m).padStart(2, '0')}`;
   if (typeof m === 'number' && typeof d === 'number') s += `-${String(d).padStart(2, '0')}`;

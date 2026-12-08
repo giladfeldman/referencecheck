@@ -7,7 +7,8 @@ import axios, { AxiosRequestConfig, AxiosResponse } from 'axios';
 import { formatError } from '../util/formatError.js';
 import type { MetadataCredentials } from './credentials.js';
 import { DEFAULT_POLITE_EMAIL } from './credentials.js';
-import { cleanDoiInput, foldForMatch, formatDateParts } from '../util/normalize.js';
+import { cleanDoiInput, DOI_SHAPE, foldForMatch, formatDateParts } from '../util/normalize.js';
+import { log } from '../util/log.js';
 import {
   NAME_PARTICLES, crossScript, looseSurnameMatch, sameSurname, scriptOf, scriptsComparable,
 } from '../util/surnames.js';
@@ -101,12 +102,12 @@ export async function crossrefGet<T = any>(
         delayMs = Number.isFinite(retryAfterSec) && retryAfterSec > 0
           ? Math.min(retryAfterSec * 1000, 30000)
           : Math.min(2000 * Math.pow(2, attempt), 30000);
-        console.warn(
+        log.warn(
           `Crossref 429 for ${url} — backing off ${delayMs}ms (attempt ${attempt + 1}/${maxAttempts})`
         );
       } else {
         delayMs = 2000 * (attempt + 1);
-        console.warn(
+        log.warn(
           `Crossref ${status} for ${url} — retrying in ${delayMs}ms (attempt ${attempt + 1}/${maxAttempts})`
         );
       }
@@ -114,6 +115,13 @@ export async function crossrefGet<T = any>(
     }
   }
   throw lastError;
+}
+
+/** A resolver redirect target that is not doi.org itself (an absolute http(s) URL elsewhere). */
+function isOffResolver(location: unknown): boolean {
+  if (typeof location !== 'string') return false;
+  const m = /^https?:\/\/([^/?#]+)/i.exec(location.trim());
+  return !!m && !/^(?:[a-z0-9-]+\.)*doi\.org(?::\d+)?$/i.test(m[1]);
 }
 
 /**
@@ -147,6 +155,11 @@ export async function validateDOI(doi: string, creds?: MetadataCredentials): Pro
         // source as unavailable, never as an invalid DOI (v0.3.0 review 12; it was a TypeError).
         return { valid: false, error: '[Crossref API] 200 without a work record' };
       }
+      // A record of another work does not make this DOI valid (v0.4.0 consult, Sol B1).
+      const doiKey = (x: unknown) => cleanDoiInput(String(x ?? '')).toLowerCase().replace(/\/{2,}/g, '/');
+      if (response.status === 200 && DOI_SHAPE.test(cleanDOI) && doiKey(message.DOI) !== doiKey(cleanDOI)) {
+        return { valid: false, error: `[Crossref API] 200 with the record of another DOI (${String(message.DOI).slice(0, 80)})` };
+      }
       if (response.status === 200) {
 
         const validResult = {
@@ -164,20 +177,21 @@ export async function validateDOI(doi: string, creds?: MetadataCredentials): Pro
     try {
       // If Crossref returns 404, try DOI resolver as fallback
       if (crossrefError?.response?.status === 404) {
-        console.log(`DOI ${cleanDOI} not found in Crossref, checking DOI resolver...`);
+        log.debug(`DOI ${cleanDOI} not found in Crossref, checking DOI resolver...`);
 
-        // Fallback: Check if DOI resolves via doi.org
+        // Fallback: does doi.org REDIRECT the DOI somewhere else? Only a 3xx whose Location
+        // leaves doi.org proves the DOI is registered. Before 0.5.0 any 2xx/3xx counted, so an
+        // intercepting network's HTML 200 made every DOI "valid" (consult F10).
         try {
           const resolverResponse = await axios.head(`https://doi.org/${encodeURIComponent(cleanDOI)}`, {
             timeout: 10000,
-            maxRedirects: 5,
-            validateStatus: (status) => status < 500, // Accept redirects (3xx) and client errors (4xx) as valid responses
+            maxRedirects: 0,
+            validateStatus: () => true,
           });
-
-          // If we get a redirect (3xx) or success (2xx), the DOI exists
-          // If we get 404, the DOI doesn't exist
-          if (resolverResponse.status >= 200 && resolverResponse.status < 400) {
-            console.log(`DOI ${cleanDOI} resolves via doi.org (status: ${resolverResponse.status})`);
+          const status = resolverResponse.status;
+          const location = resolverResponse.headers?.location;
+          if (status >= 300 && status < 400 && isOffResolver(location)) {
+            log.debug(`DOI ${cleanDOI} resolves via doi.org (status: ${status})`);
             return {
               valid: true,
               source: 'resolver',
@@ -187,24 +201,26 @@ export async function validateDOI(doi: string, creds?: MetadataCredentials): Pro
                 score: 50, // Lower score since we don't have full metadata
               },
             };
-          } else {
+          }
+          if (status === 404) {
             return { valid: false, error: 'DOI not found in Crossref and does not resolve via DOI resolver' };
           }
+          // Anything else (a 200 page, a redirect back onto doi.org, a 5xx) is no answer.
+          return { valid: false, error: `[DOI resolver] no answer (status ${status}${typeof location === 'string' ? `, location ${location.slice(0, 80)}` : ''})` };
         } catch (resolverError: any) {
-          // If resolver also fails, DOI is likely invalid
-          console.warn(`DOI resolver check failed for ${cleanDOI}:`, resolverError.message);
-          return { valid: false, error: 'DOI not found in Crossref and does not resolve' };
+          log.warn(`DOI resolver check failed for ${cleanDOI}:`, resolverError.message);
+          return { valid: false, error: formatError(resolverError, 'DOI resolver') };
         }
       }
 
       // For other Crossref errors (including 503 after retries), return the error
-      console.error('DOI validation error:', crossrefError?.message ?? crossrefError);
+      log.error('DOI validation error:', crossrefError?.message ?? crossrefError);
       return { valid: false, error: formatError(crossrefError, 'Crossref API') };
     } catch (_) {
       throw crossrefError;
     }
   } catch (error: any) {
-    console.error('Unexpected DOI validation error:', error.message);
+    log.error('Unexpected DOI validation error:', error.message);
     return { valid: false, error: formatError(error, 'Crossref validation') };
   }
 
@@ -1342,7 +1358,7 @@ export async function findDOIFromReferenceDetailed(
 
   // Skip DOI lookup for works that typically don't have DOIs
   if (isUnpublishableWork(referenceText)) {
-    console.log(`Skipping DOI lookup for unpublishable work: ${referenceText.substring(0, 80)}...`);
+    log.debug(`Skipping DOI lookup for unpublishable work: ${referenceText.substring(0, 80)}...`);
     outcome.status = 'skipped_unpublishable';
     return outcome;
   }
@@ -1384,7 +1400,7 @@ export async function findDOIFromReferenceDetailed(
               outcome.status = 'found';
               return outcome;
             }
-            console.log(`DOI ${doi} rejected: ${matchValidation.reason}`);
+            log.debug(`DOI ${doi} rejected: ${matchValidation.reason}`);
             outcome.rejected.push({
               doi, stage: 'simple_text_query', reason: matchValidation.reason ?? 'mismatch', ...checksOf(matchValidation),
             });
@@ -1402,7 +1418,7 @@ export async function findDOIFromReferenceDetailed(
       }
     }
   } catch (error: any) {
-    console.warn('Simple Text Query failed, trying search API:', error?.message);
+    log.warn('Simple Text Query failed, trying search API:', error?.message);
     outcome.errors.push(`simple_text_query: ${error?.message ?? String(error)}`);
   }
 
@@ -1456,23 +1472,23 @@ async function findDOIFromSearchAPI(
       const matchValidation = validateDOIMatch(referenceText, item);
       countNotComparable(outcome, matchValidation);
       if (!matchValidation.isValid) {
-        console.log(`DOI ${item.DOI} rejected (score: ${item.score}): ${matchValidation.reason}`);
+        log.debug(`DOI ${item.DOI} rejected (score: ${item.score}): ${matchValidation.reason}`);
         outcome.rejected.push({ doi: item.DOI, stage: 'search', reason: matchValidation.reason ?? 'mismatch', ...checksOf(matchValidation) });
         continue;
       }
 
       // Found a valid match!
-      console.log(`DOI ${item.DOI} accepted (score: ${item.score})`);
+      log.debug(`DOI ${item.DOI} accepted (score: ${item.score})`);
       outcome.result = { ...toCrossrefResult(item, item.score), ...checksOf(matchValidation) };
       outcome.status = 'found';
       return;
     }
 
     // No valid match found among the results
-    console.log(`No valid DOI match found for: ${referenceText.substring(0, 80)}...`);
+    log.debug(`No valid DOI match found for: ${referenceText.substring(0, 80)}...`);
     outcome.status = 'no_match';
   } catch (error: any) {
-    console.error('Crossref search API error:', error?.message);
+    log.error('Crossref search API error:', error?.message);
     outcome.status = 'lookup_failed';
     outcome.errors.push(`search: ${error?.message ?? String(error)}`);
   }

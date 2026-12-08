@@ -246,7 +246,7 @@ describe('one registrant list: preprint server names and version rules (review 3
     ['https://osf.io/preprints/osf/abcde', 'OSF Preprints'],
   ])('URL %s -> %s', (url, server) => { expect(preprint.detectKnownPreprintFromText(url)).toBe(server); });
   it('a journal DOI whose citation mentions ssrn.com is asked of Crossref, not called a preprint', async () => {
-    crossrefGetMock.mockResolvedValue(record({ type: 'journal-article' }));
+    crossrefGetMock.mockResolvedValue(record({ DOI: '10.1111/jofi.12345', type: 'journal-article' }));
     const issues = await preprint.checkReferenceForPreprint({
       id: 'r', raw_text: 'Smith, J. (2020). A study. J. Fin. 1, 2. Earlier version at ssrn.com/abstract=1', doi: '10.1111/jofi.12345',
       url: 'https://ssrn.com/abstract=1',
@@ -280,7 +280,7 @@ describe('one registrant list: preprint server names and version rules (review 3
   it('no DOI field, a resolver link: the DOI inside the link is read', async () => {
     const issues = await preprint.checkReferenceForPreprint({ id: 'r', raw_text: 'x', url: 'https://doi.org/10.2139/ssrn.123' } as any);
     expect(issues.map((i: any) => [i.code, i.metadata.preprintServer])).toEqual([['IS_PREPRINT', 'SSRN']]);
-    crossrefGetMock.mockResolvedValue(record({ type: 'posted-content', institution: [{ name: 'Some Server' }] }));
+    crossrefGetMock.mockResolvedValue(record({ DOI: '10.1000/xyz', type: 'posted-content', institution: [{ name: 'Some Server' }] }));
     const viaCrossref = await preprint.checkReferenceForPreprint({ id: 'r', raw_text: 'x', url: 'https://doi.org/10.1000/xyz' } as any);
     expect(viaCrossref.map((i: any) => [i.code, i.metadata.source])).toEqual([['IS_PREPRINT', 'CrossRef']]);
   });

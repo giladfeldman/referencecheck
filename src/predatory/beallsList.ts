@@ -28,20 +28,9 @@ export function loadBeallsList(): BeallsList {
     beallsListCache = JSON.parse(data);
     return beallsListCache as BeallsList;
   } catch (error) {
-    console.error('Error loading Beall\'s List:', error);
-    return {
-      lastUpdated: '',
-      source: '',
-      publishers: [],
-      indicators: {
-        rapid_publication: [],
-        guaranteed_acceptance: [],
-        excessive_marketing: [],
-        suspicious_fees: [],
-        poor_quality_signals: [],
-      },
-      knownLegitimatePublishers: [],
-    };
+    // A missing or unreadable bundled list is a packaging fault. Before 0.5.0 it returned an
+    // EMPTY list, so every publisher read as "not on Beall's List" and every heuristic as clean.
+    throw new Error(`referencecheck: Beall's List could not be loaded (${(error as Error)?.message ?? error})`);
   }
 }
 

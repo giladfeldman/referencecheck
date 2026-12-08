@@ -1,5 +1,6 @@
 import type { HeuristicsResult, PluginConfig } from './types.js';
 import { loadBeallsList } from './beallsList.js';
+import { foldForMatch } from '../util/normalize.js';
 
 /**
  * Check for predatory journal indicators using heuristics
@@ -17,7 +18,9 @@ export function checkHeuristics(
     return { isPredatory: false, confidence: 0, indicators: [], details: [] };
   }
 
-  const normalizedJournal = journalName.toLowerCase();
+  // Whole words only, on the shared folded form: a substring test read "typos" inside
+  // "Typoscript" and "no rejection" inside "no rejections" (review r3 2026-11-19).
+  const normalizedJournal = ` ${foldForMatch(journalName)} `;
 
   // Check each category of indicators
   const categories = [
@@ -30,9 +33,10 @@ export function checkHeuristics(
 
   for (const category of categories) {
     const patterns = beallsList.indicators[category];
-    const matches = patterns.filter(pattern =>
-      normalizedJournal.includes(pattern.toLowerCase())
-    );
+    const matches = patterns.filter((pattern) => {
+      const folded = foldForMatch(pattern);
+      return folded !== '' && normalizedJournal.includes(` ${folded} `);
+    });
 
     if (matches.length > 0) {
       indicators.push(category);

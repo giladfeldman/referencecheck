@@ -5,9 +5,11 @@
 
 import type { ReferenceInput } from '../types.js';
 import { referenceDoi } from '../doi/doiShape.js';
-import axios from 'axios';
 import { crossrefGet } from '../http/crossref.js';
-import { cleanDoiInput, formatDateParts } from '../util/normalize.js';
+import { cleanDoiInput, DOI_SHAPE, formatDateParts } from '../util/normalize.js';
+import { sameDoi } from '../abstract/index.js';
+import { classifyRequestError, isJsonObject, type Unavailable, type UnavailableReason } from '../util/unavailable.js';
+import { log } from '../util/log.js';
 
 export interface CitationRepliesIssue {
   type: 'citation-replies';
@@ -18,7 +20,7 @@ export interface CitationRepliesIssue {
   suggestion?: string;
   metadata?: {
     doi?: string;
-    replyType?: 'errata' | 'correction' | 'reply' | 'comment' | 'response';
+    replyType?: 'errata' | 'reply' | 'comment' | 'response';
     replyCount?: number;
     replyDOI?: string;
     replyDate?: string;
@@ -26,11 +28,8 @@ export interface CitationRepliesIssue {
   };
 }
 
-/**
- * Check if a paper has associated replies, comments, or errata via CrossRef
- */
 /** Why Crossref could not answer. Every value means "we do not know", never "no replies". */
-export type RepliesUnavailableReason = 'not_indexed' | 'rate_limited' | 'server_error' | 'timeout' | 'http_error' | 'network' | 'malformed_response';
+export type RepliesUnavailableReason = UnavailableReason;
 
 /**
  * Replies, comments and errata for one reference, with COVERAGE. `complete: false` means
@@ -42,21 +41,13 @@ export interface RepliesReferenceResult {
   unavailable?: { reason: RepliesUnavailableReason; detail?: string };
 }
 
-function classifyRepliesError(error: unknown): NonNullable<RepliesReferenceResult['unavailable']> {
-  if (axios.isAxiosError(error)) {
-    const status = error.response?.status;
-    // A Crossref 404 is about Crossref (the DOI is not registered there), not about the paper.
-    if (status === 404) return { reason: 'not_indexed', detail: '404' };
-    if (status === 429) return { reason: 'rate_limited', detail: '429' };
-    if (status !== undefined && status >= 500) return { reason: 'server_error', detail: String(status) };
-    // Any other answer with a status (400, 401, 403, 410): Crossref answered and refused.
-    if (status !== undefined) return { reason: 'http_error', detail: String(status) };
-    if (error.code === 'ECONNABORTED' || /timeout/i.test(error.message ?? '')) return { reason: 'timeout' };
-    return { reason: 'network', detail: error.code ?? error.message };
-  }
-  const message = error instanceof Error ? error.message : String(error);
-  return /timeout/i.test(message) ? { reason: 'timeout' } : { reason: 'network', detail: message };
+function classifyRepliesError(error: unknown): Unavailable {
+  // A Crossref 404 is about Crossref (the DOI is not registered there), not about the paper.
+  return classifyRequestError(error, 'not_indexed') as Unavailable;
 }
+
+const malformedReplies = (detail: string): RepliesReferenceResult =>
+  ({ issues: [], complete: false, unavailable: { reason: 'malformed_response', detail } });
 
 async function checkForReplies(doi: string): Promise<RepliesReferenceResult> {
   const issues: CitationRepliesIssue[] = [];
@@ -67,8 +58,17 @@ async function checkForReplies(doi: string): Promise<RepliesReferenceResult> {
     });
 
     const data = response.data?.message;
-    if (!data || typeof data !== 'object' || Array.isArray(data)) {
-      return { issues: [], complete: false, unavailable: { reason: 'malformed_response', detail: 'Crossref 200 without a work record' } };
+    if (!isJsonObject(data)) return malformedReplies('Crossref 200 without a work record');
+    // A record of another work, or a present field of the wrong shape, is no answer: before
+    // 0.5.0 each read as "no replies" (v0.4.0 consult, Sol B1/B4).
+    if (DOI_SHAPE.test(doi) && !sameDoi(data.DOI, doi)) {
+      return malformedReplies(`Crossref record is for another DOI (${String(data.DOI).slice(0, 80)})`);
+    }
+    if (data['updated-by'] != null && !Array.isArray(data['updated-by'])) return malformedReplies('Crossref updated-by is not a list');
+    if (data.relation != null && !isJsonObject(data.relation)) return malformedReplies('Crossref relation is not an object');
+    for (const key of ['has-reply', 'has-comment', 'is-reply-to']) {
+      const v = data.relation?.[key];
+      if (v != null && !Array.isArray(v)) return malformedReplies(`Crossref relation ${key} is not a list`);
     }
 
     // Replies and comments are Crossref relations (`has-reply`, `has-comment`,
@@ -183,7 +183,7 @@ async function checkForReplies(doi: string): Promise<RepliesReferenceResult> {
     return { issues, complete: true };
   } catch (error) {
     const unavailable = classifyRepliesError(error);
-    if (unavailable.reason !== 'not_indexed') console.warn(`Error checking replies for ${doi}:`, unavailable.reason, unavailable.detail ?? '');
+    if (unavailable.reason !== 'not_indexed') log.warn(`Error checking replies for ${doi}:`, unavailable.reason, unavailable.detail ?? '');
     return { issues: [], complete: false, unavailable };
   }
 }

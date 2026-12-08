@@ -12,6 +12,13 @@ export interface MetadataCredentials {
   crossrefEmail?: string;
   /** Polite-pool contact email for OpenAlex. Was OPENALEX_EMAIL || CROSSREF_EMAIL. */
   openAlexEmail?: string;
+  /** Contact email for Unpaywall (required by its API). Falls back to `contactEmail`, then the default. */
+  unpaywallEmail?: string;
+  /**
+   * The caller's contact email for every service without a field of its own above (DOAJ,
+   * OpenCitations, Unpaywall when `unpaywallEmail` is absent), sent in the User-Agent.
+   */
+  contactEmail?: string;
   /** Optional Semantic Scholar API key (x-api-key header) for fetchAbstract. Without it the keyless, rate-limited pool is used. */
   semanticScholarApiKey?: string;
 }

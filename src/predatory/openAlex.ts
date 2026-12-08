@@ -2,7 +2,15 @@ import axios from 'axios';
 import type { OpenAlexSource, OpenAlexResult } from './types.js';
 import type { MetadataCredentials } from '../http/credentials.js';
 import { DEFAULT_POLITE_EMAIL } from '../http/credentials.js';
-import { cleanDoiInput, foldForMatch } from '../util/normalize.js';
+import { cleanDoiInput, DOI_SHAPE, foldForMatch } from '../util/normalize.js';
+import { sameDoi } from '../abstract/index.js';
+import { classifyRequestError, isJsonObject, type Unavailable } from '../util/unavailable.js';
+import { log } from '../util/log.js';
+
+/** OpenAlex could not answer: `found: false` then means "unknown", never "not in OpenAlex". */
+function unavailableResult(u: Unavailable): OpenAlexResult {
+  return { found: false, unavailable: true, reason: u.detail ? `${u.reason}: ${u.detail}` : u.reason };
+}
 
 /** Comparison key for a journal name: folded, with the connector words "and"/"the" dropped. */
 export function journalKey(name: string): string {
@@ -43,13 +51,17 @@ export async function searchOpenAlexByJournalName(journalName: string, creds?: M
         },
         timeout: 10000,
         headers: {
-          'User-Agent': `referencecheck (mailto:${DEFAULT_POLITE_EMAIL})`,
+          'User-Agent': `referencecheck (mailto:${email})`,
           'Accept': 'application/json',
         },
       }
     );
 
-    if (response.status === 200 && response.data?.results?.length > 0) {
+    // A 200 without a result list is no answer (before 0.5.0 it read as "journal not found").
+    if (!isJsonObject(response.data) || !Array.isArray(response.data.results)) {
+      return unavailableResult({ reason: 'malformed_response', detail: 'OpenAlex 200 without a result list' });
+    }
+    if (response.data.results.length > 0) {
       const results = response.data.results as OpenAlexSource[];
 
       // Find best match by comparing journal names
@@ -99,9 +111,11 @@ export async function searchOpenAlexByJournalName(journalName: string, creds?: M
     }
 
     return { found: false };
-  } catch (error: any) {
-    console.warn(`OpenAlex search failed for journal "${journalName}":`, error.message);
-    return { found: false };
+  } catch (error: unknown) {
+    // A 429, 5xx or timeout is "could not check", never "journal not in OpenAlex" (review r3).
+    const u = classifyRequestError(error, 'not_indexed') as Unavailable;
+    log.warn(`OpenAlex search failed for journal "${journalName}":`, u.reason, u.detail ?? '');
+    return unavailableResult(u);
   }
 }
 
@@ -130,14 +144,21 @@ export async function resolveOpenAlexByDOI(doi: string, creds?: MetadataCredenti
         },
         timeout: 10000,
         headers: {
-          'User-Agent': `referencecheck (mailto:${DEFAULT_POLITE_EMAIL})`,
+          'User-Agent': `referencecheck (mailto:${email})`,
           'Accept': 'application/json',
         },
       }
     );
 
-    if (response.status === 200 && response.data) {
-      const work = response.data;
+    const work = response.data;
+    if (!isJsonObject(work)) {
+      return unavailableResult({ reason: 'malformed_response', detail: 'OpenAlex 200 without a work record' });
+    }
+    // A record of another work is no answer about this one.
+    if (DOI_SHAPE.test(cleanDOI) && !sameDoi(work.doi, cleanDOI)) {
+      return unavailableResult({ reason: 'malformed_response', detail: `OpenAlex record is for another DOI (${String(work.doi).slice(0, 80)})` });
+    }
+    {
       const primaryLocation = work.primary_location;
       const source = primaryLocation?.source;
 
@@ -157,11 +178,11 @@ export async function resolveOpenAlexByDOI(doi: string, creds?: MetadataCredenti
     }
 
     return { found: false };
-  } catch (error: any) {
-    // 404 is expected if DOI not found, don't log as warning
-    if (error.response?.status !== 404) {
-      console.warn(`OpenAlex DOI resolution failed for ${doi}:`, error.message);
-    }
-    return { found: false };
+  } catch (error: unknown) {
+    // A 404 is OpenAlex's answer (no such work); anything else is "could not check".
+    const u = classifyRequestError(error, 'answer');
+    if (!u) return { found: false };
+    log.warn(`OpenAlex DOI resolution failed for ${doi}:`, u.reason, u.detail ?? '');
+    return unavailableResult(u);
   }
 }

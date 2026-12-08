@@ -5,9 +5,11 @@
 
 import type { ReferenceInput } from '../types.js';
 import { doiRegistrant, OSF_PREPRINT_SLUGS } from '../doi/registrants.js';
-import axios from 'axios';
 import { crossrefGet } from '../http/crossref.js';
-import { cleanDoiInput, DOI_SHAPE, formatDateParts } from '../util/normalize.js';
+import { cleanDoiInput, DOI_SHAPE, formatDateParts, SHORT_DOI } from '../util/normalize.js';
+import { sameDoi } from '../abstract/index.js';
+import { classifyRequestError, isJsonObject, type Unavailable } from '../util/unavailable.js';
+import { log } from '../util/log.js';
 
 export interface PreprintIssue {
   type: 'preprint-status';
@@ -83,11 +85,26 @@ export function detectKnownPreprintFromText(text: string | null | undefined): st
 }
 
 /**
- * Ask Crossref whether a DOI is a preprint. `answered` is false when Crossref could not say:
- * the DOI is not indexed there (404: DataCite, OSF, Zenodo DOIs) or the request failed. A
- * record that is not a preprint is `answered: true, issue: null`.
+ * Preprint check for one reference, with COVERAGE. `complete: false` means no source could
+ * decide (Crossref unreachable or without a record, and no preprint link or prefix to read):
+ * an empty `issues` is then "could not check", never "not a preprint". `unavailable` says why.
  */
-async function checkPreprintStatus(doi: string): Promise<{ issue: PreprintIssue | null; answered: boolean }> {
+export interface PreprintReferenceResult {
+  issues: PreprintIssue[];
+  complete: boolean;
+  unavailable?: Unavailable;
+}
+
+type StatusAnswer = { issue: PreprintIssue | null; answered: true } | { issue: null; answered: false; unavailable: Unavailable };
+const notAnswered = (reason: Unavailable['reason'], detail?: string): StatusAnswer =>
+  ({ issue: null, answered: false, unavailable: { reason, detail } });
+
+/**
+ * Ask Crossref whether a DOI is a preprint. `answered` is false when Crossref could not say:
+ * the DOI is not indexed there (404: DataCite, OSF, Zenodo DOIs), the request failed, or the
+ * answer was not a record of this DOI. A record that is not a preprint is `answered: true, issue: null`.
+ */
+async function checkPreprintStatus(doi: string): Promise<StatusAnswer> {
   try {
     // Use CrossRef API to check if this is a preprint
     const response = await crossrefGet(`https://api.crossref.org/works/${encodeURIComponent(doi)}`, {
@@ -96,7 +113,9 @@ async function checkPreprintStatus(doi: string): Promise<{ issue: PreprintIssue 
 
     // A 200 without a work record is not an answer (v0.3.0 review 6).
     const data = response.data?.message;
-    if (!data || typeof data !== 'object' || Array.isArray(data)) return { answered: false, issue: null };
+    if (!isJsonObject(data)) return notAnswered('malformed_response', 'Crossref 200 without a work record');
+    if (!sameDoi(data.DOI, doi)) return notAnswered('malformed_response', `Crossref record is for another DOI (${String(data.DOI).slice(0, 80)})`);
+    if (data.relation != null && !isJsonObject(data.relation)) return notAnswered('malformed_response', 'Crossref relation is not an object');
 
     // Check if this is a preprint
     if (data.type === 'posted-content' || data.subtype === 'preprint') {
@@ -144,10 +163,9 @@ async function checkPreprintStatus(doi: string): Promise<{ issue: PreprintIssue 
 
     return { answered: true, issue: null };
   } catch (error) {
-    if (axios.isAxiosError(error) && error.response?.status !== 404) {
-      console.warn(`Error checking preprint status for ${doi}:`, error.message);
-    }
-    return { answered: false, issue: null };
+    const u = classifyRequestError(error, 'not_indexed') as Unavailable;
+    if (u.reason !== 'not_indexed') log.warn(`Error checking preprint status for ${doi}:`, u.reason, u.detail ?? '');
+    return notAnswered(u.reason, u.detail);
   }
 }
 
@@ -161,10 +179,23 @@ async function checkPreprintStatus(doi: string): Promise<{ issue: PreprintIssue 
  *      citation text, then the suggested DOI (prefix, then Crossref).
  */
 export async function checkReferenceForPreprint(reference: ReferenceInput): Promise<PreprintIssue[]> {
+  return (await checkReferenceForPreprintDetailed(reference)).issues;
+}
+
+/**
+ * Preprint check reporting COVERAGE as well as findings (same order of evidence as
+ * `checkReferenceForPreprint`). Prefer this anywhere the result is shown to a user:
+ * `checkReferenceForPreprint` returns `[]` both for "not a preprint" and for "Crossref could not
+ * be asked" (v0.3.0 review 3). A reference with no DOI, no link and no preprint text is
+ * `complete: true` (nothing to look up); one whose only DOI is an unexpanded shortDOI
+ * (`10/abc`) is `complete: false`.
+ */
+export async function checkReferenceForPreprintDetailed(reference: ReferenceInput): Promise<PreprintReferenceResult> {
   const rawText = (reference as any).raw_text as string | undefined;
   const url = (reference as any).url as string | undefined;
   const { authorDoi, suggestedDoi } = preprintDois(reference);
 
+  const done = (issues: PreprintIssue[]): PreprintReferenceResult => ({ issues, complete: true });
   const heuristic = (server: string, doi: string, evidence: string): PreprintIssue[] => [{
     type: 'preprint-status',
     severity: 'warning',
@@ -197,21 +228,29 @@ export async function checkReferenceForPreprint(reference: ReferenceInput): Prom
     // article whose citation mentions ssrn.com is not a preprint, v0.3.0 review 4). When
     // Crossref cannot answer, the reference's own link decides; the citation text does not.
     const server = detectKnownPreprintFromDoi(authorDoi);
-    if (server) return heuristic(server, authorDoi, authorDoi);
-    const { issue, answered } = await checkPreprintStatus(authorDoi);
-    if (answered) return issue ? [issue] : [];
-    return fromText(false) ?? [];
+    if (server) return done(heuristic(server, authorDoi, authorDoi));
+    const status = await checkPreprintStatus(authorDoi);
+    if (status.answered) return done(status.issue ? [status.issue] : []);
+    const link = fromText(false);
+    return link ? done(link) : { issues: [], complete: false, unavailable: status.unavailable };
   }
 
   // No full DOI of the author's: the link, then the citation text, then the suggested DOI
   // (the tool's guess, read last: v0.3.0 review 6).
   const text = fromText(true);
-  if (text) return text;
-  if (!suggestedDoi) return [];
+  if (text) return done(text);
+  if (!suggestedDoi) {
+    // A shortDOI the author wrote cannot be read by Crossref (it answers 404 for 10%2Fabc):
+    // nothing was checked, so this is not "not a preprint".
+    const written = cleanDoiInput(typeof reference.doi === 'string' ? reference.doi : undefined);
+    return SHORT_DOI.test(written)
+      ? { issues: [], complete: false, unavailable: { reason: 'not_indexed', detail: 'shortDOI not expanded' } }
+      : done([]);
+  }
   const server = detectKnownPreprintFromDoi(suggestedDoi);
-  if (server) return heuristic(server, suggestedDoi, suggestedDoi);
-  const { issue } = await checkPreprintStatus(suggestedDoi);
-  return issue ? [issue] : [];
+  if (server) return done(heuristic(server, suggestedDoi, suggestedDoi));
+  const status = await checkPreprintStatus(suggestedDoi);
+  return status.answered ? done(status.issue ? [status.issue] : []) : { issues: [], complete: false, unavailable: status.unavailable };
 }
 
 /**

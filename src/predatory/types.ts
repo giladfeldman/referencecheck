@@ -40,6 +40,10 @@ export interface OpenAlexSource {
 
 export interface OpenAlexResult {
   found: boolean;
+  /** True when OpenAlex could not be asked or gave no readable answer; `found: false` then means "unknown". */
+  unavailable?: boolean;
+  /** Why OpenAlex was unavailable (`rate_limited: 429`, `malformed_response: ...`, a network code). */
+  reason?: string;
   journalTitle?: string;
   publisher?: string;
   issn?: string;
@@ -61,6 +65,12 @@ export interface JournalMetadata {
   /** ISSNs Crossref listed that fail the ISSN check digit (not used for any lookup). */
   issnRejected?: string[];
   publisher?: string;
+  /**
+   * OpenAlex lookups that were wanted and could not be answered (`"doi: rate_limited: 429"`,
+   * `"journal: timeout"`). Present only when one failed: the missing fields above are then
+   * "unknown", not "OpenAlex has none".
+   */
+  lookupsUnavailable?: string[];
 }
 
 export interface VerificationResult {
@@ -77,11 +87,16 @@ export interface VerificationResult {
   };
 }
 
+/**
+ * Predatory-journal screening configuration. The library reads only `heuristicSensitivity`
+ * (in `checkHeuristics`). The `use*` switches are the CALLER's: they say which of the library's
+ * functions the caller runs (`checkBeallsList`, `checkDOAJ`, `checkHeuristics`, and the
+ * `useOpenAlex` argument of `extractJournalMetadata`); no library function reads them.
+ */
 export interface PluginConfig {
   useBeallsList?: boolean;
   useDOAJ?: boolean;
   useHeuristics?: boolean;
-  useOpenAlex?: boolean; // Enable OpenAlex API lookups for better journal extraction
+  useOpenAlex?: boolean;
   heuristicSensitivity?: 'low' | 'medium' | 'high';
-  cacheExpiry?: number;
 }

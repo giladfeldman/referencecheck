@@ -26,17 +26,17 @@ describe('a record for another DOI is never accepted, from any source (both seat
   it('Crossref message.DOI mismatch', async () => {
     const r = await fetchAbstract(DOI, { sources: ['crossref'],
       httpGet: routes({ 'api.crossref.org': { message: { DOI: '10.9/other', abstract: LONG } } }) });
-    expect(r.status).not.toBe('found');
+    expect(r.status).toBe('error');
   });
   it('OpenAlex doi mismatch', async () => {
     const r = await fetchAbstract(DOI, { sources: ['openalex'],
       httpGet: routes({ 'api.openalex.org': { id: 'W1', doi: 'https://doi.org/10.9/other', abstract_inverted_index: inv(LONG.trim()) } }) });
-    expect(r.status).not.toBe('found');
+    expect(r.status).toBe('error');
   });
   it('Semantic Scholar externalIds.DOI mismatch', async () => {
     const r = await fetchAbstract(DOI, { sources: ['semanticscholar'], credentials: { semanticScholarApiKey: 'k' },
       httpGet: routes({ 'api.semanticscholar.org': { paperId: 'P', externalIds: { DOI: '10.9/other' }, abstract: LONG } }) });
-    expect(r.status).not.toBe('found');
+    expect(r.status).toBe('error');
   });
   it('the same work written with a doubled slash IS accepted (measured: 1 of 40 OpenAlex works)', async () => {
     const r = await fetchAbstract('10.1037/0882-7974.17.4.677', { sources: ['openalex'],

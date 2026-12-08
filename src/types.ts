@@ -38,5 +38,4 @@ export interface ReferenceInput {
   normalized_title?: string;
   normalized_year?: string;
   url?: string;
-  journal_validation_checked_at?: string;
 }

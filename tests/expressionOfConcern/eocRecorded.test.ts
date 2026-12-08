@@ -65,7 +65,7 @@ describe('Crossref: the concern is read from updated-by', () => {
   it('a healthy paper is clean (control)', async () => {
     serve(fixture('crossref/not-retracted.json'), fixture('europepmc/no-eoc.json'));
     const r = await checkReferenceForEOCDetailed(ref('10.1038/nature12373'));
-    expect(r).toEqual({ issues: [], sourcesChecked: ['CrossRef', 'PubMed', 'KnownList'], sourcesUnavailable: [], complete: true });
+    expect(r).toEqual({ issues: [], sourcesChecked: ['CrossRef', 'PubMed'], sourcesUnavailable: [], complete: true });
   });
 
   it('a retraction or new version is not an expression of concern (control)', async () => {
@@ -111,8 +111,10 @@ describe('Europe PMC: the concern is read from commentCorrectionList in a core, 
   it('"Comment in" is not a concern, and no record is clean (controls)', async () => {
     serve(fixture('crossref/not-retracted.json'), fixture('europepmc/no-eoc.json'));
     expect((await checkReferenceForEOCDetailed(ref('10.1038/nature12373'))).issues).toEqual([]);
+    // The Crossref record served is nature12373's, so that is the DOI asked about: a record of
+    // another DOI is no answer (0.5.0). Europe PMC holds no record of it.
     serve(fixture('crossref/not-retracted.json'), fixture('europepmc/not-found.json'));
-    const r = await checkReferenceForEOCDetailed(ref('10.9999/does-not-exist-2026'));
+    const r = await checkReferenceForEOCDetailed(ref('10.1038/nature12373'));
     expect(r.issues).toEqual([]);
     expect(r.complete).toBe(true);
   });

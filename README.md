@@ -67,14 +67,14 @@ tag:
 ```jsonc
 // package.json
 "dependencies": {
-  "referencecheck": "github:giladfeldman/referencecheck#v0.4.0"
+  "referencecheck": "github:giladfeldman/referencecheck#v0.5.0"
 }
 ```
 
 or from the command line:
 
 ```bash
-npm install github:giladfeldman/referencecheck#v0.4.0
+npm install github:giladfeldman/referencecheck#v0.5.0
 ```
 
 npm clones the repository and runs the `prepare` script, which compiles `dist/` and copies the
@@ -184,13 +184,13 @@ are in **[docs/API.md](./docs/API.md)**.
 | Retraction | `checkRetractionDetailed(doi, options?)` (preferred), `checkRetraction(doi, options?)`, `checkMultipleRetractions(dois, options?)`, `DEFAULT_RETRACTION_SOURCES`, `resolveCitingPublicationDate(citingDOI, creds?)`, `compareRetractionTiming(retractionDate, citing)`, `describeRetractionTiming(timing, retractionType?)` |
 | Expression of concern | `checkReferenceForEOCDetailed(reference)` (preferred), `checkReferenceForEOC(reference)`, `getEocSeverityCounts(issues)` |
 | Replies and errata | `checkReferenceForRepliesDetailed(reference)` (preferred), `checkReferenceForReplies(reference)`, `getRepliesSummary(issues)` |
-| Preprints | `checkReferenceForPreprint(reference)`, `detectKnownPreprintFromDoi(doi)`, `detectKnownPreprintFromText(text)`, `getPreprintSummary(issues)` |
-| Open access | `checkReferenceForOpenAccess(reference)`, `getOpenAccessSummary(issues)` |
-| Citations | `getCitationCount(doi)`, `getCitingWorks(doi)` |
-| Predatory journals | `extractJournalMetadata(reference, useOpenAlex?, creds?)`, `isValidReference(reference)`, `loadBeallsList()`, `checkBeallsList(publisher)`, `isKnownLegitimate(publisher)`, `checkDOAJ(issn)`, `searchOpenAlexByJournalName(journalName, creds?)`, `resolveOpenAlexByDOI(doi, creds?)`, `getOpenAlexEmail(creds?)`, `checkHeuristics(journalName, config)`, `determineVerdict(beallsResult, doajResult, heuristicsResult, publisher?)` |
+| Preprints | `checkReferenceForPreprintDetailed(reference)`, `checkReferenceForPreprint(reference)`, `detectKnownPreprintFromDoi(doi)`, `detectKnownPreprintFromText(text)`, `getPreprintSummary(issues)` |
+| Open access | `checkReferenceForOpenAccessDetailed(reference, creds?)`, `checkReferenceForOpenAccess(reference, creds?)`, `getUnpaywallEmail(creds?)`, `getOpenAccessSummary(issues)` |
+| Citations | `getCitationCountDetailed(doi, creds?)`, `getCitationCount(doi, creds?)`, `getCitingWorksDetailed(doi, creds?)`, `getCitingWorks(doi, creds?)`, `getOpenCitationsUserAgent(creds?)` |
+| Predatory journals | `extractJournalMetadata(reference, useOpenAlex?, creds?)`, `isValidReference(reference)`, `loadBeallsList()`, `checkBeallsList(publisher)`, `isKnownLegitimate(publisher)`, `checkDOAJ(issn, creds?)`, `searchOpenAlexByJournalName(journalName, creds?)`, `resolveOpenAlexByDOI(doi, creds?)`, `getOpenAlexEmail(creds?)`, `checkHeuristics(journalName, config)`, `determineVerdict(beallsResult, doajResult, heuristicsResult, publisher?)` |
 | Deduplication | `calculateSimilarity(ref1, ref2, config)`, `compareAuthors(authors1, authors2)`, `compareTitle(title1, title2)`, `compareYear(year1, year2)`, `normalizeAuthorName(name)`, `scoreMetadataCompleteness(ref)`, `findDuplicateGroups(pairs)`, `selectBestReference(refs)` |
 | Abstracts | `fetchAbstract(doi, options?)`, `fetchAbstracts(dois, options?)`, `MemoryAbstractCache`, `ABSTRACT_SOURCES`, `MIN_ABSTRACT_CHARS`, `cleanAbstractMarkup(raw)`, `invertedIndexToText(index)`, `normalizeAbstractDoi(doi)`, `axiosJsonGet` |
-| HTTP helpers | `crossrefGet(url, config?, creds?)`, `getCrossrefUserAgent(creds?)`, `formatError(error, context?)`, `DEFAULT_POLITE_EMAIL` |
+| HTTP helpers | `crossrefGet(url, config?, creds?)`, `getCrossrefUserAgent(creds?)`, `formatError(error, context?)`, `DEFAULT_POLITE_EMAIL`, `setLogger(logger)` |
 
 The per-reference checks take a `ReferenceInput`: `{ id, raw_text, doi?, suggested_doi?,
 doi_crossref_data?, parsed_data?, normalized_authors?, normalized_title?, normalized_year?,
@@ -283,23 +283,21 @@ DOI scores 1 unless the two references' authors and titles both contradict it (`
 
 - **Registries only know what was deposited.** A retraction whose publisher never deposited a
   notice, and whose title carries no marker, is not detected. Coverage is good, not total.
-- **Side effects:** the network checks write progress and failure messages to `console.log`,
-  `console.warn` and `console.error`. `validateDOI` (30 minutes) and `expandShortDoi` (24 hours)
-  keep in-memory caches; `clearShortDoiCache()` empties the second.
-- **Several checks cannot say "could not check".** `checkReferenceForOpenAccess`,
+- **Side effects:** the library writes warnings and errors through one logger; `setLogger(null)`
+  silences it, `setLogger({ warn, error, debug })` redirects it (debug messages are off by
+  default). `validateDOI` (30 minutes) and `expandShortDoi` (24 hours) keep in-memory caches;
+  `clearShortDoiCache()` empties the second.
+- **Use the `...Detailed` checks where a result is shown to someone.** `checkReferenceForOpenAccess`,
   `checkReferenceForPreprint`, `checkReferenceForReplies`, `checkReferenceForEOC`,
-  `getCitationCount` (returns `null`) and `getCitingWorks` (returns `[]`) return the same
-  value on a network failure as on a clean answer. `checkDOAJ` returns `{ found: false }` on a
-  network failure too, which `determineVerdict` reads as "not in DOAJ".
-- **The expression-of-concern `KnownList` source is not implemented.** It always reports clean,
-  so it is listed in `sourcesChecked` without having checked anything; the two real sources
-  are Crossref and Europe PMC (reported as `PubMed`).
+  `getCitationCount` and `getCitingWorks` keep their original return types, which cannot say
+  "could not check". Their `...Detailed` forms return `complete: false` with a reason when the
+  source gave no answer; `checkDOAJ`, `searchOpenAlexByJournalName` and `resolveOpenAlexByDOI`
+  return `unavailable: true`.
 - **Beall's List is a 2017 snapshot.** If the bundled file cannot be read, `loadBeallsList`
-  logs an error and returns an empty list, so every publisher then reads as "not listed".
-- **Declared but unused fields.** `PluginConfig.useBeallsList`, `useDOAJ`, `useHeuristics`,
-  `useOpenAlex` and `cacheExpiry`, `ReferenceInput.journal_validation_checked_at`, the open-access
-  statuses `bronze` and `closed`, and the reply type `correction` exist in the types but no
-  function reads or produces them. `DeduplicationIssue` and `DeduplicationResults` are result
+  throws (before 0.5.0 it returned an empty list, so every publisher read as "not listed").
+- **`PluginConfig.use*` are the caller's switches.** The library reads only
+  `heuristicSensitivity`; `useBeallsList`, `useDOAJ`, `useHeuristics` and `useOpenAlex` say which
+  library functions a caller runs. `DeduplicationIssue` and `DeduplicationResults` are result
   shapes for a caller's own report; no function returns them.
 - **`isMalformedDoi` checks shape only.** `10.1037/0` is well-shaped and returns `false` even
   though it is truncated.
@@ -325,7 +323,7 @@ If you use referencecheck in research, please cite the software (see
 [CITATION.cff](./CITATION.cff)):
 
 > Feldman, G. (2026). *referencecheck: Reference-integrity checks for academic papers*
-> (Version 0.4.0) [Computer software]. https://github.com/giladfeldman/referencecheck
+> (Version 0.5.0) [Computer software]. https://github.com/giladfeldman/referencecheck
 
 Please also cite the data sources your results depend on (see [Method](#method)).
 
@@ -347,6 +345,6 @@ Versions released before 2026-11-06 were licensed under MIT and remain available
 
 **How to cite.** If you use this software in research, please cite it. GitHub's *Cite this repository* button (from [CITATION.cff](CITATION.cff)) gives APA and BibTeX. In APA style:
 
-> Feldman, G. (2026). *referencecheck: Reference-integrity checks for academic papers* (Version 0.4.0) [Computer software]. https://github.com/giladfeldman/referencecheck#readme
+> Feldman, G. (2026). *referencecheck: Reference-integrity checks for academic papers* (Version 0.5.0) [Computer software]. https://github.com/giladfeldman/referencecheck#readme
 
 <!-- license-citation:end -->

@@ -1,12 +1,14 @@
 import axios from 'axios';
 import type { DOAJResult } from './types.js';
 import { normalizeIssn } from '../util/normalize.js';
-import { DEFAULT_POLITE_EMAIL } from '../http/credentials.js';
+import { DEFAULT_POLITE_EMAIL, type MetadataCredentials } from '../http/credentials.js';
+import { isJsonObject } from '../util/unavailable.js';
+import { log } from '../util/log.js';
 
 /**
  * Check DOAJ (Directory of Open Access Journals) via API
  */
-export async function checkDOAJ(issn: string): Promise<DOAJResult> {
+export async function checkDOAJ(issn: string, creds?: MetadataCredentials): Promise<DOAJResult> {
   // DOAJ matches the hyphenated form only: `issn:19326203` returns nothing for a journal
   // that `issn:1932-6203` finds (measured 2026-11-18). Before 0.3.0 the hyphen was
   // stripped, so every lookup said "not in DOAJ".
@@ -23,12 +25,13 @@ export async function checkDOAJ(issn: string): Promise<DOAJResult> {
       {
         timeout: 10000,
         headers: {
-          'User-Agent': `referencecheck (mailto:${DEFAULT_POLITE_EMAIL})`,
+          // The caller's contact address (before 0.5.0 always the library default).
+          'User-Agent': `referencecheck (mailto:${creds?.contactEmail || DEFAULT_POLITE_EMAIL})`,
         },
       }
     );
 
-    const results = response.data?.results;
+    const results = isJsonObject(response.data) ? response.data.results : undefined;
     if (!Array.isArray(results)) {
       // A 200 without a result list is not an answer.
       return { found: false, unavailable: true, reason: 'malformed_response' };
@@ -49,8 +52,10 @@ export async function checkDOAJ(issn: string): Promise<DOAJResult> {
 
     return { found: false };
   } catch (error: any) {
-    // A timeout, 429 or 5xx is "could not check", never "not listed".
-    console.warn(`DOAJ check failed for ISSN ${issn}:`, error.message);
-    return { found: false, unavailable: true, reason: error?.response?.status ? `http_${error.response.status}` : (error?.code || 'network') };
+    // Every failure, a 404 included, is "could not check", never "not listed": DOAJ answers
+    // "not listed" with an empty result list, not a 404.
+    log.warn(`DOAJ check failed for ISSN ${issn}:`, error?.message);
+    const status = error?.response?.status;
+    return { found: false, unavailable: true, reason: typeof status === 'number' ? `http_${status}` : (error?.code || 'network') };
   }
 }

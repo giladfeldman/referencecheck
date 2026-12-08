@@ -58,12 +58,43 @@ interface ParsedReferenceInput {
 ```ts
 interface MetadataCredentials {
   crossrefEmail?: string;   // contact address for Crossref's polite pool
-  openAlexEmail?: string;
-  semanticScholarApiKey?: string; // optional, used by fetchAbstract   // contact address for OpenAlex's polite pool
+  openAlexEmail?: string;   // contact address for OpenAlex's polite pool (query and User-Agent)
+  unpaywallEmail?: string;  // contact address Unpaywall requires (else contactEmail)
+  contactEmail?: string;    // contact address for DOAJ, OpenCitations, and Unpaywall without its own
+  semanticScholarApiKey?: string; // optional, used by fetchAbstract
 }
 ```
 
 When a field is absent the library sends `DEFAULT_POLITE_EMAIL`, a fixed project address.
+
+### Logging: `setLogger(logger)`
+
+Every message the library writes goes through one logger (0.5.0; before, `console` was called
+directly and could not be silenced). Defaults: `debug` silent, `warn` / `error` to the console.
+`setLogger(null)` silences all three; `setLogger({ warn, error, debug })` replaces the ones given;
+`setLogger(undefined)` restores the defaults.
+
+```ts
+interface ReferencecheckLogger {
+  debug: (...args: unknown[]) => void;
+  warn: (...args: unknown[]) => void;
+  error: (...args: unknown[]) => void;
+}
+```
+
+### Could not check: `Unavailable`
+
+```ts
+type UnavailableReason = 'not_indexed' | 'rate_limited' | 'server_error' | 'timeout'
+  | 'http_error' | 'network' | 'malformed_response';
+interface Unavailable { reason: UnavailableReason; detail?: string }
+```
+
+The `...Detailed` checks return `{ ..., complete: boolean, unavailable?: Unavailable }`.
+`complete: false` means the source gave no answer, and an empty result is then "could not
+check", never the clean answer. `malformed_response` covers a 200 that is not the source's
+answer: an HTML page, an empty body, a record of ANOTHER work, or a field of the wrong shape
+(an `updated-by` that is not a list).
 
 | Export | Does |
 |---|---|
@@ -401,7 +432,7 @@ empty.
 ```ts
 interface EocReferenceResult {
   issues: ExpressionOfConcernIssue[];
-  sourcesChecked: string[];            // 'CrossRef', 'PubMed', 'KnownList'
+  sourcesChecked: string[];            // 'CrossRef', 'PubMed'
   sourcesUnavailable: EocSourceReport[];
   complete: boolean;                   // every source answered
 }
@@ -420,8 +451,9 @@ matches, from a `DOI:"..."` search with `resultType=core` (reported as `PubMed`)
 carries no work record (Crossref) or no result list (Europe PMC) is `malformed_response`, not
 `clean`. A Crossref 404 (the DOI is not registered at Crossref) is `not_indexed`; a Europe PMC
 search with no hit is `clean`. One concern found by both sources gives one issue per source. Before 0.3.0 neither
-source could fire (see the CHANGELOG). `KnownList` is **not implemented**: it always returns `clean`, so it
-appears in `sourcesChecked` without a lookup. A reference with no DOI returns
+source could fire (see the CHANGELOG). A Crossref record of another DOI, or an `updated-by` that is not
+a list, is `malformed_response`. The Europe PMC query escapes `"` and `\` in the DOI. (A third source,
+`KnownList`, performed no lookup and always answered `clean`; it was removed in 0.5.0.) A reference with no DOI returns
 `complete: true` with no sources.
 
 ### `checkReferenceForEOC(reference)`
@@ -492,13 +524,23 @@ interface CitationRepliesIssue {
 }
 ```
 
-`replyType: 'correction'` is declared but never produced.
+`replyType` is one of `errata`, `reply`, `comment`, `response` (`correction` was declared and
+never produced; removed in 0.5.0). A Crossref record of another DOI, an `updated-by` that is not
+a list, or a `relation` (or one of its lists) of the wrong shape is `malformed_response`.
 
 ## Preprints
 
+### `checkReferenceForPreprintDetailed(reference)` — preferred
+
+`Promise<PreprintReferenceResult>`: `{ issues, complete, unavailable? }`. `complete: false` when
+Crossref gave no answer (429, 5xx, timeout, a 404 for a DOI Crossref does not hold, a 200 that is
+not a record of this DOI) and no preprint link decided instead, or when the only DOI is an
+unexpanded shortDOI (`10/abc`, `detail: 'shortDOI not expanded'`). A reference with nothing to
+look up is `complete: true`.
+
 ### `checkReferenceForPreprint(reference)`
 
-`Promise<PreprintIssue[]>`. The DOIs it reads come from `preprintDois` (below). With a full
+`Promise<PreprintIssue[]>`, the findings of the detailed check (`[]` also when it could not check). The DOIs it reads come from `preprintDois` (below). With a full
 DOI of the author's: a known preprint server's prefix decides; else Crossref decides, so a
 journal article whose citation mentions ssrn.com is not called a preprint; when Crossref
 cannot answer (the DOI is not indexed there, as for DataCite and OSF DOIs; the request failed;
@@ -535,10 +577,18 @@ interface PreprintIssue {
 
 ## Open access
 
-### `checkReferenceForOpenAccess(reference)`
+### `checkReferenceForOpenAccessDetailed(reference, creds?)` — preferred
+
+`Promise<OpenAccessReferenceResult>`: `{ issues, complete, unavailable? }`. `complete: false`
+when Unpaywall gave no answer: a 404 (it does not know the DOI: `not_indexed`), 429, 5xx,
+timeout, or a 200 that is not its record of this DOI (`is_oa` not a boolean, another DOI).
+The contact email sent is `getUnpaywallEmail(creds)`: `unpaywallEmail`, else `contactEmail`,
+else `DEFAULT_POLITE_EMAIL`.
+
+### `checkReferenceForOpenAccess(reference, creds?)`
 
 `Promise<OpenAccessIssue[]>`: one `OA_AVAILABLE` issue when Unpaywall reports the DOI as open
-access, else `[]` (also on a 404 or network failure).
+access, else `[]` (also when it could not check: use the detailed form).
 
 ### `getOpenAccessSummary(issues)`
 
@@ -554,7 +604,7 @@ interface OpenAccessIssue {
   location: string;
   suggestion?: string;
   metadata?: {
-    doi?; openAccessStatus?: 'gold' | 'hybrid' | 'bronze' | 'green' | 'closed';
+    doi?; openAccessStatus?: 'gold' | 'hybrid' | 'bronze' | 'green';
     url?; version?; license?; source?;
   };
 }
@@ -563,14 +613,25 @@ interface OpenAccessIssue {
 `openAccessStatus` is Unpaywall's own `oa_status` (`gold`, `hybrid`, `bronze`, `green`); when
 Unpaywall gives none it is absent and the description says "type not reported" (before v0.3.0
 it was guessed: `gold` for an open-access journal, otherwise `green`, so bronze and hybrid papers
-were reported as green). `closed` is declared but never produced: a closed paper gives no issue.
+were reported as green). A closed paper gives no issue (`closed` was declared and never
+produced; removed in 0.5.0).
 
 ## Citation counts
 
 | Export | Returns |
 |---|---|
-| `getCitationCount(doi)` | `Promise<number \| null>` from OpenCitations; `null` when unknown, on failure (20 s timeout), or when the body is not a whole number (an error page reading "500 ..." is no count) |
-| `getCitingWorks(doi)` | `Promise<CitingWork[]>`; `[]` when none or on failure |
+| `getCitationCountDetailed(doi, creds?)` | `Promise<{ count, complete, unavailable? }>`. A 404 or an empty list is OpenCitations' "no record" (`count: null, complete: true`); a 429, 5xx, timeout (20 s), a body with no whole-number count, or several records whose counts disagree is `complete: false` |
+| `getCitationCount(doi, creds?)` | `Promise<number \| null>`, the count of the detailed lookup (`null` for "no record" and for "could not check" alike) |
+| `getCitingWorksDetailed(doi, creds?)` | `Promise<{ works, complete, unavailable? }>`; a 404 is "none"; a failure or a 200 that is not a list of records is `complete: false` |
+| `getCitingWorks(doi, creds?)` | `Promise<CitingWork[]>`; `[]` when none or when it could not check |
+```ts
+interface CitationCountLookup { count: number | null; complete: boolean; unavailable?: Unavailable }
+interface CitingWorksLookup { works: CitingWork[]; complete: boolean; unavailable?: Unavailable }
+```
+
+| Export | Returns |
+|---|---|
+| `getOpenCitationsUserAgent(creds?)` | `referencecheck (mailto:<contactEmail or default>)`; before 0.5.0 a browser string was sent |
 
 ```ts
 interface CitingWork {
@@ -611,9 +672,9 @@ if (isValidReference(reference)) {
 | `loadBeallsList()` | the bundled `BeallsList` (cached after the first read) |
 | `checkBeallsList(publisher)` | `true` when the publisher name matches a listed publisher (word-sequence match, not raw substring; a single generic word does not match) |
 | `isKnownLegitimate(publisher)` | `true` for a publisher on the bundled legitimate list |
-| `checkDOAJ(issn)` | `Promise<DOAJResult>` from the DOAJ journal search by the hyphenated ISSN (`normalizeIssn`; before 0.3.0 the hyphen was stripped and DOAJ found nothing). `{ found: false }` for an empty ISSN or no hit; `{ found: false, unavailable: true, reason: 'invalid_issn' }` for a non-ISSN (DOAJ not asked); `{ found: false, unavailable: true, reason }` when DOAJ failed or sent no result list, which means "could not check", not "not listed" |
-| `searchOpenAlexByJournalName(journalName, creds?)` | best OpenAlex journal source by name (names under 3 characters are not searched) |
-| `resolveOpenAlexByDOI(doi, creds?)` | the OpenAlex journal of the work with this DOI |
+| `checkDOAJ(issn, creds?)` | `Promise<DOAJResult>` from the DOAJ journal search by the hyphenated ISSN (`normalizeIssn`; before 0.3.0 the hyphen was stripped and DOAJ found nothing). `{ found: false }` for an empty ISSN or no hit; `{ found: false, unavailable: true, reason: 'invalid_issn' }` for a non-ISSN (DOAJ not asked); `{ found: false, unavailable: true, reason }` when DOAJ failed or sent no result list, which means "could not check", not "not listed" |
+| `searchOpenAlexByJournalName(journalName, creds?)` | best OpenAlex journal source by name (names under 3 characters are not searched). `{ found: false, unavailable: true, reason }` when OpenAlex failed or sent no result list: "could not check", not "not in OpenAlex" |
+| `resolveOpenAlexByDOI(doi, creds?)` | the OpenAlex journal of the work with this DOI; a 404 is `{ found: false }`; a failure or a record of another DOI is `{ found: false, unavailable: true, reason }` |
 | `checkHeuristics(journalName, config)` | name keyword indicators from the bundled list, in 5 categories |
 | `determineVerdict(beallsResult, doajResult, heuristicsResult, publisher?)` | the combined `VerificationResult` |
 
@@ -643,11 +704,14 @@ interface BeallsList {
   knownLegitimatePublishers: string[];
 }
 
-interface JournalMetadata { journal?: string; issn?: string; issnRejected?: string[]; publisher?: string }
+interface JournalMetadata {
+  journal?: string; issn?: string; issnRejected?: string[]; publisher?: string;
+  lookupsUnavailable?: string[];   // OpenAlex lookups that could not be answered ("doi: rate_limited: 429")
+}
 
 interface DOAJResult { found: boolean; unavailable?: boolean; reason?: string; journalTitle?; publisher?; issn?; eissn?; url? }
 
-interface OpenAlexResult { found: boolean; journalTitle?; publisher?; issn?; eissn?; url?; openalexId? }
+interface OpenAlexResult { found: boolean; unavailable?: boolean; reason?: string; journalTitle?; publisher?; issn?; eissn?; url?; openalexId? }
 
 interface OpenAlexSource {        // one raw OpenAlex source record
   id: string; display_name: string; issn_l?; issn?: string[];

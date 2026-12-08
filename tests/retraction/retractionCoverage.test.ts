@@ -22,7 +22,20 @@
  * that could not fire. See `retractionDetection.test.ts`.
  */
 import { describe, it, expect, jest, beforeEach } from '@jest/globals';
-import { crossrefFixture as fixture } from '../fixtures/crossrefFixture.js';
+import { crossrefFixture } from '../fixtures/crossrefFixture.js';
+
+/**
+ * A recorded record is the record of ONE DOI, and from 0.5.0 a record of another DOI is no answer
+ * (v0.4.0 consult, Sol B1). So each test asks about the DOI of the record it serves: `servedDoi()`
+ * is that DOI, or the file's own placeholder DOI when no record was served.
+ */
+let lastServedDoi: string | undefined;
+const fixture = (name: string) => {
+  const body = crossrefFixture(name);
+  lastServedDoi = body.data?.message?.DOI;
+  return body;
+};
+const servedDoi = () => lastServedDoi ?? DOI;
 
 const crossrefGetMock = jest.fn<any>();
 const axiosGetMock = jest.fn<any>();
@@ -68,6 +81,7 @@ const bothClean = () => {
 };
 
 beforeEach(() => {
+  lastServedDoi = undefined;
   crossrefGetMock.mockReset();
   axiosGetMock.mockReset();
 });
@@ -75,7 +89,7 @@ beforeEach(() => {
 describe('a source that answered is not the same as a source that did not', () => {
   it('reports checked when every source answers and neither names a retraction', async () => {
     bothClean();
-    const r = await checkRetraction(DOI, BOTH);
+    const r = await checkRetraction(servedDoi(), BOTH);
 
     expect(r.isRetracted).toBe(false);
     expect(r.checked).toBe(true);
@@ -89,7 +103,7 @@ describe('a source that answered is not the same as a source that did not', () =
     axiosGetMock.mockResolvedValue({ status: 200, data: { retracted: false } });
     crossrefGetMock.mockRejectedValue(httpError(429));
 
-    const r = await checkRetraction(DOI, BOTH);
+    const r = await checkRetraction(servedDoi(), BOTH);
 
     expect(r.isRetracted).toBe(false);
     expect(r.checked).toBe(false);
@@ -102,7 +116,7 @@ describe('a source that answered is not the same as a source that did not', () =
     axiosGetMock.mockResolvedValue({ status: 200, data: { retracted: false } });
     crossrefGetMock.mockRejectedValue(httpError(undefined, 'ECONNABORTED', 'timeout of 5000ms'));
 
-    const r = await checkRetraction(DOI, BOTH);
+    const r = await checkRetraction(servedDoi(), BOTH);
 
     expect(r.checked).toBe(false);
     expect(r.sourcesUnavailable).toEqual([{ source: 'crossref', reason: 'timeout' }]);
@@ -112,7 +126,7 @@ describe('a source that answered is not the same as a source that did not', () =
     axiosGetMock.mockResolvedValue({ status: 200, data: { retracted: false } });
     crossrefGetMock.mockRejectedValue(httpError(503));
 
-    const r = await checkRetraction(DOI, BOTH);
+    const r = await checkRetraction(servedDoi(), BOTH);
 
     expect(r.checked).toBe(false);
     expect(r.sourcesUnavailable).toEqual([
@@ -129,7 +143,7 @@ describe('a source that answered is not the same as a source that did not', () =
     axiosGetMock.mockRejectedValue(notIndexed);
     crossrefGetMock.mockResolvedValue(fixture('not-retracted.json'));
 
-    const r = await checkRetraction(DOI, BOTH);
+    const r = await checkRetraction(servedDoi(), BOTH);
 
     expect(r.checked).toBe(true);
     expect(r.sourcesUnavailable).toEqual([]);
@@ -140,7 +154,7 @@ describe('a source that answered is not the same as a source that did not', () =
     axiosGetMock.mockRejectedValue(httpError(429));
     crossrefGetMock.mockRejectedValue(httpError(429));
 
-    const r = await checkRetraction(DOI, BOTH);
+    const r = await checkRetraction(servedDoi(), BOTH);
 
     expect(r.checked).toBe(false);
     expect(r.sourcesChecked).toEqual([]);
@@ -160,7 +174,7 @@ describe('a real retraction still reports as one', () => {
     });
     crossrefGetMock.mockResolvedValue(fixture('not-retracted.json'));
 
-    const r = await checkRetraction(DOI, BOTH);
+    const r = await checkRetraction(servedDoi(), BOTH);
 
     expect(r.isRetracted).toBe(true);
     expect(r.checked).toBe(true);
@@ -175,7 +189,7 @@ describe('a real retraction still reports as one', () => {
     axiosGetMock.mockRejectedValue(httpError(429));
     crossrefGetMock.mockResolvedValue(fixture('retracted-plain-title.json'));
 
-    const r = await checkRetraction(DOI, BOTH);
+    const r = await checkRetraction(servedDoi(), BOTH);
 
     expect(r.isRetracted).toBe(true);
     expect(r.source).toBe('crossref');
@@ -190,10 +204,10 @@ describe('a real retraction still reports as one', () => {
 describe('checkRetractionDetailed', () => {
   it('complete is false exactly when a source went unread', async () => {
     bothClean();
-    expect((await checkRetractionDetailed(DOI, BOTH)).complete).toBe(true);
+    expect((await checkRetractionDetailed(servedDoi(), BOTH)).complete).toBe(true);
 
     crossrefGetMock.mockRejectedValue(httpError(429));
-    const degraded = await checkRetractionDetailed(DOI, BOTH);
+    const degraded = await checkRetractionDetailed(servedDoi(), BOTH);
     expect(degraded.complete).toBe(false);
     expect(degraded.sourcesUnavailable).toHaveLength(1);
   });
@@ -205,7 +219,7 @@ describe('checkRetractionDetailed', () => {
     axiosGetMock.mockRejectedValue(httpError(429));
     crossrefGetMock.mockResolvedValue(fixture('retracted-plain-title.json'));
 
-    const d = await checkRetractionDetailed(DOI, BOTH);
+    const d = await checkRetractionDetailed(servedDoi(), BOTH);
 
     expect(d.retraction.isRetracted).toBe(true);
     expect(d.complete).toBe(false);
@@ -236,7 +250,7 @@ describe('a source that went unread is a source that went unread, whichever one 
     axiosGetMock.mockRejectedValue(httpError(undefined, 'EAI_AGAIN', 'getaddrinfo EAI_AGAIN'));
     crossrefGetMock.mockResolvedValue(fixture('not-retracted.json'));
 
-    const r = await checkRetraction(DOI, BOTH);
+    const r = await checkRetraction(servedDoi(), BOTH);
 
     expect(r.isRetracted).toBe(false);
     expect(r.checked).toBe(false);
@@ -253,7 +267,7 @@ describe('a source that went unread is a source that went unread, whichever one 
     axiosGetMock.mockResolvedValue({ status: 200, data: '<!DOCTYPE html><html><head><script>window.onload=function(){window.location.href="/lander"}</script></head></html>' });
     crossrefGetMock.mockResolvedValue(fixture('not-retracted.json'));
 
-    const r = await checkRetraction(DOI, BOTH);
+    const r = await checkRetraction(servedDoi(), BOTH);
 
     expect(r.isRetracted).toBe(false);
     expect(r.checked).toBe(false);
@@ -267,7 +281,7 @@ describe('a source that went unread is a source that went unread, whichever one 
     axiosGetMock.mockRejectedValue(httpError(undefined, 'ECONNABORTED', 'timeout of 5000ms'));
     crossrefGetMock.mockResolvedValue(fixture('not-retracted.json'));
 
-    const d = await checkRetractionDetailed(DOI, BOTH);
+    const d = await checkRetractionDetailed(servedDoi(), BOTH);
 
     expect(d.complete).toBe(false);
     expect(d.sourcesUnavailable).toEqual([{ source: 'openretractions', reason: 'timeout' }]);
@@ -278,7 +292,7 @@ describe('a source that went unread is a source that went unread, whichever one 
     axiosGetMock.mockResolvedValue({ status: 200, data: { retracted: false } });
     crossrefGetMock.mockRejectedValue(httpError(429));
 
-    const r = await checkRetraction(DOI, BOTH);
+    const r = await checkRetraction(servedDoi(), BOTH);
 
     expect(r.checked).toBe(false);
     expect(r.sourcesUnavailable).toEqual([
@@ -289,7 +303,7 @@ describe('a source that went unread is a source that went unread, whichever one 
   it('a genuine all-answered clean is still complete', async () => {
     // The control that stops the fix collapsing into "nothing is ever checked".
     bothClean();
-    const d = await checkRetractionDetailed(DOI, BOTH);
+    const d = await checkRetractionDetailed(servedDoi(), BOTH);
     expect(d.complete).toBe(true);
     expect(d.retraction.checked).toBe(true);
   });
@@ -301,7 +315,7 @@ describe('the default source list', () => {
     // defaults, this fails and the reasoning in the module header gets re-read.
     crossrefGetMock.mockResolvedValue(fixture('not-retracted.json'));
 
-    const r = await checkRetraction(DOI);
+    const r = await checkRetraction(servedDoi());
 
     expect(axiosGetMock).not.toHaveBeenCalled();
     expect(r.sourcesChecked).toEqual(['crossref']);
@@ -311,7 +325,7 @@ describe('the default source list', () => {
   it('a Crossref-only run is still unchecked when Crossref fails', async () => {
     crossrefGetMock.mockRejectedValue(httpError(429));
 
-    const r = await checkRetraction(DOI);
+    const r = await checkRetraction(servedDoi());
 
     expect(r.checked).toBe(false);
     expect(r.sourcesChecked).toEqual([]);
@@ -326,7 +340,7 @@ describe('the Crossref polite-pool identity reaches the shared client', () => {
     crossrefGetMock.mockResolvedValue(fixture('not-retracted.json'));
     const creds = { crossrefEmail: 'someone@example.org' };
 
-    await checkRetraction(DOI, { creds });
+    await checkRetraction(servedDoi(), { creds });
 
     expect(crossrefGetMock).toHaveBeenCalledWith(
       expect.stringContaining('api.crossref.org'),

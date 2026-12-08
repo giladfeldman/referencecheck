@@ -6,6 +6,10 @@
 import type { ReferenceInput } from '../types.js';
 import { referenceDoi } from '../doi/doiShape.js';
 import axios from 'axios';
+import { sameDoi } from '../abstract/index.js';
+import { DEFAULT_POLITE_EMAIL, type MetadataCredentials } from '../http/credentials.js';
+import { classifyRequestError, isJsonObject, type Unavailable } from '../util/unavailable.js';
+import { log } from '../util/log.js';
 
 export interface OpenAccessIssue {
   type: 'open-access';
@@ -16,8 +20,8 @@ export interface OpenAccessIssue {
   suggestion?: string;
   metadata?: {
     doi?: string;
-    /** Unpaywall's `oa_status`; absent when Unpaywall gave none. `closed` is declared, never produced. */
-    openAccessStatus?: 'gold' | 'hybrid' | 'bronze' | 'green' | 'closed';
+    /** Unpaywall's `oa_status`; absent when Unpaywall gave none. A closed paper gives no issue at all. */
+    openAccessStatus?: 'gold' | 'hybrid' | 'bronze' | 'green';
     url?: string;
     version?: string;
     license?: string;
@@ -26,20 +30,46 @@ export interface OpenAccessIssue {
 }
 
 /**
- * Check if a DOI has open access availability via CORE API or similar
+ * Open-access check for one reference, with COVERAGE. `complete: false` means Unpaywall gave no
+ * answer (`unavailable` says why), so an empty `issues` is "could not check", not "closed".
  */
-async function checkOpenAccessStatus(doi: string): Promise<OpenAccessIssue | null> {
+export interface OpenAccessReferenceResult {
+  issues: OpenAccessIssue[];
+  complete: boolean;
+  unavailable?: Unavailable;
+}
+
+/**
+ * The contact email Unpaywall requires: `creds.unpaywallEmail`, else `creds.contactEmail`, else
+ * DEFAULT_POLITE_EMAIL. Before 0.5.0 a fixed address was sent whatever the caller supplied.
+ */
+export function getUnpaywallEmail(creds?: MetadataCredentials): string {
+  return creds?.unpaywallEmail || creds?.contactEmail || DEFAULT_POLITE_EMAIL;
+}
+
+type OaAnswer = { issue: OpenAccessIssue | null } | { unavailable: Unavailable };
+
+/** Ask Unpaywall about one DOI. */
+async function checkOpenAccessStatus(doi: string, creds?: MetadataCredentials): Promise<OaAnswer> {
   try {
-    // Try Unpaywall API (free, no key needed)
-    const response = await axios.get(`https://api.unpaywall.org/v2/${encodeURIComponent(doi)}?email=admin@scimeto.dev`, {
+    const response = await axios.get(`https://api.unpaywall.org/v2/${encodeURIComponent(doi)}`, {
+      params: { email: getUnpaywallEmail(creds) },
       timeout: 5000,
     });
 
     const data = response.data;
+    // Only Unpaywall's own record of this DOI is an answer: a 200 without one, or a record
+    // whose `is_oa` is not a boolean, used to read as "not open access".
+    if (!isJsonObject(data) || typeof data.is_oa !== 'boolean') {
+      return { unavailable: { reason: 'malformed_response', detail: 'Unpaywall 200 without a record' } };
+    }
+    if (typeof data.doi === 'string' && !sameDoi(data.doi, doi)) {
+      return { unavailable: { reason: 'malformed_response', detail: `Unpaywall record is for another DOI (${data.doi.slice(0, 80)})` } };
+    }
 
     // Check if paper is available
     if (!data.is_oa) {
-      return null; // Paper is not open access
+      return { issue: null }; // Paper is not open access
     }
 
     // The OA type is Unpaywall's own `oa_status` (gold, hybrid, bronze, green). Before v0.3.0
@@ -56,7 +86,7 @@ async function checkOpenAccessStatus(doi: string): Promise<OpenAccessIssue | nul
       bestVersion = data.best_oa_location.version;
     }
 
-    return {
+    return { issue: {
       type: 'open-access',
       severity: 'info',
       code: 'OA_AVAILABLE',
@@ -71,36 +101,36 @@ async function checkOpenAccessStatus(doi: string): Promise<OpenAccessIssue | nul
         license: data.best_oa_location?.license || undefined,
         source: 'Unpaywall',
       },
-    };
+    } };
   } catch (error) {
-    if (axios.isAxiosError(error)) {
-      if (error.response?.status === 404) {
-        return null; // DOI not found
-      }
-      console.warn(`Error checking open access for ${doi}:`, error.message);
-    }
-    return null;
+    // A 404 is Unpaywall not knowing the DOI (not "closed"): could not check.
+    const unavailable = classifyRequestError(error, 'not_indexed') as Unavailable;
+    if (unavailable.reason !== 'not_indexed') log.warn(`Error checking open access for ${doi}:`, unavailable.reason, unavailable.detail ?? '');
+    return { unavailable };
   }
 }
 
 /**
  * Check reference for open access availability
  */
-export async function checkReferenceForOpenAccess(reference: ReferenceInput): Promise<OpenAccessIssue[]> {
-  const issues: OpenAccessIssue[] = [];
+export async function checkReferenceForOpenAccess(reference: ReferenceInput, creds?: MetadataCredentials): Promise<OpenAccessIssue[]> {
+  return (await checkReferenceForOpenAccessDetailed(reference, creds)).issues;
+}
 
-  // Only check if we have a DOI
+/**
+ * Open-access check reporting COVERAGE as well as findings. Prefer this anywhere the result is
+ * shown to a user: `checkReferenceForOpenAccess` returns `[]` both for "not open access" and for
+ * "Unpaywall could not be asked". No DOI is not a failure to check: `complete` stays true.
+ */
+export async function checkReferenceForOpenAccessDetailed(
+  reference: ReferenceInput,
+  creds?: MetadataCredentials,
+): Promise<OpenAccessReferenceResult> {
   const doi = referenceDoi(reference);
-  if (!doi) {
-    return issues;
-  }
-
-  const result = await checkOpenAccessStatus(doi);
-  if (result) {
-    issues.push(result);
-  }
-
-  return issues;
+  if (!doi) return { issues: [], complete: true };
+  const answer = await checkOpenAccessStatus(doi, creds);
+  if ('unavailable' in answer) return { issues: [], complete: false, unavailable: answer.unavailable };
+  return { issues: answer.issue ? [answer.issue] : [], complete: true };
 }
 
 /**

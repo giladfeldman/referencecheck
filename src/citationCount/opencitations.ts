@@ -2,10 +2,17 @@
  * OpenCitations API Service
  * Free, open-source citation database
  * API: https://opencitations.net/index/api/v1
+ *
+ * "Could not check" is its own answer (0.5.0). Before, a 429, a 5xx, a timeout or a body that
+ * was not OpenCitations' answer returned the same `null` / `[]` as "no record" / "no citing
+ * works". The `...Detailed` functions say which it was; the plain ones keep their signatures.
  */
 
 import axios from 'axios';
 import { cleanDoiInput } from '../util/normalize.js';
+import { DEFAULT_POLITE_EMAIL, type MetadataCredentials } from '../http/credentials.js';
+import { classifyRequestError, isJsonObject, type Unavailable } from '../util/unavailable.js';
+import { log } from '../util/log.js';
 
 const OPENCITATIONS_API = 'https://api.opencitations.net/index/v1';
 
@@ -25,126 +32,115 @@ export interface CitingWork {
   author_sc?: string;
 }
 
+/** A citation count with COVERAGE: `count: null` with `unavailable` is "could not check". */
+export interface CitationCountLookup {
+  /** The count; null when OpenCitations has no record (`unavailable` absent) or could not be read. */
+  count: number | null;
+  complete: boolean;
+  unavailable?: Unavailable;
+}
+
+/** Citing works with COVERAGE: an empty list with `complete: false` is "could not check". */
+export interface CitingWorksLookup {
+  works: CitingWork[];
+  complete: boolean;
+  unavailable?: Unavailable;
+}
+
 /**
- * Get citation count for a DOI
- * @param doi - The DOI to check (with or without https://doi.org/ prefix)
- * @returns Citation count or null if not found/error
+ * The User-Agent sent to OpenCitations: the library's name and the caller's contact email
+ * (`creds.contactEmail`, else DEFAULT_POLITE_EMAIL). Before 0.5.0 it was a browser string.
  */
-export async function getCitationCount(doi: string): Promise<number | null> {
+export function getOpenCitationsUserAgent(creds?: MetadataCredentials): string {
+  return `referencecheck (mailto:${creds?.contactEmail || DEFAULT_POLITE_EMAIL})`;
+}
+
+/** A count value: a whole, non-negative number or a string holding only one. */
+function parseCount(value: unknown): number | null {
+  if (typeof value === 'number') return Number.isInteger(value) && value >= 0 ? value : null;
+  // Only a whole number: parseInt read "500 Internal Server Error" as 500 citations (v0.3.0 review 12).
+  if (typeof value === 'string') return /^\s*\d+\s*$/u.test(value) ? Number(value) : null;
+  return null;
+}
+
+/** The count one record carries (`{count}`, `{citation_count}`, a bare number or string). */
+function recordCount(item: unknown): number | null {
+  if (isJsonObject(item)) {
+    if (item.count !== undefined && item.count !== null) return parseCount(item.count);
+    if (item.citation_count !== undefined && item.citation_count !== null) return parseCount(item.citation_count);
+    return null;
+  }
+  return parseCount(item);
+}
+
+/**
+ * Get citation count for a DOI, with coverage.
+ *
+ * OpenCitations returns the count as a string inside a one-record list ([{ "count": "42" }]);
+ * a bare number, string or object is read too. A reply holding SEVERAL records is read only
+ * when they all carry the same count: before 0.5.0 `data[0]` was taken whatever the others said.
+ * Records that disagree, or a reply no count can be read from, are `malformed_response`.
+ * An empty list is OpenCitations' answer "no record" (count null, complete).
+ */
+export async function getCitationCountDetailed(doi: string, creds?: MetadataCredentials): Promise<CitationCountLookup> {
+  const malformed = (detail: string): CitationCountLookup =>
+    ({ count: null, complete: false, unavailable: { reason: 'malformed_response', detail } });
   try {
     const cleanDOI = cleanDoiInput(doi);
     const url = `${OPENCITATIONS_API}/citation-count/${encodeURIComponent(cleanDOI)}`;
 
     const response = await axios.get(url, {
-      headers: {
-        'Accept': 'application/json',
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-      },
-      timeout: 20000, // 20 second timeout (OpenCitations can be slow)
+      headers: { Accept: 'application/json', 'User-Agent': getOpenCitationsUserAgent(creds) },
+      timeout: 20000, // OpenCitations can be slow
     });
 
-    if (response.status === 200) {
-      // OpenCitations API returns count as STRING, not number!
-      // Formats observed:
-      // 1. Array of objects: [{ "count": "42" }] or [{ "count": 42 }]
-      // 2. Array of numbers: [42]
-      // 3. Single object: { "count": "42" } or { "count": 42 }
-      // 4. Single number: 42
-      // 5. Single string: "42"
-
-      let count: number | null = null;
-
-      // Helper function to parse count value (handles both string and number)
-      const parseCount = (value: any): number | null => {
-        if (value === null || value === undefined) {
-          return null;
-        }
-        if (typeof value === 'number') {
-          return Number.isInteger(value) && value >= 0 ? value : null;
-        }
-        if (typeof value === 'string') {
-          // Only a whole number: parseInt read "500 Internal Server Error" as 500
-          // citations (v0.3.0 review 12).
-          return /^\s*\d+\s*$/u.test(value) ? Number(value) : null;
-        }
-        return null;
-      };
-
-      if (Array.isArray(response.data) && response.data.length > 0) {
-        const firstItem = response.data[0];
-        if (typeof firstItem === 'number') {
-          count = parseCount(firstItem);
-        } else if (typeof firstItem === 'string') {
-          count = parseCount(firstItem);
-        } else if (firstItem && typeof firstItem === 'object') {
-          // Check count field (can be string or number)
-          if (firstItem.count !== undefined && firstItem.count !== null) {
-            count = parseCount(firstItem.count);
-          } else if (firstItem.citation_count !== undefined && firstItem.citation_count !== null) {
-            count = parseCount(firstItem.citation_count);
-          }
-        }
-      } else if (typeof response.data === 'number') {
-        count = parseCount(response.data);
-      } else if (typeof response.data === 'string') {
-        count = parseCount(response.data);
-      } else if (response.data && typeof response.data === 'object') {
-        if (response.data.count !== undefined && response.data.count !== null) {
-          count = parseCount(response.data.count);
-        } else if (response.data.citation_count !== undefined && response.data.citation_count !== null) {
-          count = parseCount(response.data.citation_count);
-        }
-      }
-
-      if (count !== null && count >= 0) {
-        return count;
-      }
+    const data = response.data;
+    if (Array.isArray(data)) {
+      if (data.length === 0) return { count: null, complete: true };
+      const counts = data.map(recordCount);
+      if (counts.some((c) => c === null)) return malformed('OpenCitations record without a readable count');
+      const distinct = [...new Set(counts)];
+      if (distinct.length > 1) return malformed(`OpenCitations returned ${data.length} records with different counts`);
+      return { count: distinct[0] as number, complete: true };
     }
-
-    return null;
-  } catch (error: any) {
-    // OpenCitations might not have the DOI or network issues
-    if (error.response?.status === 404) {
-      // DOI not found in OpenCitations - this is normal, not an error
-      return null;
-    }
-
-    // Handle timeout errors - OpenCitations can be slow sometimes
-    if (error.code === 'ECONNABORTED' || error.message?.includes('timeout')) {
-      // Timeout is normal for OpenCitations - just return null
-      return null;
-    }
-
-    // Log unexpected errors (but don't spam for normal 404s/timeouts)
-    if (error.response?.status && error.response.status >= 500) {
-      console.warn(`OpenCitations API error for ${doi}: ${error.response.status} ${error.response.statusText}`);
-    } else if (error.code !== 'ECONNREFUSED' && error.code !== 'ETIMEDOUT') {
-      // Only log non-network errors
-      console.warn(`OpenCitations error for ${doi}: ${error.message}`);
-    }
-    return null;
+    const count = recordCount(data);
+    return count === null ? malformed('OpenCitations 200 without a readable count') : { count, complete: true };
+  } catch (error: unknown) {
+    // A 404 is OpenCitations' answer: it holds no record of this DOI.
+    const unavailable = classifyRequestError(error, 'answer');
+    if (!unavailable) return { count: null, complete: true };
+    if (unavailable.reason !== 'timeout') log.warn(`OpenCitations error for ${doi}:`, unavailable.reason, unavailable.detail ?? '');
+    return { count: null, complete: false, unavailable };
   }
 }
 
 /**
- * Get list of citing works for a DOI
- * @param doi - The DOI to check
- * @returns Array of citing works or empty array if not found/error
+ * Get citation count for a DOI.
+ * @returns the count, or null when OpenCitations has no record OR could not be asked. Use
+ *   `getCitationCountDetailed` to tell those apart.
  */
-export async function getCitingWorks(doi: string): Promise<CitingWork[]> {
+export async function getCitationCount(doi: string, creds?: MetadataCredentials): Promise<number | null> {
+  return (await getCitationCountDetailed(doi, creds)).count;
+}
+
+/**
+ * List of citing works for a DOI, with coverage. A 404 or an empty list is "none recorded"; a
+ * failure, or a 200 that is not a list of records, is `complete: false`.
+ */
+export async function getCitingWorksDetailed(doi: string, creds?: MetadataCredentials): Promise<CitingWorksLookup> {
   try {
     const cleanDOI = cleanDoiInput(doi);
-
     const response = await axios.get(`${OPENCITATIONS_API}/citations/${encodeURIComponent(cleanDOI)}`, {
-      headers: {
-        'Accept': 'application/json',
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-      },
+      headers: { Accept: 'application/json', 'User-Agent': getOpenCitationsUserAgent(creds) },
       timeout: 10000,
     });
 
-    if (response.status === 200 && Array.isArray(response.data)) {
-      return response.data.map((item: any) => ({
+    const data = response.data;
+    if (!Array.isArray(data) || data.some((item) => !isJsonObject(item))) {
+      return { works: [], complete: false, unavailable: { reason: 'malformed_response', detail: 'OpenCitations 200 without a list of records' } };
+    }
+    return {
+      works: data.map((item: any) => ({
         oci: item.oci || '',
         citing: item.citing || '',
         cited: item.cited || '',
@@ -152,15 +148,22 @@ export async function getCitingWorks(doi: string): Promise<CitingWork[]> {
         timespan: item.timespan,
         journal_sc: item.journal_sc,
         author_sc: item.author_sc,
-      }));
-    }
-
-    return [];
-  } catch (error: any) {
-    if (error.response?.status === 404) {
-      return [];
-    }
-    console.warn(`OpenCitations citing works check failed for ${doi}:`, error.message);
-    return [];
+      })),
+      complete: true,
+    };
+  } catch (error: unknown) {
+    const unavailable = classifyRequestError(error, 'answer');
+    if (!unavailable) return { works: [], complete: true };
+    log.warn(`OpenCitations citing works check failed for ${doi}:`, unavailable.reason, unavailable.detail ?? '');
+    return { works: [], complete: false, unavailable };
   }
+}
+
+/**
+ * Get list of citing works for a DOI.
+ * @returns the citing works; `[]` both for "none recorded" and for "could not check". Use
+ *   `getCitingWorksDetailed` to tell those apart.
+ */
+export async function getCitingWorks(doi: string, creds?: MetadataCredentials): Promise<CitingWork[]> {
+  return (await getCitingWorksDetailed(doi, creds)).works;
 }

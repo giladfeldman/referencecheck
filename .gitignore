@@ -5,3 +5,9 @@ dist/
 # Local Claude Code gate skills. This repo is PUBLIC; the gate skills reference
 # a private local toolchain and must not be published.
 .claude/
+
+# project-to-project correspondence -- never committed (inbound.py)
+communications/
+
+# scratch output of local runs -- never committed
+tmp/

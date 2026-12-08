@@ -19,6 +19,7 @@ import axios from 'axios';
 import type { MetadataCredentials } from '../http/credentials.js';
 import { DEFAULT_POLITE_EMAIL } from '../http/credentials.js';
 import { cleanDoiInput, DOI_SHAPE } from '../util/normalize.js';
+import { europePmcDoiQuery } from '../util/unavailable.js';
 
 /** Shortest text accepted as an abstract; shorter is usually a title echo or a stub. */
 export const MIN_ABSTRACT_CHARS = 200;
@@ -238,7 +239,7 @@ const SOURCE_FNS: Record<AbstractSource, SourceFn> = {
     return { abstract: p.abstract ?? null, title: p.title ?? null, year: Number.isInteger(p.year) ? p.year : null };
   },
   async europepmc(doi, get) {
-    const q = encodeURIComponent(`DOI:"${doi}"`);
+    const q = encodeURIComponent(europePmcDoiQuery(doi));
     const d = (await get(`https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=${q}&format=json&resultType=core`, {})) as any;
     if (d === null) return null;
     const list = d?.resultList?.result;

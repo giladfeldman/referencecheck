@@ -1,0 +1,55 @@
+/**
+ * "Could not check" as a value of its own.
+ *
+ * A source that was never reached (rate limit, server error, timeout, network) or that answered
+ * with something that is not an answer (a 200 without the expected body) must never read as the
+ * source's clean answer ("not open access", "not a preprint", "no citations", "journal not
+ * listed"). Every lookup that can fail reports one of these reasons instead.
+ */
+export type UnavailableReason =
+  /** The source has no record of the identifier (a Crossref 404 for a DataCite DOI): no answer about the work. */
+  | 'not_indexed'
+  | 'rate_limited'
+  | 'server_error'
+  | 'timeout'
+  /** Any other HTTP status (400, 401, 403, 410): the source answered and refused. */
+  | 'http_error'
+  | 'network'
+  /** A 200 whose body is not the source's answer (HTML, an empty body, a record of another work). */
+  | 'malformed_response';
+
+export interface Unavailable {
+  reason: UnavailableReason;
+  detail?: string;
+}
+
+/**
+ * Classify a thrown request error. `on404` says what a 404 means for this source: `'answer'`
+ * when the source is the authority for the question (a 404 is a definitive "no", and `null` is
+ * returned), `'not_indexed'` when the 404 only says the source does not know the identifier.
+ */
+export function classifyRequestError(error: unknown, on404: 'answer' | 'not_indexed'): Unavailable | null {
+  const err = error as any;
+  const status: unknown = err?.response?.status;
+  if (status === 404) return on404 === 'answer' ? null : { reason: 'not_indexed', detail: '404' };
+  if (status === 429) return { reason: 'rate_limited', detail: '429' };
+  if (typeof status === 'number' && status >= 500) return { reason: 'server_error', detail: String(status) };
+  if (typeof status === 'number') return { reason: 'http_error', detail: String(status) };
+  const message = typeof err?.message === 'string' ? err.message : String(error);
+  if (err?.code === 'ECONNABORTED' || err?.code === 'ETIMEDOUT' || /timeout/i.test(message)) return { reason: 'timeout' };
+  return { reason: 'network', detail: typeof err?.code === 'string' ? err.code : message };
+}
+
+/** A body that is a JSON object (not an array, not a string of HTML). */
+export function isJsonObject(value: unknown): value is Record<string, any> {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+/**
+ * A Europe PMC search query scoped to one DOI: `DOI:"<doi>"`, with the two characters that
+ * would break out of the quoted phrase (`"` and `\`) escaped. Unescaped, a DOI holding a quote
+ * made a malformed query whose empty answer read as "no record" (consult F15).
+ */
+export function europePmcDoiQuery(doi: string): string {
+  return `DOI:"${doi.replace(/[\\"]/g, (c) => '\\' + c)}"`;
+}

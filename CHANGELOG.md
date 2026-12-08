@@ -1,5 +1,56 @@
 # Changelog
 
+## 0.5.0 — 2026-12-08
+
+"Could not check" is its own answer in every lookup. Before, a rate limit, a server error, a
+timeout, a 200 that was not the source's answer, a record of ANOTHER work, or a field of the
+wrong shape came back as the clean answer ("not open access", "not a preprint", "no citations",
+"journal not in OpenAlex", "no notices").
+
+### Added
+- `checkReferenceForPreprintDetailed`, `checkReferenceForOpenAccessDetailed`,
+  `getCitationCountDetailed` and `getCitingWorksDetailed` return `complete: false` with an
+  `unavailable: { reason, detail }` (`UnavailableReason`: `not_indexed`, `rate_limited`,
+  `server_error`, `timeout`, `http_error`, `network`, `malformed_response`) when the source gave no
+  answer. The original functions keep their return types.
+- `searchOpenAlexByJournalName` and `resolveOpenAlexByDOI` return `unavailable: true` with a
+  `reason` on a failure, a 200 without a result, or a record of another DOI (a 404 for a DOI stays a
+  plain `found: false`). `extractJournalMetadata` lists the OpenAlex lookups that could not be
+  answered in `lookupsUnavailable`.
+- `setLogger(logger)`: every message goes through one logger. Debug messages (the Crossref
+  client's per-lookup `console.log` lines) are off by default; `setLogger(null)` silences all.
+- `MetadataCredentials.contactEmail` (DOAJ, OpenCitations, Unpaywall) and `unpaywallEmail`.
+  `checkDOAJ`, `checkReferenceForOpenAccess`, `getCitationCount` and `getCitingWorks` take an
+  optional `creds`. Unpaywall used a fixed address, OpenCitations a browser User-Agent, and
+  OpenAlex and DOAJ the default address in the User-Agent whatever the caller supplied.
+
+### Changed
+- A record of another DOI is no answer, in every Crossref, OpenAlex and Unpaywall reader:
+  retraction (cited and citing works), expression of concern, replies, preprint, `validateDOI`.
+- A Crossref `updated-by` that is not a list, or a `relation` (or its `has-reply`, `has-comment`,
+  `is-reply-to` list) of the wrong shape, is `malformed_response`, never "no notices".
+- Expression of concern: the `KnownList` source is removed. It performed no lookup and always
+  answered `clean`, yet was named in `sourcesChecked`. `sourcesChecked` is now at most
+  `['CrossRef', 'PubMed']`. The Europe PMC query escapes `"` and `\` in the DOI (also in
+  `fetchAbstract`).
+- OpenRetractions: a gateway's JSON 404 (`{"message": "Route not found"}`) is no answer.
+- OpenCitations: a reply with several records is read only when their counts agree.
+- `validateDOI`'s doi.org fallback accepts a DOI only when doi.org redirects it off doi.org; a
+  200 page (an intercepting network) or a redirect back to doi.org is no answer.
+- Dates: `[[2022, null, 42]]` (a day with no month) is no date, in `formatDateParts` and the
+  retraction readers; a caller date-time must have a real time (`T99:99` throws `RangeError`); a
+  year-only notice no longer sorts as January 1 ahead of a dated notice of the same year.
+- `foldForMatch` removes accents only from Latin, Greek and Cyrillic letters: Japanese dakuten
+  and Indic vowel signs are kept (が no longer matches か).
+- Predatory heuristics match whole phrases on the folded name ("typos" is not found in
+  "Typoscript").
+- `loadBeallsList` throws when the bundled list cannot be read (it returned an empty list, so
+  every publisher read as "not listed").
+
+### Removed (type surface that nothing produced)
+- `ReferenceInput.journal_validation_checked_at`, `PluginConfig.cacheExpiry`, the open-access
+  status `closed` and the reply type `correction`.
+
 ## 0.4.0 — 2026-11-23
 
 ### Added

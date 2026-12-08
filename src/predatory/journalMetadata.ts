@@ -1,6 +1,7 @@
 import type { ReferenceInput } from '../types.js';
 import type { JournalMetadata } from './types.js';
 import type { MetadataCredentials } from '../http/credentials.js';
+import { log } from '../util/log.js';
 import { searchOpenAlexByJournalName, resolveOpenAlexByDOI, journalKey } from './openAlex.js';
 import { normalizeIssn } from '../util/normalize.js';
 import { referenceDoi } from '../doi/doiShape.js';
@@ -337,7 +338,11 @@ export async function extractJournalMetadata(reference: ReferenceInput, useOpenA
     }
   }
 
-  // Priority 5: Try OpenAlex API lookups if enabled and we're missing data
+  // Priority 5: Try OpenAlex API lookups if enabled and we're missing data. A lookup that could
+  // not be answered is recorded, so a missing field reads as "unknown", not "OpenAlex has none".
+  const unavailableLookup = (what: string) => {
+    (metadata.lookupsUnavailable ??= []).push(what);
+  };
   if (useOpenAlex) {
     // If we have a DOI but no journal/ISSN/publisher, try OpenAlex DOI lookup
     // The same DOI choice as every per-reference service: a junk `doi` does not hide a
@@ -346,6 +351,7 @@ export async function extractJournalMetadata(reference: ReferenceInput, useOpenA
     if (doi && (!metadata.journal || !metadata.issn || !metadata.publisher)) {
       try {
         const openAlexResult = await resolveOpenAlexByDOI(doi, creds);
+        if (openAlexResult.unavailable) unavailableLookup(`doi: ${openAlexResult.reason ?? 'unavailable'}`);
         if (openAlexResult.found) {
           // Fill in missing fields from OpenAlex
           if (!metadata.journal && openAlexResult.journalTitle) {
@@ -361,7 +367,8 @@ export async function extractJournalMetadata(reference: ReferenceInput, useOpenA
         // Rate limiting: wait 200ms between OpenAlex API calls (polite pool)
         await new Promise(resolve => setTimeout(resolve, 200));
       } catch (error: any) {
-        console.warn(`OpenAlex DOI lookup failed for ${doi}:`, error.message);
+        log.warn(`OpenAlex DOI lookup failed for ${doi}:`, error.message);
+        unavailableLookup(`doi: ${error?.message ?? 'error'}`);
       }
     }
 
@@ -369,6 +376,7 @@ export async function extractJournalMetadata(reference: ReferenceInput, useOpenA
     if (metadata.journal && (!metadata.issn || !metadata.publisher)) {
       try {
         const openAlexResult = await searchOpenAlexByJournalName(metadata.journal, creds);
+        if (openAlexResult.unavailable) unavailableLookup(`journal: ${openAlexResult.reason ?? 'unavailable'}`);
         if (openAlexResult.found) {
           // Fill in missing fields from OpenAlex
           if (!metadata.issn && openAlexResult.issn) {
@@ -386,7 +394,8 @@ export async function extractJournalMetadata(reference: ReferenceInput, useOpenA
         // Rate limiting: wait 200ms between OpenAlex API calls (polite pool)
         await new Promise(resolve => setTimeout(resolve, 200));
       } catch (error: any) {
-        console.warn(`OpenAlex journal search failed for "${metadata.journal}":`, error.message);
+        log.warn(`OpenAlex journal search failed for "${metadata.journal}":`, error.message);
+        unavailableLookup(`journal: ${error?.message ?? 'error'}`);
       }
     }
   }
