@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.5.0 — 2026-12-08
+## 0.5.0 — 2026-12-09
 
 "Could not check" is its own answer in every lookup. Before, a rate limit, a server error, a
 timeout, a 200 that was not the source's answer, a record of ANOTHER work, or a field of the
