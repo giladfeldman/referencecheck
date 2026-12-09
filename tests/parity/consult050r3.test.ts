@@ -126,7 +126,7 @@ describe('A: DOI search candidates', () => {
     search([{ score: 90 }, item('10.1/ok')]);
     const r = await lib.findDOIFromReferenceDetailed(SEARCH_REF);
     expect(r.status).toBe('found');
-    expect(r.errors.join(' ')).toMatch(/without a readable DOI/);
+    expect(r.errors.join(' ')).toMatch(/unreadable candidate/);
   });
   it('an unreadable candidate beside only rejected ones is no answer, not "no match"', async () => {
     search([{ score: 90 }, item('10.1/wrong', { author: [{ family: 'Zhang', given: 'Q.' }] })]);
@@ -329,16 +329,71 @@ describe('round 5 (consult 2026-12-09): regressions of the round-4 fixes', () =>
     route([['opencitations', () => ok([{ oci: '1', citing: '10.1234/citing', cited: 'omid:br/0601 doi:10.1234/a;10.5678/b' }])]]);
     expect((await lib.getCitingWorksDetailed(doi)).works).toHaveLength(n);
   });
-  it('retraction: a date-time inside a month-precision notice still orders it', async () => {
-    crossref({ 'updated-by': [
-      { type: 'retraction', source: 'publisher', DOI: '10.1234/early', updated: { 'date-parts': [[2020, 1]], 'date-time': '2020-01-02T00:00:00Z' } },
-      { type: 'retraction', source: 'publisher', DOI: '10.1234/late', updated: { 'date-time': '2020-01-03T00:00:00Z' } },
-    ] });
-    const r = await lib.checkRetraction(DOI, { sources: ['crossref'], checkReplacement: false });
-    expect(r.retractionNoticeUrl).toBe('https://doi.org/10.1234/early');
-  });
+
   it('OpenAlex DOI lookup: an empty ISSN is no journal', async () => {
     route([['api.openalex.org', () => ok({ doi: `https://doi.org/${DOI}`, primary_location: { source: { issn: [''] } } })]]);
     expect(await lib.resolveOpenAlexByDOI(DOI)).toMatchObject({ found: false });
+  });
+});
+
+describe('round 6 (consult 2026-12-09): regressions of the round-5 fixes', () => {
+  const N = (id: string, updated: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
+    ({ type: 'retraction', source: 'publisher', DOI: `10.1234/${id}`, updated, ...extra });
+  const pick = async (entries: unknown[], message: Record<string, unknown> = {}) => {
+    crossref({ 'updated-by': entries, ...message });
+    const r = await lib.checkRetraction(DOI, { sources: ['crossref'], checkReplacement: false });
+    return `${r.retractionNoticeUrl} ${r.retractionDate}`;
+  };
+  // Round 5 let a month-dated notice carry an exact time; the order then had a cycle
+  // (a < b by time, b < c by day, c < a by precision), so the deposit order chose the notice.
+  it('the earliest notice does not depend on deposit order', async () => {
+    const a = N('a', { 'date-parts': [[2020, 1]], 'date-time': '2020-01-01T12:00:00Z' });
+    const b = N('b', { 'date-time': '2020-01-02T12:00:00Z' });
+    const c = N('c', { 'date-parts': [[2020, 1, 3]] });
+    const orders = [[a, b, c], [a, c, b], [b, a, c], [b, c, a], [c, a, b], [c, b, a]];
+    const got = new Set<string>();
+    for (const o of orders) got.add(await pick(o));
+    expect(got.size).toBe(1);
+  });
+  it.each([
+    ['one day, with and without times', [
+      N('late', { 'date-parts': [[2020, 1, 1]], 'date-time': '2020-01-01T23:00:00Z' }),
+      N('untimed', { 'date-parts': [[2020, 1, 1]] }),
+      N('early', { 'date-parts': [[2020, 1, 1]], 'date-time': '2020-01-01T01:00:00Z' })]],
+    ['year, month, days and an undated notice', [
+      N('year', { 'date-parts': [[2020]] }), N('feb', { 'date-parts': [[2020, 2]] }),
+      N('feb10', { 'date-parts': [[2020, 2, 10]], 'date-time': '2020-02-10T08:00:00Z' }),
+      N('mar1', { 'date-parts': [[2020, 3, 1]] }), N('none', {})]],
+  ])('the earliest notice does not depend on deposit order: %s', async (_n, set) => {
+    const perms = (xs: unknown[]): unknown[][] => (xs.length <= 1 ? [xs]
+      : xs.flatMap((x, i) => perms([...xs.slice(0, i), ...xs.slice(i + 1)]).map((p) => [x, ...p])));
+    const got = new Set<string>();
+    for (const o of perms(set as unknown[])) got.add(await pick(o));
+    expect(got.size).toBe(1);
+  });
+  it('a year-dated notice is not ordered by a date-time from another field', async () => {
+    const got = await pick([N('coarse', { 'date-parts': [[2020]] }, { date: { 'date-time': '2020-01-01T00:00:00Z' } }), N('b', { 'date-time': '2020-01-02T12:00:00Z' })],
+      { published: { 'date-parts': [[2020, 1, 1]] } });
+    expect(got).toBe('https://doi.org/10.1234/b 2020-01-02');
+  });
+  it('a date-only string is not an instant', async () => {
+    const got = await pick([N('coarse', { 'date-parts': [[2020, 1]], 'date-time': '2020-01-01' }), N('b', { 'date-time': '2020-01-01T12:00:00Z' })]);
+    expect(got).toBe('https://doi.org/10.1234/b 2020-01-01');
+  });
+  it.each([
+    ['an empty ISSN beside a real one', { issn: ['', '1932-6203'] }],
+    ['one ISSN and no issn_l', { display_name: 'J', issn: ['1932-6203'] }],
+  ])('OpenAlex DOI lookup: %s is the ISSN, not also the eISSN', async (_n, source) => {
+    route([['api.openalex.org', () => ok({ doi: `https://doi.org/${DOI}`, primary_location: { source } })]]);
+    const r = await lib.resolveOpenAlexByDOI(DOI);
+    expect(r).toMatchObject({ found: true, issn: '1932-6203' });
+    expect(r.eissn).toBeUndefined();
+  });
+  it('DOI search: a row with a DOI but no score is not called DOI-less', async () => {
+    search([{ DOI: '10.1234/request' }]);
+    const r = await lib.findDOIFromReferenceDetailed(SEARCH_REF);
+    expect(r.status).toBe('lookup_failed');
+    expect(r.errors.join(' ')).not.toMatch(/without a readable DOI/);
+    expect(r.errors.join(' ')).toMatch(/unreadable candidate/);
   });
 });

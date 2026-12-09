@@ -161,8 +161,15 @@ wrong shape came back as the clean answer ("not open access", "not a preprint", 
 - DOI search: only a numeric score under 50 is "below threshold"; a row with no score is
   unreadable.
 - OpenCitations: a `doi:`-tagged token names one DOI and is not split at a `;`.
-- Retraction: a `date-time` inside a month-precision notice date still orders the notice.
 - OpenAlex: an empty ISSN is no evidence of a journal.
+
+### Changed after the release review (consult round 6, 2026-12-09)
+- Retraction: notices are ordered by one key (the last day of the period the notice date names,
+  then day precision first, then the exact time, then the notice DOI), so the earliest notice no
+  longer depends on the order the publisher deposited them. A `date-time` orders a notice only
+  when it has a time part and falls on the notice's own day.
+- OpenAlex: the eISSN is never the same ISSN as the one reported as the ISSN.
+- DOI search: the error for an unreadable candidate names the candidate, not its DOI.
 
 ### Removed (type surface that nothing produced)
 - `ReferenceInput.journal_validation_checked_at`, `PluginConfig.cacheExpiry`, the open-access

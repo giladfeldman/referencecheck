@@ -517,54 +517,56 @@ function relationDate(relation: any): string | undefined {
  * Date.parse rolls '2020-02-30' over to March 1, so it alone is no check (review round 2).
  */
 function relationInstant(relation: any): number {
-  // Only a date-time inside the notice's own date (relationDate, to the day or the month): a
-  // fallback date-time from another field must not order a notice its date-parts already date
-  // (round 4), and one inside a month-precision date still orders it (round 5).
+  // Only a date-time with a time part, on the notice's own day (relationDate at day precision):
+  // a fallback date-time from another field must not order a notice its date-parts already date
+  // (round 4). A month- or year-dated notice has no instant: giving it one (round 5) made the
+  // order cyclic, so the deposit order chose the notice (round 6).
   const own = relationDate(relation);
   for (const f of [relation?.updated, relation?.date]) {
     const ts = f?.['date-time'];
     if (typeof ts !== 'string') continue;
     const day = parsePartialDate(ts);
-    const at = day && day.d !== undefined ? formatPartialDate(day) : undefined;
-    if (at && own && (at === own || at.startsWith(`${own}-`))) return Date.parse(ts);
+    if (day && day.d !== undefined && /T\d/u.test(ts) && formatPartialDate(day) === own) return Date.parse(ts);
   }
   return NaN;
 }
 
 /**
  * Order two notices by date, earliest first, at the precision both carry. A year-only notice
- * is not "January 1": against a dated notice of the same year it cannot be ordered, and the
- * notice whose date is known to the day is taken first (before 0.5.0 the year-only one sorted
- * first as Jan 1, v0.4.0 consult). Exact date-times on both sides are compared as instants; a
- * notice with no readable date sorts last.
+ * is not "January 1": it sorts after every notice dated inside its year, and a notice known to
+ * the day comes before a coarser one ending the same day (before 0.5.0 the year-only one sorted
+ * first as Jan 1, v0.4.0 consult). Exact date-times on one day are compared as instants, before
+ * an untimed notice of that day; a notice with no readable date sorts last.
+ *
+ * One sort key, compared field by field, so the order is total and the deposit order never
+ * chooses the notice. Pairwise rules (instants for some pairs, periods for others) formed
+ * cycles: a < b by time, b < c by day, c < a by precision (review round 6).
  */
 function compareRelationDates(a: any, b: any): number {
-  const ka = relationSortKey(a);
-  const kb = relationSortKey(b);
-  const exact = (r: any) => Number.isFinite(relationInstant(r));
-  if (exact(a) && exact(b)) return ka - kb;
-  const pa = parsePartialDate(relationDate(a));
-  const pb = parsePartialDate(relationDate(b));
-  if (!pa || !pb) return pa ? -1 : pb ? 1 : 0;
-  const order = comparePartialDates(pa, pb);
-  if (order !== 'same_period') return order;
-  const precision = (p: PartialDate) => (p.d !== undefined ? 3 : p.m !== undefined ? 2 : 1);
-  return precision(pb) - precision(pa);
+  const ka = relationOrderKey(a);
+  const kb = relationOrderKey(b);
+  for (let i = 0; i < 3; i += 1) {
+    const x = ka[i] as number;
+    const y = kb[i] as number;
+    if (x !== y) return x < y ? -1 : 1;
+  }
+  return ka[3] < kb[3] ? -1 : ka[3] > kb[3] ? 1 : 0;
 }
 
-/** Sortable form of a relation's date, for picking the earliest notice. */
-function relationSortKey(relation: any): number {
-  const parsed = relationInstant(relation);
-  if (Number.isFinite(parsed)) return parsed;
-  const rawParts: unknown =
-    relation?.updated?.['date-parts']?.[0] ?? relation?.date?.['date-parts']?.[0] ?? [];
-  // A non-array first element (["2020"]) is unreadable, not a crash: a throw here reached the
-  // outer catch and turned a flagged work into could_not_check.
-  const parts: unknown[] = Array.isArray(rawParts) ? rawParts : [];
-  const [y, m, d] = parts.map((n) => (typeof n === 'number' ? n : 0));
-  // Same unit (epoch ms) as the date-time branch above: mixing the two made an entry with no
-  // date-time always sort before one that has it, so the wrong notice could be dated.
-  return Date.UTC(y || 9999, (m || 1) - 1, d || 1);
+/**
+ * Sortable form of a relation's date: the last day of the period its date names (so a coarser
+ * date sorts after the finer dates inside it), then its precision (day first), then its exact
+ * instant if it has one, then its notice DOI (a fixed tie-break).
+ */
+function relationOrderKey(relation: any): [number, number, number, string] {
+  const p = parsePartialDate(relationDate(relation));
+  const doi = typeof relation?.DOI === 'string' ? relation.DOI.toLowerCase() : '';
+  if (!p) return [Infinity, 3, Infinity, doi];
+  const end = p.d !== undefined ? Date.UTC(p.y, (p.m ?? 1) - 1, p.d)
+    : p.m !== undefined ? Date.UTC(p.y, p.m, 0) : Date.UTC(p.y, 12, 0);
+  const rank = p.d !== undefined ? 0 : p.m !== undefined ? 1 : 2;
+  const instant = relationInstant(relation);
+  return [end, rank, Number.isFinite(instant) ? instant : Infinity, doi];
 }
 
 /**

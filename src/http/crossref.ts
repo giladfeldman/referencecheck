@@ -1457,7 +1457,7 @@ async function findDOIFromSearchAPI(
       }
 
       // Found a valid match! An unreadable candidate met on the way is still recorded (round 3).
-      if (unreadable > 0) outcome.errors.push(`search: ${unreadable} candidate(s) without a readable DOI`);
+      if (unreadable > 0) outcome.errors.push(`search: ${unreadable} unreadable candidate(s) (no readable DOI or score)`);
       log.debug(`DOI ${item.DOI} accepted (score: ${item.score})`);
       outcome.result = { ...toCrossrefResult(item, item.score), ...checksOf(matchValidation) };
       outcome.status = 'found';
@@ -1467,7 +1467,7 @@ async function findDOIFromSearchAPI(
     if (unreadable > 0) {
       // An unreadable candidate could have been the match: no answer, not "no match" (review
       // round 3; round 2 said so only when nothing at all was readable).
-      outcome.errors.push(`search: ${unreadable} candidate(s) without a readable DOI`);
+      outcome.errors.push(`search: ${unreadable} unreadable candidate(s) (no readable DOI or score)`);
       outcome.status = 'lookup_failed';
       return;
     }

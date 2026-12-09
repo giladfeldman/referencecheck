@@ -181,12 +181,14 @@ export async function resolveOpenAlexByDOI(doi: string, creds?: MetadataCredenti
         ? source.issn.filter((x: unknown): x is string => typeof x === 'string' && x.trim() !== '')
         : [];
       if (isJsonObject(source) && (has('display_name') || has('issn_l') || has('id') || has('host_organization_name') || issns.length > 0)) {
+        // The eISSN is another ISSN than the one reported as the ISSN, never the same (round 6).
+        const issn: string | undefined = (has('issn_l') ? source.issn_l.trim() : undefined) || issns[0];
         return {
           found: true,
           journalTitle: source.display_name,
           publisher: source.host_organization_name,
-          issn: (has('issn_l') ? source.issn_l : undefined) || issns[0],
-          eissn: issns.length > 0 ? issns.find((issn) => issn !== source.issn_l) : undefined,
+          issn,
+          eissn: issns.find((x) => x.trim() !== issn),
           url: source.homepage_url || primaryLocation.landing_page_url,
           openalexId: source.id,
         };
