@@ -11,6 +11,12 @@ import { sameDoi } from '../abstract/index.js';
 import { classifyRequestError, isJsonObject, isWebAddress, readRecords, relationDoi, type Unavailable } from '../util/unavailable.js';
 import { log } from '../util/log.js';
 
+/** The first usable web address, a page before a site's home page (round 14). */
+function pickWebAddress(ids: readonly string[]): string | undefined {
+  const usable = ids.filter(isWebAddress);
+  return usable.find((u) => new URL(u).pathname !== '/') ?? usable[0];
+}
+
 export interface PreprintIssue {
   type: 'preprint-status';
   severity: 'warning' | 'info';
@@ -161,7 +167,7 @@ async function checkPreprintStatus(doi: string): Promise<StatusAnswer> {
       // A DOI if one is given, else a web address (a Zenodo record, round 10) with a path: a
       // bare resolver is no address (round 11), a shortDOI link is (round 12).
       const preprintDOI = relationDoi(hasPreprint.records)
-        ?? hasPreprint.records.map((r: any) => (typeof r?.id === 'string' ? r.id.trim() : '')).find(isWebAddress);
+        ?? pickWebAddress(hasPreprint.records.map((r: any) => (typeof r?.id === 'string' ? r.id.trim() : '')));
       return { answered: true,
         ...(anyUnreadable ? { incomplete: { reason: 'malformed_response' as const, detail: 'Crossref relation has an unreadable entry' } } : {}),
         issue: {

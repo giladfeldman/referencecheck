@@ -561,3 +561,16 @@ describe('round 13 (consult 2026-12-09): link rules', () => {
     expect(r.issues[0].suggestion).toBe(named ? `Check the preprint at ${id}` : 'Check the preprint at ArXiv or bioRxiv');
   });
 });
+
+describe('round 14 (consult 2026-12-09): has-preprint address choice', () => {
+  it('a record page is named before an archive home page', async () => {
+    crossref({ relation: { 'has-preprint': [{ 'id-type': 'uri', id: 'https://arxiv.org/' }, { 'id-type': 'uri', id: 'https://arxiv.org/abs/1706.03762' }] } });
+    const r = await lib.checkReferenceForPreprintDetailed(ref());
+    expect(r.issues[0].suggestion).toBe('Check the preprint at https://arxiv.org/abs/1706.03762');
+  });
+  it('a link ending in /../ names no DOI as the preprint', async () => {
+    crossref({ relation: { 'has-preprint': [{ 'id-type': 'uri', id: 'https://doi.org/10.5334/dsj-2017-040/../' }] } });
+    const r = await lib.checkReferenceForPreprintDetailed(ref());
+    expect(r.issues[0].suggestion).toBe('Check the preprint at ArXiv or bioRxiv');
+  });
+});

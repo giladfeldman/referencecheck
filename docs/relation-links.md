@@ -1,0 +1,47 @@
+# How a doi.org relation link is read
+
+Crossref relations (`is-preprint-of`, `has-preprint`, `is-replaced-by`, replies, …) give a related
+work as `{ "id-type": "doi" | "uri", "id": "…" }`. `relationDoi()` in `src/util/unavailable.ts`
+returns the related work's DOI, or nothing. `isWebAddress()` decides whether a `has-preprint` entry
+with no DOI may be named in the suggestion as the preprint's address.
+
+**Rule.** A `uri` entry on `doi.org` / `dx.doi.org` (http or https, any case) is read exactly as an
+`id-type: doi` entry is: the raw string goes through `cleanDoiInput` once. The link is not passed
+through a URL parser, because a parser cuts a SICI DOI's final `#` into the fragment and decodes a
+second time. The one exception: if the cleaned DOI has a path segment that is exactly `.` or `..`,
+the link leads somewhere else, so it gives no DOI. Reporting nothing is safer than reporting a DOI
+the link does not lead to.
+
+Every row is pinned in `tests/doi/relationLinkRule.test.ts`. A change that reverses a row needs
+evidence: a real Crossref record or the real resolver's behaviour, not a preference.
+
+| # | Input (`uri` id) | DOI returned | Web address? | Reason |
+|---|---|---|---|---|
+| 1 | `https://doi.org/10.1037/0003-066X.59.1.29` | `10.1037/0003-066X.59.1.29` | no | Plain resolver link. |
+| 2 | `http://doi.org/…` | same DOI | no | The scheme does not change the DOI. |
+| 3 | `https://dx.doi.org/…` | same DOI | no | The legacy resolver host is the same resolver. |
+| 4 | `HTTPS://DOI.ORG/…` | same DOI | no | Scheme and host are case-insensitive. |
+| 5 | `https://doi.org/10.1037%2F0003-066X.59.1.29` | `10.1037/0003-066X.59.1.29` | no | Percent-encoding is decoded once. |
+| 6 | `https://doi.org/10.1000/a%20b` | `10.1000/a%20b` | no | An escape that decodes to whitespace stays encoded, as for a plain DOI. |
+| 7 | `https://doi.org/10.1000/a%2525b` | `10.1000/a%25b` | no | One decode only; a literal `%25` in the DOI survives. |
+| 8 | `https://doi.org/10.1000/50%off` | `10.1000/50%off` | no | An invalid escape is kept as written. |
+| 9 | SICI DOI ending `CO;2-#`, written raw | the DOI with its final `#` | no | Wiley SICI DOIs end in `#`; it is part of the DOI, not a fragment. |
+| 10 | the same SICI DOI with `%3C %3E %23` | the same DOI with `<>` and `#` | no | Encoded and raw forms read the same. |
+| 11 | `https://doi.org/10.1/../help` | none | no | `..` makes the link lead to `/help`, not to a DOI. |
+| 12 | `https://doi.org/10.1/%2e%2e/help.html` | none | no | An encoded `..` is still `..` (browsers resolve `%2e%2e`). |
+| 13 | `https://doi.org/10.5334/./dsj-2017-040` | none | no | A dot segment marks a malformed link; reporting nothing beats a guess. |
+| 14 | `https://doi.org/10.5334/dsj-2017-040?next=/..` | `10.5334/dsj-2017-040` | no | The query is cut before the dot check, so dots in a query do not count. |
+| 15 | `https://doi.org/10.1234/a%3F` | `10.1234/a?` | no | An encoded `?` is part of the DOI. |
+| 16 | `https://doi.org/10.4125/pd00??th` | `10.4125/pd00` | no | A raw `?` starts a query, as for a plain DOI. |
+| 17 | `https://doi.org/10/gt3vmw` | none | yes | A shortDOI is not a DOI, but the link reaches the work. |
+| 18 | `https://doi.org/` | none | no | The bare resolver points at nothing. |
+| 19 | `https://doi.org/help.html` | none | no | A resolver page is not a work. |
+| 20 | `https://example.org/10.1037/x` | none | yes | Only doi.org links are read for a DOI; another site is named as given. |
+| 21 | `https://www.doi.org/10.1037/0003-066X.59.1.29` | `10.1037/0003-066X.59.1.29` | no | `www.doi.org` is the same resolver. |
+| 22 | `https://www.doi.org/` | none | no | The bare resolver, under any of its host names. |
+| 23 | `https://doi.org./help` | none | no | A trailing root dot on the host is still the resolver. |
+| 24 | `https://doi.org/10.5334/dsj-2017-040/../` | none | no | The dot check reads the link's own path too, since cleaning trims a trailing `/../`. |
+| 25 | `https://www.doi.org/10.1/%2e%2e/help` | none | no | Rows 12 and 21 together. |
+
+**When `has-preprint` gives several web addresses**, the first one with a page path is named
+before a site's home page (`https://arxiv.org/abs/1706.03762` before `https://arxiv.org/`).

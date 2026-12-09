@@ -94,8 +94,11 @@ export function europePmcDoiQuery(doi: string): string {
   return `DOI:"${doi.replace(/[\\"]/g, (c) => '\\' + c)}"`;
 }
 
-/** A doi.org (or dx.doi.org) link. */
-export const DOI_RESOLVER_LINK = /^https?:\/\/(?:dx\.)?doi\.org\//iu;
+/** A doi.org (or dx. / www.doi.org) link. Rules for reading one: docs/relation-links.md. */
+export const DOI_RESOLVER_LINK = /^https?:\/\/(?:dx\.|www\.)?doi\.org\//iu;
+
+/** The DOI resolver's host, in any form a link writes it (a trailing root dot included). */
+const RESOLVER_HOST = /^(?:dx\.|www\.)?doi\.org\.?$/iu;
 
 /**
  * A web address usable as a pointer to a preprint: one the URL parser accepts, http(s). On the
@@ -111,7 +114,7 @@ export function isWebAddress(link: string): boolean {
     return false;
   }
   if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
-  if (/^(?:dx\.)?doi\.org$/iu.test(u.hostname)) return /^\/10\/[A-Za-z0-9]+$/u.test(u.pathname) && !u.search && !u.hash;
+  if (RESOLVER_HOST.test(u.hostname)) return /^\/10\/[A-Za-z0-9]+$/u.test(u.pathname) && !u.search && !u.hash;
   return true;
 }
 
@@ -134,7 +137,9 @@ export function relationDoi(records: readonly any[]): string | undefined {
     const isLink = type === 'uri' && DOI_RESOLVER_LINK.test(r.id.trim());
     if (type !== 'doi' && !isLink) continue;
     const d = cleanDoiInput(r.id);
-    if (isLink && d.split('/').some((seg) => seg === '.' || seg === '..')) continue;
+    // Checked on the link's own path too: cleanDoiInput trims a trailing "/../" (round 14).
+    const path: string = r.id.trim().replace(DOI_RESOLVER_LINK, '').split('?')[0].replace(/%2e/giu, '.');
+    if (isLink && [d, path].some((x: string) => x.split('/').some((seg: string) => seg === '.' || seg === '..'))) continue;
     if (RELATION_DOI.test(d)) return d;
   }
   return undefined;
