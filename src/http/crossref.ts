@@ -145,7 +145,16 @@ export async function validateDOI(doi: string, creds?: MetadataCredentials): Pro
     // the shortDOI passed; in 0.5.0 as first built it was rejected (consult 2026-12-09).
     if (isShortFormDoi(cleanDOI)) {
       const expansion = await expandShortDoi(cleanDOI, { creds });
-      if (expansion.expanded && expansion.doi) return validateDOI(expansion.doi, creds);
+      if (expansion.expanded && expansion.doi) {
+        // doi.org's expansion already proves the shortDOI is registered. When the full DOI
+        // then cannot be asked about (a `[source]` error: 429, timeout, 5xx), it stays valid
+        // on the resolver's word, as a registered full DOI does (review round 2).
+        const full = await validateDOI(expansion.doi, creds);
+        if (!full.valid && typeof full.error === 'string' && full.error.startsWith('[')) {
+          return { valid: true, source: 'resolver', data: { found: true, doi: expansion.doi, score: 50 } };
+        }
+        return full;
+      }
       if (expansion.reason === 'not-registered' || expansion.reason === 'malformed') {
         return { valid: false, error: `shortDOI ${expansion.reason === 'malformed' ? 'is malformed' : 'is not registered'}` };
       }
@@ -702,7 +711,7 @@ function titleSequence(title: string): string[] {
 
 /** The distinctive words of a title: folded, 4+ letters, no stopwords. */
 function distinctive(words: readonly string[]): string[] {
-  return [...new Set(words.filter((w) => [...w].length >= 4 && !TITLE_STOPWORDS.has(w)))];
+  return [...new Set(words.filter((w) => [...w.normalize('NFKD')].length >= 4 && !TITLE_STOPWORDS.has(w)))];
 }
 
 /**
@@ -851,7 +860,7 @@ function ownTitle(referenceText: string, item: any, titleStems: ReadonlySet<stri
     for (const tok of tokens) {
       const ws = titleSequence(tok);
       ws.forEach((w, i) => {
-        const counts = [...w].length >= 4 && !TITLE_STOPWORDS.has(w) && !/^\d+$/u.test(w) && !names.has(w);
+        const counts = [...w.normalize('NFKD')].length >= 4 && !TITLE_STOPWORDS.has(w) && !/^\d+$/u.test(w) && !names.has(w);
         seq.push({ w, counts, hit: counts && titleStems.has(titleStem(w)), tok: i === ws.length - 1 ? tok : '', initials: INITIALS_TOKEN.test(tok) });
       });
     }
@@ -1312,7 +1321,7 @@ export interface DoiSearchOutcome {
   rejected: RejectedDoiCandidate[];
   /** Search candidates dropped for a relevance score under 50, before any author/year check. */
   belowScoreThreshold: number;
-  /** Errors from either stage, in order. The simple-text stage failing alone is not `lookup_failed`. */
+  /** Errors from the search, in order (an unreadable candidate is recorded here too). */
   errors: string[];
   /**
    * Candidates (accepted and rejected) whose author, year or title check was
@@ -1417,8 +1426,18 @@ async function findDOIFromSearchAPI(
       return;
     }
 
-    // Try each result until we find a valid match
+    // Try each result until we find a valid match. A candidate that is not a record with a
+    // DOI (`10.<prefix>/<suffix>`; deliberately looser than DOI_SHAPE, which also checks the
+    // prefix length) cannot be a match and is counted (review round 2: before, one with no
+    // DOI could be accepted, and `found` came back with no DOI).
+    let readable = 0;
+    let unreadable = 0;
     for (const item of items) {
+      if (!item || typeof item !== 'object' || typeof item.DOI !== 'string' || !/^10\.[^/\s]+\/\S+$/u.test(cleanDoiInput(item.DOI))) {
+        unreadable += 1;
+        continue;
+      }
+      readable += 1;
       // Require higher minimum score (50 instead of 30) for better accuracy
       if (!(item.score >= 50)) {
         outcome.belowScoreThreshold += 1;
@@ -1441,6 +1460,12 @@ async function findDOIFromSearchAPI(
       return;
     }
 
+    if (unreadable > 0) outcome.errors.push(`search: ${unreadable} candidate(s) without a readable DOI`);
+    if (readable === 0 && unreadable > 0) {
+      // Nothing the search returned could be read: no answer, not "no match".
+      outcome.status = 'lookup_failed';
+      return;
+    }
     // No valid match found among the results
     log.debug(`No valid DOI match found for: ${referenceText.substring(0, 80)}...`);
     outcome.status = 'no_match';

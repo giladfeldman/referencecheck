@@ -7,6 +7,15 @@ checkout (`core.autocrlf=true`, working tree CRLF, index LF) it found zero block
 as a README defect but is a line-ending defect. Fixed by normalising `\r\n` to `\n` before matching.
 Any new script that regex-parses a tracked text file must normalise line endings first.
 
+## 2026-12-09 - a guard that rejects the whole answer erases what it could read (review v0.5.0 round 2)
+Round 1 made every list field all-or-nothing: one `[null]` beside a real expression of concern
+turned the concern into "could not check", and a fix to the predatory verdict silently stopped
+heuristics alone from giving "predatory". A guard is half a fix: read entry by entry
+(`readRecords`), report what was readable, mark the lookup incomplete, and fall back to
+could-not-check only when nothing was found. A 404 rule must also check the body names the
+requested work (OpenAlex "Work doi:<doi> not found"), not only that it is JSON. Every fix in a
+verdict function gets a control test for each existing path it did not mean to change.
+
 ## 2026-12-09 - a 404's meaning is measured per source, never assumed (review v0.5.0)
 v0.5.0 as first built read an OpenCitations 404 as "no record" and every OpenAlex 404 as "not
 found". Measured live: OpenCitations answers an unknown DOI with a 200 (`[{"count":"0"}]`) and its

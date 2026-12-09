@@ -157,15 +157,27 @@ export function doiForUrl(doi: string | null | undefined): string {
  * All other characters become one space.
  */
 const FOLD_EXTRA: Record<string, string> = { 'ø': 'o', 'ł': 'l', 'ß': 'ss', 'đ': 'd', 'ı': 'i', 'æ': 'ae', 'œ': 'oe', 'þ': 'th' };
-/** Hebrew points and cantillation, Arabic harakat and Quranic marks: optional vocalisation. */
-const OPTIONAL_POINTS = /[\u0591-\u05C7\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED]/gu;
-const VARIATION_SELECTORS = /[\uFE00-\uFE0F\u{E0100}-\u{E01EF}]/gu;
+/**
+ * Hebrew points and cantillation, Arabic harakat, Quranic and extended Arabic marks: optional
+ * vocalisation. Not U+0653-0655 (madda, hamza above and below): with a seat they spell a
+ * different letter (U+0623 decomposes to alef + hamza), so they stay (review round 2).
+ */
+const OPTIONAL_POINTS = /[\u0591-\u05C7\u0610-\u061A\u064B-\u0652\u0656-\u065F\u0670\u06D6-\u06ED\u08D3-\u08FF]/gu;
+/** Variation selectors, Mongolian free variation selectors included. */
+const VARIATION_SELECTORS = /[\uFE00-\uFE0F\u180B-\u180D\u180F\u{E0100}-\u{E01EF}]/gu;
+/**
+ * Characters that are not part of the word and do not split it: soft hyphen, zero-width
+ * non-joiner and joiner, Arabic tatweel (a stretch, not a letter). Before review round 2 the
+ * first three split a word in two and tatweel was kept as a letter.
+ */
+const INVISIBLE_IN_WORD = /[\u00AD\u200C\u200D\u0640]/gu;
 
 export function foldForMatch(text: string | null | undefined): string {
   if (typeof text !== 'string') return '';
   return text
     .normalize('NFKD')
     .replace(VARIATION_SELECTORS, '')
+    .replace(INVISIBLE_IN_WORD, '')
     .replace(/([\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}])\p{M}+/gu, '$1')
     // Only the marks among these code points (U+05BE maqaf and U+05C0 paseq are punctuation).
     .replace(OPTIONAL_POINTS, (c) => (/\p{M}/u.test(c) ? '' : c))
@@ -406,9 +418,25 @@ export function formatDateParts(parts: unknown): string | undefined {
 }
 
 /** Pad y[-m[-d]] as written, without checking it is a calendar date. Undefined with no numeric year. */
+/**
+ * The day of a Crossref notice's `updated` (or `date`) field: its `date-parts` when they form a
+ * real calendar date, else the date of its `date-time`, else undefined. A notice dated only by
+ * `date-time` had no date before 0.5.0 (review round 2).
+ */
+export function noticeDay(field: unknown): string | undefined {
+  const f = field as any;
+  const fromParts = formatDateParts(f?.['date-parts']?.[0]);
+  if (fromParts) return fromParts;
+  const dt = f?.['date-time'];
+  const m = typeof dt === 'string' ? /^\s*(\d{4})-(\d{2})-(\d{2})T/.exec(dt) : null;
+  return m && isCalendarDate(Number(m[1]), Number(m[2]), Number(m[3])) ? `${m[1]}-${m[2]}-${m[3]}` : undefined;
+}
+
 export function formatRawDateParts(parts: unknown): string | undefined {
   if (!Array.isArray(parts) || typeof parts[0] !== 'number') return undefined;
-  const [y, m, d] = parts as number[];
+  const [y, m, d] = parts as unknown[];
+  // A present month or day that is not a number ([2024, '13']) is no date (review round 2).
+  if ((m != null && typeof m !== 'number') || (d != null && typeof d !== 'number')) return undefined;
   if (typeof m !== 'number' && d !== undefined && d !== null) return undefined;
   let s = String(y).padStart(4, '0');
   if (typeof m === 'number') s += `-${String(m).padStart(2, '0')}`;

@@ -112,9 +112,11 @@ export function clearShortDoiCache(): void {
 /**
  * Percent-encode a DOI for a resolver URL while KEEPING the `/` separator.
  *
- * `encodeURIComponent` escapes the slash to `%2F`, which the handle resolver
- * does not accept as a path separator. This is the reason short DOIs were
- * never resolvable through the generic `encodeURIComponent` call sites.
+ * doi.org itself accepts `%2F` in the path (measured 2026-12-09: `10%2Fgt3vmw`
+ * answers 301 to the full DOI, `10.5281%2Fzenodo.3242074` answers 302), so this
+ * is not needed there; the literal slash is kept because it is the form the
+ * Handle System documents and other resolvers and proxies may require. (An
+ * earlier comment here said doi.org rejects `%2F`; that was never measured.)
  */
 function encodeDoiPath(doi: string): string {
   return doi.split('/').map(encodeURIComponent).join('/');

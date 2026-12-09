@@ -8,7 +8,7 @@ import { doiRegistrant, OSF_PREPRINT_SLUGS } from '../doi/registrants.js';
 import { crossrefGet } from '../http/crossref.js';
 import { cleanDoiInput, DOI_SHAPE, formatDateParts, SHORT_DOI } from '../util/normalize.js';
 import { sameDoi } from '../abstract/index.js';
-import { classifyRequestError, isJsonObject, readRecordList, type Unavailable } from '../util/unavailable.js';
+import { classifyRequestError, isJsonObject, readRecords, type Unavailable } from '../util/unavailable.js';
 import { log } from '../util/log.js';
 
 export interface PreprintIssue {
@@ -95,7 +95,8 @@ export interface PreprintReferenceResult {
   unavailable?: Unavailable;
 }
 
-type StatusAnswer = { issue: PreprintIssue | null; answered: true } | { issue: null; answered: false; unavailable: Unavailable };
+// `incomplete`: a finding was read, but a sibling relation entry could not be (review round 2).
+type StatusAnswer = { issue: PreprintIssue | null; answered: true; incomplete?: Unavailable } | { issue: null; answered: false; unavailable: Unavailable };
 const notAnswered = (reason: Unavailable['reason'], detail?: string): StatusAnswer =>
   ({ issue: null, answered: false, unavailable: { reason, detail } });
 
@@ -116,16 +117,18 @@ async function checkPreprintStatus(doi: string): Promise<StatusAnswer> {
     if (!isJsonObject(data)) return notAnswered('malformed_response', 'Crossref 200 without a work record');
     if (!sameDoi(data.DOI, doi)) return notAnswered('malformed_response', `Crossref record is for another DOI (${String(data.DOI).slice(0, 80)})`);
     if (data.relation != null && !isJsonObject(data.relation)) return notAnswered('malformed_response', 'Crossref relation is not an object');
-    // A relation list that is not a list of records (a bare object, `[null]`) is unreadable,
-    // never "no preprint" (consult 2026-12-09).
-    for (const key of ['has-preprint', 'is-preprint-of']) {
-      if (!readRecordList(data.relation?.[key])) return notAnswered('malformed_response', `Crossref relation ${key} is not a list of records`);
-    }
+    // Relation lists are read entry by entry: an entry must be a record with an id. An
+    // unreadable entry never means "no preprint", and never erases what the readable entries
+    // or the record's own type say (consult 2026-12-09, review round 2).
+    const isPreprintOf = readRecords(data.relation?.['is-preprint-of'], 'id');
+    const hasPreprint = readRecords(data.relation?.['has-preprint'], 'id');
 
     // Check if this is a preprint
     if (data.type === 'posted-content' || data.subtype === 'preprint') {
-      const publishedVersion = data.relation?.['is-preprint-of']?.[0]?.id;
-      return { answered: true, issue: {
+      const publishedVersion = isPreprintOf.records[0]?.id;
+      return { answered: true,
+        ...(isPreprintOf.unreadable ? { incomplete: { reason: 'malformed_response' as const, detail: 'Crossref relation is-preprint-of has an unreadable entry' } } : {}),
+        issue: {
         type: 'preprint-status',
         severity: 'warning',
         code: 'IS_PREPRINT',
@@ -149,9 +152,11 @@ async function checkPreprintStatus(doi: string): Promise<StatusAnswer> {
 
     // Check if this paper has a preprint version
     // An empty list is not a preprint (v0.3.0 review 3; the replies check had the same bug).
-    if (Array.isArray(data.relation?.['has-preprint']) && data.relation['has-preprint'].length > 0) {
-      const preprintDOI = data.relation['has-preprint'][0]?.id;
-      return { answered: true, issue: {
+    if (hasPreprint.records.length > 0) {
+      const preprintDOI = hasPreprint.records[0].id;
+      return { answered: true,
+        ...(hasPreprint.unreadable ? { incomplete: { reason: 'malformed_response' as const, detail: 'Crossref relation has-preprint has an unreadable entry' } } : {}),
+        issue: {
         type: 'preprint-status',
         severity: 'info',
         code: 'HAS_PREPRINT_VERSION',
@@ -166,6 +171,7 @@ async function checkPreprintStatus(doi: string): Promise<StatusAnswer> {
       } };
     }
 
+    if (hasPreprint.unreadable) return notAnswered('malformed_response', 'Crossref relation has-preprint has an unreadable entry');
     return { answered: true, issue: null };
   } catch (error) {
     const u = classifyRequestError(error, 'not_indexed') as Unavailable;
@@ -201,6 +207,9 @@ export async function checkReferenceForPreprintDetailed(reference: ReferenceInpu
   const { authorDoi, suggestedDoi } = preprintDois(reference);
 
   const done = (issues: PreprintIssue[]): PreprintReferenceResult => ({ issues, complete: true });
+  // A Crossref answer: its finding, marked incomplete when a sibling entry was unreadable.
+  const fromStatus = (s: Extract<StatusAnswer, { answered: true }>): PreprintReferenceResult =>
+    s.incomplete ? { issues: s.issue ? [s.issue] : [], complete: false, unavailable: s.incomplete } : done(s.issue ? [s.issue] : []);
   const heuristic = (server: string, doi: string, evidence: string): PreprintIssue[] => [{
     type: 'preprint-status',
     severity: 'warning',
@@ -235,7 +244,7 @@ export async function checkReferenceForPreprintDetailed(reference: ReferenceInpu
     const server = detectKnownPreprintFromDoi(authorDoi);
     if (server) return done(heuristic(server, authorDoi, authorDoi));
     const status = await checkPreprintStatus(authorDoi);
-    if (status.answered) return done(status.issue ? [status.issue] : []);
+    if (status.answered) return fromStatus(status);
     const link = fromText(false);
     return link ? done(link) : { issues: [], complete: false, unavailable: status.unavailable };
   }
@@ -257,7 +266,7 @@ export async function checkReferenceForPreprintDetailed(reference: ReferenceInpu
   const server = detectKnownPreprintFromDoi(suggestedDoi);
   if (server) return done(heuristic(server, suggestedDoi, suggestedDoi));
   const status = await checkPreprintStatus(suggestedDoi);
-  return status.answered ? done(status.issue ? [status.issue] : []) : { issues: [], complete: false, unavailable: status.unavailable };
+  return status.answered ? fromStatus(status) : { issues: [], complete: false, unavailable: status.unavailable };
 }
 
 /**

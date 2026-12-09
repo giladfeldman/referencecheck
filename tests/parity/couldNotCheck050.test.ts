@@ -211,8 +211,9 @@ describe('OpenAlex', () => {
     route([['api.openalex.org', () => ok({ doi: 'https://doi.org/10.9999/other', primary_location: { source: { display_name: 'J' } } })]]);
     expect(await lib.resolveOpenAlexByDOI(DOI)).toMatchObject({ found: false, unavailable: true });
     axiosGetMock.mockReset();
-    // OpenAlex's own answer for an unknown DOI is a JSON 404 (measured 2026-12-09).
-    route([['api.openalex.org', () => { throw httpError(404, { error: 'Not Found' }); }]]);
+    // OpenAlex's own answer for an unknown DOI is a JSON 404 whose message names it (measured
+    // 2026-12-09; review round 2 requires the message to name the requested DOI).
+    route([['api.openalex.org', () => { throw httpError(404, { error: 'Not Found', message: `Work doi:${DOI} not found` }); }]]);
     expect(await lib.resolveOpenAlexByDOI(DOI)).toEqual({ found: false });
   });
   it('sends the caller\'s OpenAlex email in the User-Agent too', async () => {

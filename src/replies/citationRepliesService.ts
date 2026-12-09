@@ -6,9 +6,9 @@
 import type { ReferenceInput } from '../types.js';
 import { isShortFormDoi, referenceDoi } from '../doi/doiShape.js';
 import { crossrefGet } from '../http/crossref.js';
-import { cleanDoiInput, DOI_SHAPE, doiIdentityKey, formatDateParts } from '../util/normalize.js';
+import { cleanDoiInput, DOI_SHAPE, doiIdentityKey, noticeDay } from '../util/normalize.js';
 import { sameDoi } from '../abstract/index.js';
-import { classifyRequestError, isJsonObject, readRecordList, type Unavailable, type UnavailableReason } from '../util/unavailable.js';
+import { classifyRequestError, isJsonObject, readRecords, type Unavailable, type UnavailableReason } from '../util/unavailable.js';
 import { log } from '../util/log.js';
 
 export interface CitationRepliesIssue {
@@ -64,21 +64,25 @@ async function checkForReplies(doi: string): Promise<RepliesReferenceResult> {
     if (DOI_SHAPE.test(doi) && !sameDoi(data.DOI, doi)) {
       return malformedReplies(`Crossref record is for another DOI (${String(data.DOI).slice(0, 80)})`);
     }
-    // Each list must be a list of records: an entry that is not one (`[null]`) is unreadable,
-    // never one reply or one correction (consult 2026-12-09).
-    const updatedBy = readRecordList(data['updated-by']);
-    if (!updatedBy) return malformedReplies('Crossref updated-by is not a list of records');
+    // Each list is read entry by entry: an entry that is not a record with its key field
+    // (`[null]`, `{}`) is unreadable, never one reply or one correction, and never erases a
+    // finding read from the other entries (consult 2026-12-09, rounds 1 and 2).
     if (data.relation != null && !isJsonObject(data.relation)) return malformedReplies('Crossref relation is not an object');
-    for (const key of ['has-reply', 'has-comment', 'is-reply-to']) {
-      if (!readRecordList(data.relation?.[key])) return malformedReplies(`Crossref relation ${key} is not a list of records`);
-    }
+    const unreadable: string[] = [];
+    const read = (value: unknown, field: string, name: string) => {
+      const r = readRecords(value, field);
+      if (r.unreadable) unreadable.push(name);
+      return r.records;
+    };
+    const updatedBy = read(data['updated-by'], 'type', 'updated-by');
+    const lists: Record<string, Record<string, any>[]> = {};
+    for (const key of ['has-reply', 'has-comment', 'is-reply-to']) lists[key] = read(data.relation?.[key], 'id', `relation ${key}`);
 
     // Replies and comments are Crossref relations (`has-reply`, `has-comment`,
     // `is-reply-to`). Corrections are NOT a relation: Crossref serves them in
     // `updated-by`, like retractions. Before 0.3.0 this read `is-corrected-by` and
     // `is-response-to`, which Crossref rejects as relation types (measured
     // 2026-11-18), so HAS_ERRATA and IS_RESPONSE could never fire.
-    const relations = data.relation || {};
 
     // Not `addendum` or `clarification`: they add material and correct nothing.
     const CORRECTION_TYPES = new Set(['correction', 'erratum', 'corrigendum']);
@@ -102,7 +106,7 @@ async function checkForReplies(doi: string): Promise<RepliesReferenceResult> {
     // Check for errata
     if (notices.length > 0) {
       const earliest = notices
-        .map((u: any) => formatDateParts(u?.updated?.['date-parts']?.[0]))
+        .map((u: any) => noticeDay(u?.updated))
         .filter(Boolean)
         .sort()[0];
       issues.push({
@@ -124,8 +128,8 @@ async function checkForReplies(doi: string): Promise<RepliesReferenceResult> {
     }
 
     // Check for author replies
-    if (Array.isArray(relations['has-reply']) && relations['has-reply'].length > 0) {
-      const replies = relations['has-reply'];
+    if (lists['has-reply'].length > 0) {
+      const replies = lists['has-reply'];
       issues.push({
         type: 'citation-replies',
         severity: 'info',
@@ -144,8 +148,8 @@ async function checkForReplies(doi: string): Promise<RepliesReferenceResult> {
     }
 
     // Check for comments (can be peer comments)
-    if (Array.isArray(relations['has-comment']) && relations['has-comment'].length > 0) {
-      const comments = relations['has-comment'];
+    if (lists['has-comment'].length > 0) {
+      const comments = lists['has-comment'];
       issues.push({
         type: 'citation-replies',
         severity: 'info',
@@ -164,8 +168,8 @@ async function checkForReplies(doi: string): Promise<RepliesReferenceResult> {
     }
 
     // Check for responses to comments
-    if (Array.isArray(relations['is-reply-to']) && relations['is-reply-to'].length > 0) {
-      const responseTo = relations['is-reply-to'];
+    if (lists['is-reply-to'].length > 0) {
+      const responseTo = lists['is-reply-to'];
       issues.push({
         type: 'citation-replies',
         severity: 'info',
@@ -182,6 +186,10 @@ async function checkForReplies(doi: string): Promise<RepliesReferenceResult> {
       });
     }
 
+    if (unreadable.length > 0) {
+      const detail = `Crossref ${unreadable.join(', ')}: an entry is not a readable record`;
+      return issues.length > 0 ? { issues, complete: false, unavailable: { reason: 'malformed_response', detail } } : malformedReplies(detail);
+    }
     return { issues, complete: true };
   } catch (error) {
     const unavailable = classifyRepliesError(error);

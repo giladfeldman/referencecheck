@@ -85,7 +85,14 @@ export const axiosJsonGet: JsonGet = async (url, headers) => {
     if (r.data === null || r.data === undefined || r.data === '') throw new Error(`empty 200 body from ${new URL(url).host}`);
     return r.data;
   } catch (err) {
-    if (axios.isAxiosError(err) && err.response?.status === 404) return null;
+    if (axios.isAxiosError(err) && err.response?.status === 404) {
+      // A source's own 404 is JSON (OpenAlex, Semantic Scholar) or plain text (Crossref's
+      // "Resource not found.", measured 2026-12-09). An HTML page is a proxy's or a parked
+      // host's, not the source saying "no record" (review round 2).
+      const body = err.response.data;
+      if (typeof body === 'string' && body.trimStart().startsWith('<')) throw err;
+      return null;
+    }
     throw err;
   }
 };

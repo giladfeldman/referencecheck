@@ -26,10 +26,10 @@ import type { ReferenceInput } from '../types.js';
 import { isShortFormDoi, referenceDoi } from '../doi/doiShape.js';
 import axios, { AxiosError } from 'axios';
 import { crossrefGet } from '../http/crossref.js';
-import { formatDateParts } from '../util/normalize.js';
+import { noticeDay } from '../util/normalize.js';
 import { sameDoi } from '../abstract/index.js';
 import { DOI_SHAPE } from '../util/normalize.js';
-import { europePmcDoiQuery, readRecordList } from '../util/unavailable.js';
+import { europePmcDoiQuery, readRecords } from '../util/unavailable.js';
 import { log } from '../util/log.js';
 
 export interface ExpressionOfConcernIssue {
@@ -149,18 +149,20 @@ async function checkCrossrefForEOC(doi: string): Promise<EocSourceOutcome> {
     if (DOI_SHAPE.test(doi) && !sameDoi(data.DOI, doi)) {
       return malformed(`Crossref record is for another DOI (${String(data.DOI).slice(0, 80)})`);
     }
-    // A present `updated-by` that is not a list of records is unreadable, not "no notices"
-    // (Sol B4; an entry that is not a record: consult 2026-12-09).
-    const updates = readRecordList(data['updated-by']);
-    if (!updates) return malformed('Crossref updated-by is not a list of records');
+    // `updated-by` is read entry by entry (an entry must be a record with a type). A concern
+    // read from the readable entries is reported; with none, an unreadable entry (or a field
+    // that is not a list) is no answer, never "no notices" (Sol B4; consult 2026-12-09).
+    const updates = readRecords(data['updated-by'], 'type');
     // Any case, like the correction and retraction readers (final review 2026-11-20).
-  const eocs = updates.filter((u) => typeof u?.type === 'string' && u.type.toLowerCase() === 'expression_of_concern');
-    if (eocs.length === 0) return { status: 'clean' };
+    const eocs = updates.records.filter((u) => u.type.toLowerCase() === 'expression_of_concern');
+    if (eocs.length === 0) {
+      return updates.unreadable ? malformed('Crossref updated-by has an entry that is not a readable record') : { status: 'clean' };
+    }
 
     // Earliest notice date: a concern recorded by both the publisher and Retraction
     // Watch is one concern, raised on the first date.
     const dates = eocs
-      .map((u) => formatDateParts(u.updated?.['date-parts']?.[0]))
+      .map((u) => noticeDay(u.updated))
       .filter((d): d is string => !!d)
       .sort();
     const notices = [...new Set(eocs.map((u) => (typeof u.DOI === 'string' ? u.DOI : '')).filter((d) => d && !sameDoi(d, doi)))];
@@ -232,9 +234,12 @@ async function checkPubmedForEOC(doi: string): Promise<EocSourceOutcome> {
     if (!article) return malformed('Europe PMC hits name only another DOI');
 
     const raw = article.commentCorrectionList?.commentCorrection;
-    const links: any[] = Array.isArray(raw) ? raw : raw ? [raw] : [];
-    const eoc = links.filter((c) => typeof c?.type === 'string' && /^expression of concern in$/i.test(c.type.trim()));
-    if (eoc.length === 0) return { status: 'clean' };
+    // Read entry by entry: an entry that is not a record with a type is unreadable (review round 2).
+    const links = readRecords(raw == null || Array.isArray(raw) ? raw : [raw], 'type');
+    const eoc = links.records.filter((c) => /^expression of concern in$/i.test(c.type.trim()));
+    if (eoc.length === 0) {
+      return links.unreadable ? malformed('Europe PMC commentCorrection has an entry that is not a readable record') : { status: 'clean' };
+    }
 
     return {
       status: 'issue',

@@ -15,15 +15,21 @@ export function determineVerdict(
   let source: 'bealls_list' | 'doaj' | 'heuristics' | 'combined' = 'combined';
   let confidence = 0;
   let reasoning = '';
+  // Beall's list and DOAJ disagree. Kept as its own flag: `source` starts as 'combined', so
+  // testing `source` caught the heuristics-only case too (0.5.0 review round 2).
+  let conflict = false;
 
-  // Check if publisher is known legitimate first
-  if (publisher && isKnownLegitimate(publisher)) {
+  // Check if publisher is known legitimate first. Not when Beall's list names it: that is a
+  // conflict to show, not a verdict to override (before 0.5.0 `beallsCheck` was reported false).
+  if (publisher && isKnownLegitimate(publisher) && !beallsResult) {
     return {
       status: 'legitimate',
       source: 'bealls_list',
       confidence: 0.95,
       isPredatory: false,
-      reasoning: 'Publisher is on the known legitimate publishers list',
+      reasoning: heuristicsResult.isPredatory
+        ? `Publisher is on the known legitimate publishers list. Predatory indicators were also detected: ${heuristicsResult.indicators.join(', ')}.`
+        : 'Publisher is on the known legitimate publishers list',
       sources: ['known_legitimate'],
       details: {
         beallsCheck: false,
@@ -40,16 +46,27 @@ export function determineVerdict(
     confidence = 0.9; // High confidence for Beall's List
     reasoning = 'Publisher is listed on Beall\'s List of predatory publishers';
     sources.push('bealls_list');
+    if (publisher && isKnownLegitimate(publisher)) {
+      status = 'unknown';
+      source = 'combined';
+      confidence = 0.5;
+      conflict = true;
+      reasoning = 'Conflicting information: the publisher is on Beall\'s List (predatory) and on the known legitimate publishers list. Manual review recommended.';
+      sources.push('known_legitimate');
+    } else if (doajResult.unavailable) {
+      reasoning += `; DOAJ could not be checked (${doajResult.reason ?? 'unavailable'}).`;
+    }
   }
 
   // DOAJ check (high priority for legitimate)
   if (doajResult.found) {
-    if (status === 'predatory') {
+    if (status === 'predatory' || conflict) {
       // Conflict: in Beall's List but also in DOAJ
       // DOAJ is more current, so trust it more but flag as uncertain
       status = 'unknown';
       source = 'combined';
       confidence = 0.5;
+      conflict = true;
       reasoning =
         'Conflicting information: found in both Beall\'s List (predatory) and DOAJ (legitimate). Manual review recommended.';
       sources.push('doaj');
@@ -74,7 +91,7 @@ export function determineVerdict(
       confidence = Math.min(confidence + heuristicsResult.confidence * 0.1, 0.95);
       reasoning += ' Predatory indicators also detected in content.';
       sources.push('heuristics');
-    } else if (source === 'combined') {
+    } else if (conflict) {
       // Beall's and DOAJ disagree: the heuristics are one more piece of evidence, not a
       // verdict over both lists. Before 0.5.0 they overwrote the conflict with "predatory"
       // and the reasoning no longer named it (consult 2026-12-09).

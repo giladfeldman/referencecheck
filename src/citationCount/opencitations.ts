@@ -9,7 +9,20 @@
  */
 
 import axios from 'axios';
-import { cleanDoiInput, doiIdentityKey } from '../util/normalize.js';
+import { cleanDoiInput, DOI_SHAPE, doiIdentityKey } from '../util/normalize.js';
+
+/**
+ * Does an OpenCitations `cited` (or `citing`) field name this DOI? The field may carry one
+ * bare DOI (measured 2026-12-09), a source prefix (`coci => 10.x/y`) or several identifiers
+ * separated by spaces or semicolons; each DOI-shaped token is compared (review round 2).
+ */
+function namesDoi(field: unknown, key: string): boolean {
+  if (typeof field !== 'string') return false;
+  return field.split(/\s+|[;,]|=>/u).map((t) => cleanDoiInput(t)).some((t) => DOI_SHAPE.test(t) && doiIdentityKey(t) === key);
+}
+
+/** A reply that is not a full 200 (a 203, a 206 partial answer) is not an answer (review round 2). */
+const NOT_200 = (status: unknown) => ({ reason: 'http_error' as const, detail: `OpenCitations answered ${String(status)}, not 200` });
 import { DEFAULT_POLITE_EMAIL, type MetadataCredentials } from '../http/credentials.js';
 import { classifyRequestError, isJsonObject, type Unavailable } from '../util/unavailable.js';
 import { log } from '../util/log.js';
@@ -94,6 +107,7 @@ export async function getCitationCountDetailed(doi: string, creds?: MetadataCred
       timeout: 20000, // OpenCitations can be slow
     });
 
+    if (response.status !== 200) return { count: null, complete: false, unavailable: NOT_200(response.status) };
     const data = response.data;
     if (Array.isArray(data)) {
       if (data.length === 0) return { count: null, complete: true };
@@ -136,14 +150,18 @@ export async function getCitingWorksDetailed(doi: string, creds?: MetadataCreden
       timeout: 10000,
     });
 
+    if (response.status !== 200) return { works: [], complete: false, unavailable: NOT_200(response.status) };
     const data = response.data;
     if (!Array.isArray(data) || data.some((item) => !isJsonObject(item))) {
       return { works: [], complete: false, unavailable: { reason: 'malformed_response', detail: 'OpenCitations 200 without a list of records' } };
     }
-    // Each row must cite the DOI asked about (the live rows carry it as a bare DOI).
+    // Each row must cite the DOI asked about and name the citing work.
     const key = doiIdentityKey(cleanDOI);
-    if (data.some((item: any) => typeof item.cited !== 'string' || doiIdentityKey(item.cited) !== key)) {
+    if (data.some((item: any) => !namesDoi(item.cited, key))) {
       return { works: [], complete: false, unavailable: { reason: 'malformed_response', detail: 'OpenCitations row that does not cite this DOI' } };
+    }
+    if (data.some((item: any) => typeof item.citing !== 'string' || item.citing.trim() === '')) {
+      return { works: [], complete: false, unavailable: { reason: 'malformed_response', detail: 'OpenCitations row that names no citing work' } };
     }
     return {
       works: data.map((item: any) => ({

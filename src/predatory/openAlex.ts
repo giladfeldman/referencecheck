@@ -2,7 +2,7 @@ import axios from 'axios';
 import type { OpenAlexSource, OpenAlexResult } from './types.js';
 import type { MetadataCredentials } from '../http/credentials.js';
 import { DEFAULT_POLITE_EMAIL } from '../http/credentials.js';
-import { cleanDoiInput, DOI_SHAPE, foldForMatch } from '../util/normalize.js';
+import { cleanDoiInput, DOI_SHAPE, doiIdentityKey, foldForMatch } from '../util/normalize.js';
 import { sameDoi } from '../abstract/index.js';
 import { classifyRequestError, isJsonObject, type Unavailable } from '../util/unavailable.js';
 import { log } from '../util/log.js';
@@ -187,9 +187,17 @@ export async function resolveOpenAlexByDOI(doi: string, creds?: MetadataCredenti
 
     return { found: false };
   } catch (error: unknown) {
-    // OpenAlex answers an unknown DOI with a JSON 404 (measured 2026-12-09); any other 404
-    // (an HTML page from a proxy) and every other failure is "could not check".
-    const u = classifyRequestError(error, 'answer', isJsonObject);
+    // OpenAlex answers an unknown DOI with a JSON 404 whose message names it ("Work
+    // doi:<doi> not found", measured 2026-12-09). Any other 404 (a gateway's JSON, a miss
+    // naming another DOI, an HTML page from a proxy) and every other failure is "could not
+    // check" (review round 2).
+    const askedKey = doiIdentityKey(cleanDoiInput(doi));
+    const namesThisDoi = (body: unknown): boolean => {
+      if (!isJsonObject(body) || typeof body.message !== 'string') return false;
+      const m = /\bdoi:(\S+)\s+not found/iu.exec(body.message);
+      return !!m && doiIdentityKey(cleanDoiInput(m[1])) === askedKey;
+    };
+    const u = classifyRequestError(error, 'answer', namesThisDoi);
     if (!u) return { found: false };
     log.warn(`OpenAlex DOI resolution failed for ${doi}:`, u.reason, u.detail ?? '');
     return unavailableResult(u);

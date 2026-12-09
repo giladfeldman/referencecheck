@@ -59,10 +59,24 @@ export function classifyRequestError(
  * list; a list of JSON objects is read; anything else (a bare object, `[null]`, a string) is
  * `null`, which the caller reports as `malformed_response` rather than reading as "none".
  */
-export function readRecordList(value: unknown): Record<string, any>[] | null {
-  if (value === undefined || value === null) return [];
-  if (!Array.isArray(value) || value.some((entry) => !isJsonObject(entry))) return null;
-  return value as Record<string, any>[];
+export function readRecordList(value: unknown, field?: string): Record<string, any>[] | null {
+  const read = readRecords(value, field);
+  return read.unreadable ? null : read.records;
+}
+
+/**
+ * Read a list field entry by entry: the entries that are records (with a non-empty string
+ * `field`, when one is named: `type` for an `updated-by` entry, `id` for a relation), and
+ * whether any entry could not be read. A caller that finds something in the readable entries
+ * reports it and marks the lookup incomplete; one that finds nothing reports could-not-check
+ * (0.5.0 review round 2: an unreadable sibling must not erase a readable finding).
+ */
+export function readRecords(value: unknown, field?: string): { records: Record<string, any>[]; unreadable: boolean } {
+  if (value === undefined || value === null) return { records: [], unreadable: false };
+  if (!Array.isArray(value)) return { records: [], unreadable: true };
+  const records = value.filter((entry): entry is Record<string, any> =>
+    isJsonObject(entry) && (!field || (typeof entry[field] === 'string' && entry[field].trim() !== '')));
+  return { records, unreadable: records.length !== value.length };
 }
 
 /** A body that is a JSON object (not an array, not a string of HTML). */

@@ -82,6 +82,39 @@ wrong shape came back as the clean answer ("not open access", "not a preprint", 
   and the reasoning names the indicators.
 - New exports: `doiIdentityKey`, `formatRawDateParts`, `isCalendarDate`.
 
+### Changed after the release review (consult round 2, 2026-12-09)
+- Predatory verdict: heuristics alone give `predatory` again (round 1 had turned them into
+  `unknown`). A publisher on the known-legitimate list that is also on Beall's List is a
+  conflict (`unknown`), not legitimate. When DOAJ could not be checked, the reasoning says so.
+- One unreadable entry no longer erases a readable finding: a preprint record whose
+  `is-preprint-of` holds `[null]` is still a preprint, a readable expression of concern beside an
+  unreadable entry is reported, a correction beside an unreadable `has-reply` is reported. Each is
+  marked incomplete. An entry that is a record but says nothing (an `updated-by` entry with no
+  `type`, a relation entry with no `id`, a Europe PMC `commentCorrection` of `[null]`) is
+  unreadable, never "no notices".
+- OpenCitations: a reply that is not a full 200 (a 206 partial answer) is could-not-check; a
+  `cited` field is read token by token (`coci => 10.x/y`, several identifiers); a row naming no
+  citing work is `malformed_response`.
+- OpenAlex DOI lookup: a 404 is "not found" only when its message names the requested DOI
+  (measured form: `Work doi:<doi> not found`); a gateway's JSON 404 is unavailable.
+- OpenRetractions: a 404 is "not in this index" only with `retracted: false` (and, when it names
+  a DOI, the requested one); a 200 naming another DOI is no answer.
+- shortDOIs: no Crossref record is taken as a shortDOI's work (citing dates, replacements);
+  `validateDOI` keeps an expanded shortDOI valid on doi.org's word when Crossref cannot be asked
+  about the full DOI.
+- Abstracts: an HTML 404 is an error, not "no record".
+- DOI search: a candidate without a readable DOI is never `found`; a search returning only such
+  candidates is `lookup_failed`, and each unreadable candidate is counted in `errors`.
+- `foldForMatch`: soft hyphen, zero-width joiner and non-joiner and Arabic tatweel are removed
+  without splitting the word; Mongolian variation selectors and the extended Arabic marks
+  (U+08D3-08FF) are removed; the hamza and madda above or below a seat are kept (`أمل` is not
+  `امل`).
+- DOI search title check: word length is counted on the decomposed form, as deduplication does.
+- Notice dates: a notice whose `date-parts` give no date (`[[null]]`) is dated by its
+  `date-time`; an impossible `date-time` (`2020-02-30`) no longer wins the earliest-notice choice;
+  `formatRawDateParts` returns `undefined` for a month or day that is not a number.
+- New export: `noticeDay(field)`, the day of a Crossref notice (`date-parts`, else `date-time`).
+
 ### Removed (type surface that nothing produced)
 - `ReferenceInput.journal_validation_checked_at`, `PluginConfig.cacheExpiry`, the open-access
   status `closed` and the reply type `correction`.

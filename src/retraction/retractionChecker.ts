@@ -395,7 +395,8 @@ export interface RetractionInfo {
  */
 function classifyRequestFailure(
   source: RetractionSourceName,
-  error: any
+  error: any,
+  doi?: string,
 ): RetractionSourceUnavailable | null {
   const status = error?.response?.status;
   if (status === 404) {
@@ -410,9 +411,15 @@ function classifyRequestFailure(
       // boolean `retracted` or naming a DOI. A gateway's own JSON 404 ({"message": "Route not
       // found"}, {"statusCode": 404, "message": "Not Found"}) is about the route: no answer
       // (v0.4.0 consult, Sol D1; generic bodies: consult 2026-12-09).
-      if (typeof body.retracted !== 'boolean' && typeof body.doi !== 'string') {
+      // Review round 2: the answer is "not retracted" only. A 404 that says `retracted: true`
+      // contradicts itself, one without `retracted: false` (a route 404 that echoes the DOI)
+      // says nothing, and one naming another DOI is about another work: none is an answer.
+      if (body.retracted !== false) {
         const said = [body.message, body.error].filter((x) => typeof x === 'string').join(' ');
-        return { source, reason: 'server_error', detail: `404 that does not answer about a work: ${said.slice(0, 80)}` };
+        return { source, reason: 'server_error', detail: `404 that does not answer "not retracted": ${said.slice(0, 80)}` };
+      }
+      if (body.doi !== undefined && body.doi !== null && (typeof body.doi !== 'string' || !doi || !sameDoiLoose(body.doi, doi))) {
+        return { source, reason: 'server_error', detail: `404 about another DOI (${String(body.doi).slice(0, 80)})` };
       }
       return null;
     }
@@ -488,14 +495,27 @@ function entryUpdateType(entry: any): RetractionUpdateType | null {
 function relationDate(relation: any): string | undefined {
   const parts =
     relation?.updated?.['date-parts']?.[0] ?? relation?.date?.['date-parts']?.[0];
-  if (!Array.isArray(parts)) {
-    // A notice dated only by `date-time` is dated by its day (before 0.5.0 it had no date
-    // and was ordered after every dated notice; consult 2026-12-09).
-    const dt = relation?.updated?.['date-time'] ?? relation?.date?.['date-time'];
-    const day = typeof dt === 'string' ? parsePartialDate(dt) : null;
-    return day ? formatPartialDate(day) : undefined;
-  }
-  return datePartsToString({ 'date-parts': [parts] }) ?? formatRawDateParts(parts);
+  const fromParts = Array.isArray(parts)
+    ? datePartsToString({ 'date-parts': [parts] }) ?? formatRawDateParts(parts)
+    : undefined;
+  if (fromParts) return fromParts;
+  // A notice dated only by `date-time` is dated by its day (before 0.5.0 it had no date and
+  // was ordered after every dated notice; consult 2026-12-09), and so is one whose date-parts
+  // give no date ([[null]], review round 2).
+  const dt = relation?.updated?.['date-time'] ?? relation?.date?.['date-time'];
+  const day = typeof dt === 'string' ? parsePartialDate(dt) : null;
+  return day ? formatPartialDate(day) : undefined;
+}
+
+/**
+ * A relation's `date-time` as an instant, only when it is a real calendar date-time:
+ * Date.parse rolls '2020-02-30' over to March 1, so it alone is no check (review round 2).
+ */
+function relationInstant(relation: any): number {
+  const ts = relation?.updated?.['date-time'] ?? relation?.date?.['date-time'];
+  if (typeof ts !== 'string') return NaN;
+  const day = parsePartialDate(ts);
+  return day && day.d !== undefined ? Date.parse(ts) : NaN;
 }
 
 /**
@@ -508,7 +528,7 @@ function relationDate(relation: any): string | undefined {
 function compareRelationDates(a: any, b: any): number {
   const ka = relationSortKey(a);
   const kb = relationSortKey(b);
-  const exact = (r: any) => Number.isFinite(Date.parse(String(r?.updated?.['date-time'] ?? r?.date?.['date-time'] ?? '')));
+  const exact = (r: any) => Number.isFinite(relationInstant(r));
   if (exact(a) && exact(b)) return ka - kb;
   const pa = parsePartialDate(relationDate(a));
   const pb = parsePartialDate(relationDate(b));
@@ -521,8 +541,7 @@ function compareRelationDates(a: any, b: any): number {
 
 /** Sortable form of a relation's date, for picking the earliest notice. */
 function relationSortKey(relation: any): number {
-  const ts = relation?.updated?.['date-time'] ?? relation?.date?.['date-time'];
-  const parsed = ts ? Date.parse(String(ts)) : NaN;
+  const parsed = relationInstant(relation);
   if (Number.isFinite(parsed)) return parsed;
   const rawParts: unknown =
     relation?.updated?.['date-parts']?.[0] ?? relation?.date?.['date-parts']?.[0] ?? [];
@@ -642,6 +661,9 @@ function isWorkRecord(message: unknown): message is Record<string, any> {
  */
 function isWorkRecordFor(message: unknown, doi: string): message is Record<string, any> {
   if (!isWorkRecord(message)) return false;
+  // A shortDOI cannot be compared with the full DOI on the record, so no record is known to be
+  // its work (review round 2: before, any work record was accepted for one).
+  if (isShortFormDoi(doi)) return false;
   return !DOI_SHAPE.test(doi) || sameDoiLoose(String(message.DOI), doi);
 }
 
@@ -1289,7 +1311,11 @@ async function lookupRetraction(
 
       // Only a JSON answer is an answer: a parked domain serves HTML with a 200
       // (measured 2026-11-22), which would otherwise read as "checked, not retracted".
-      if (response.status === 200 && response.data && typeof response.data === 'object' && typeof response.data.retracted === 'boolean') {
+      const body = response.data;
+      // A record naming another DOI is another work's answer (review round 2).
+      const aboutAnother = !!body && typeof body === 'object' && body.doi != null
+        && (typeof body.doi !== 'string' || !sameDoiLoose(body.doi, cleanDOI));
+      if (response.status === 200 && body && typeof body === 'object' && typeof body.retracted === 'boolean' && !aboutAnother) {
         const data = response.data;
         sourcesChecked.push('openretractions');
 
@@ -1317,14 +1343,15 @@ async function lookupRetraction(
         sourcesUnavailable.push({
           source: 'openretractions',
           reason: 'server_error',
-          detail: response.status === 200 ? '200 without a JSON retraction answer' : String(response.status),
+          detail: response.status !== 200 ? String(response.status)
+            : aboutAnother ? `200 about another DOI (${String(body.doi).slice(0, 80)})` : '200 without a JSON retraction answer',
         });
       }
     } catch (error: any) {
       // A 404 here is an ANSWER (this DOI is not in the OpenRetractions index);
       // a 429, timeout, 5xx or socket error is not, and must not be allowed to
       // read as one further down.
-      const unavailable = classifyRequestFailure('openretractions', error);
+      const unavailable = classifyRequestFailure('openretractions', error, cleanDOI);
       if (unavailable) sourcesUnavailable.push(unavailable);
       else sourcesChecked.push('openretractions');
 
