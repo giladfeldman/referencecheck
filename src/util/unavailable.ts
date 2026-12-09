@@ -141,9 +141,11 @@ export function relationDoi(records: readonly any[]): string | undefined {
     const d = cleanDoiInput(raw.replace(/^(https?:\/\/(?:dx\.|www\.)?doi\.org)\.\//iu, '$1/'));
     // Dot segments are checked on the link's own path too (cleanDoiInput trims a trailing
     // "/../", round 14), up to its query or fragment (round 15); a backslash separates segments
-    // as a browser reads it (round 15).
+    // as a browser reads it (round 15), so a link holding one does not lead to the DOI as
+    // written and gives none (round 16).
     const path = raw.replace(DOI_RESOLVER_LINK, '').split(/[?#]/u)[0].replace(/%2e/giu, '.').replace(/%5c/giu, '\\');
-    if (isLink && [d, path].some((x) => x.split(/[\/\\]/u).some((seg) => seg === '.' || seg === '..'))) continue;
+    if (isLink && /\\/u.test(path)) continue;
+    if (isLink && [d, path].some((x) => x.split('/').some((seg) => seg === '.' || seg === '..'))) continue;
     if (RELATION_DOI.test(d)) return d;
   }
   return undefined;

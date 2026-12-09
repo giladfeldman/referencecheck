@@ -34,6 +34,8 @@ const TABLE: Array<[number, string, string | undefined, boolean]> = [
   [26, `https://doi.org/${APA}#section/../notes`, APA, false],
   [27, 'https://doi.org./10.48550/arXiv.1706.03762', '10.48550/arXiv.1706.03762', false],
   [28, 'https://doi.org/10.1/..%5Chelp', undefined, false],
+  [29, 'https://doi.org./10.48550/arXiv.hep-th\\9901001', undefined, false],
+  [30, 'https://doi.org/10.48550/arXiv.hep-th%5C9901001', undefined, false],
 ];
 
 describe('doi.org relation link rule (docs/relation-links.md)', () => {
@@ -43,5 +45,8 @@ describe('doi.org relation link rule (docs/relation-links.md)', () => {
   });
   it('a doi.org uri reads the same as the same string declared as a DOI', () => {
     for (const [, id, doi] of TABLE) if (doi) expect(relationDoi([{ 'id-type': 'doi', id }])).toBe(doi);
+  });
+  it('a backslash link gives way to the plain DOI after it (round 16)', () => {
+    expect(relationDoi([{ 'id-type': 'uri', id: 'https://doi.org./10.48550/arXiv.hep-th\\9901001' }, { 'id-type': 'doi', id: '10.48550/arXiv.hep-th/9901001' }])).toBe('10.48550/arXiv.hep-th/9901001');
   });
 });
