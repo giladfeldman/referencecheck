@@ -129,7 +129,11 @@ async function checkPreprintStatus(doi: string): Promise<StatusAnswer> {
 
     // Check if this is a preprint
     if (data.type === 'posted-content' || data.subtype === 'preprint') {
-      const publishedVersion = isPreprintOf.records[0]?.id;
+      // The first entry whose id is a DOI, cleaned: a padded id made a padded link, and a URL
+      // id made a doi.org link to a URL (review round 8).
+      const publishedVersion = isPreprintOf.records
+        .map((r: any) => (typeof r?.id === 'string' ? cleanDoiInput(r.id) : ''))
+        .find((d: string) => DOI_SHAPE.test(d));
       return { answered: true,
         ...(anyUnreadable ? { incomplete: { reason: 'malformed_response' as const, detail: 'Crossref relation has an unreadable entry' } } : {}),
         issue: {

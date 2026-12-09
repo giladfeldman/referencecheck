@@ -173,6 +173,12 @@ wrong shape came back as the clean answer ("not open access", "not a preprint", 
 - Retraction: among notices tied on date, one with a notice DOI comes before one with no DOI or
   naming the work itself, so the notice link is not lost (round 7).
 
+### Changed after the release review (consult round 8, 2026-12-09)
+- A DOI reported from a Crossref record (the retraction notice link, a preprint's
+  `publishedDOI` and its suggestion link, a reply's `replyDOI`) is the cleaned DOI, and only an
+  id that is a DOI is reported: a padded id gave a padded link, and a URL id was reported as a
+  DOI.
+
 ### Removed (type surface that nothing produced)
 - `ReferenceInput.journal_validation_checked_at`, `PluginConfig.cacheExpiry`, the open-access
   status `closed` and the reply type `correction`.

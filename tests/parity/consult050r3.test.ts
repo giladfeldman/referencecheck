@@ -413,3 +413,37 @@ describe('round 7 (consult 2026-12-09): regressions of the round-6 fixes', () =>
     }
   });
 });
+
+describe('round 8 (consult 2026-12-09): the notice link is the cleaned DOI', () => {
+  it('a padded copy of the notice DOI gives the same clean link in either order', async () => {
+    const at = { 'date-parts': [[2015, 6, 5]], 'date-time': '2015-06-05T00:00:00Z' };
+    const bare = { type: 'retraction', source: 'publisher', DOI: '10.1126/science.aac6638', updated: at };
+    const padded = { ...bare, DOI: '10.1126/science.aac6638 ' };
+    for (const order of [[bare, padded], [padded, bare]]) {
+      crossref({ 'updated-by': order });
+      const r = await lib.checkRetraction(DOI, { sources: ['crossref'], checkReplacement: false });
+      expect(r.retractionNoticeUrl).toBe('https://doi.org/10.1126/science.aac6638');
+    }
+  });
+  it.each([
+    ['a padded DOI', [{ 'id-type': 'doi', id: '10.1234/published ' }], '10.1234/published'],
+    ['a URL id before a DOI', [{ 'id-type': 'uri', id: 'https://example.org/paper' }, { 'id-type': 'doi', id: '10.1234/published' }], '10.1234/published'],
+    ['a URL id only', [{ 'id-type': 'uri', id: 'https://example.org/paper' }], undefined],
+  ])('preprint: the published version link is a clean DOI (%s)', async (_n, list, want) => {
+    crossref({ type: 'posted-content', relation: { 'is-preprint-of': list } });
+    const r = await lib.checkReferenceForPreprintDetailed(ref());
+    const issue = r.issues.find((i: any) => i.code === 'IS_PREPRINT');
+    expect(issue.metadata.publishedDOI).toBe(want);
+    if (want) expect(issue.suggestion).toBe(`A published version may be available: https://doi.org/${want}`);
+  });
+  it.each([
+    ['has-reply', 'a padded DOI', [{ 'id-type': 'doi', id: '10.1234/reply ' }], '10.1234/reply'],
+    ['has-comment', 'a URL id before a DOI', [{ 'id-type': 'uri', id: 'https://example.org/c' }, { 'id-type': 'doi', id: '10.1234/reply' }], '10.1234/reply'],
+    ['is-reply-to', 'a URL id only', [{ 'id-type': 'uri', id: 'https://example.org/c' }], undefined],
+  ])('replies: the %s DOI is a clean DOI (%s)', async (key, _n, list, want) => {
+    crossref({ relation: { [key]: list } });
+    const r = await lib.checkReferenceForRepliesDetailed(ref());
+    expect(r.issues).toHaveLength(1);
+    expect(r.issues[0].metadata.replyDOI).toBe(want);
+  });
+});

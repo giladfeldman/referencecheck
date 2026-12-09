@@ -1470,7 +1470,8 @@ async function lookupRetraction(
             sourcesUnavailable,
             retractionDate: dateUsable ? relationDate(relation) : undefined,
             retractionReason: relation.label || UPDATE_TYPE_WORDING[type],
-            retractionNoticeUrl: noticeDoi ? `https://doi.org/${noticeDoi}` : undefined,
+            // The cleaned DOI: a padded deposit is not a different link (review round 8).
+            retractionNoticeUrl: noticeDoi ? `https://doi.org/${cleanDoiInput(noticeDoi)}` : undefined,
             originalPaperDOI: cleanDOI,
             source: 'crossref',
             },

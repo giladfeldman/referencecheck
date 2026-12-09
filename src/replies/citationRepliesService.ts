@@ -145,7 +145,7 @@ async function checkForReplies(doi: string): Promise<RepliesReferenceResult> {
           doi,
           replyType: 'reply',
           replyCount: replies.length,
-          replyDOI: replies[0]?.id,
+          replyDOI: firstDoi(replies),
           source: 'CrossRef',
         },
       });
@@ -165,7 +165,7 @@ async function checkForReplies(doi: string): Promise<RepliesReferenceResult> {
           doi,
           replyType: 'comment',
           replyCount: comments.length,
-          replyDOI: comments[0]?.id,
+          replyDOI: firstDoi(comments),
           source: 'CrossRef',
         },
       });
@@ -184,7 +184,7 @@ async function checkForReplies(doi: string): Promise<RepliesReferenceResult> {
         metadata: {
           doi,
           replyType: 'response',
-          replyDOI: responseTo[0]?.id,
+          replyDOI: firstDoi(responseTo),
           source: 'CrossRef',
         },
       });
@@ -205,6 +205,16 @@ async function checkForReplies(doi: string): Promise<RepliesReferenceResult> {
 /**
  * Check reference for citation replies
  */
+/**
+ * The first relation entry whose id is a DOI, cleaned: a padded id made a padded DOI, and a URL
+ * id was reported as a DOI (review round 8).
+ */
+function firstDoi(records: any[]): string | undefined {
+  return records
+    .map((r) => (typeof r?.id === 'string' ? cleanDoiInput(r.id) : ''))
+    .find((d) => DOI_SHAPE.test(d));
+}
+
 export async function checkReferenceForReplies(reference: ReferenceInput): Promise<CitationRepliesIssue[]> {
   return (await checkReferenceForRepliesDetailed(reference)).issues;
 }
