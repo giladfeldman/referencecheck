@@ -8,7 +8,7 @@ import { isShortFormDoi, referenceDoi } from '../doi/doiShape.js';
 import { crossrefGet } from '../http/crossref.js';
 import { cleanDoiInput, DOI_SHAPE, doiIdentityKey, noticeDay } from '../util/normalize.js';
 import { sameDoi } from '../abstract/index.js';
-import { classifyRequestError, isJsonObject, readRecords, type Unavailable, type UnavailableReason } from '../util/unavailable.js';
+import { classifyRequestError, isJsonObject, readRecords, relationDoi, type Unavailable, type UnavailableReason } from '../util/unavailable.js';
 import { log } from '../util/log.js';
 
 export interface CitationRepliesIssue {
@@ -145,7 +145,7 @@ async function checkForReplies(doi: string): Promise<RepliesReferenceResult> {
           doi,
           replyType: 'reply',
           replyCount: replies.length,
-          replyDOI: firstDoi(replies),
+          replyDOI: relationDoi(replies),
           source: 'CrossRef',
         },
       });
@@ -165,7 +165,7 @@ async function checkForReplies(doi: string): Promise<RepliesReferenceResult> {
           doi,
           replyType: 'comment',
           replyCount: comments.length,
-          replyDOI: firstDoi(comments),
+          replyDOI: relationDoi(comments),
           source: 'CrossRef',
         },
       });
@@ -184,7 +184,7 @@ async function checkForReplies(doi: string): Promise<RepliesReferenceResult> {
         metadata: {
           doi,
           replyType: 'response',
-          replyDOI: firstDoi(responseTo),
+          replyDOI: relationDoi(responseTo),
           source: 'CrossRef',
         },
       });
@@ -205,16 +205,6 @@ async function checkForReplies(doi: string): Promise<RepliesReferenceResult> {
 /**
  * Check reference for citation replies
  */
-/**
- * The first relation entry whose id is a DOI, cleaned: a padded id made a padded DOI, and a URL
- * id was reported as a DOI (review round 8).
- */
-function firstDoi(records: any[]): string | undefined {
-  return records
-    .map((r) => (typeof r?.id === 'string' ? cleanDoiInput(r.id) : ''))
-    .find((d) => DOI_SHAPE.test(d));
-}
-
 export async function checkReferenceForReplies(reference: ReferenceInput): Promise<CitationRepliesIssue[]> {
   return (await checkReferenceForRepliesDetailed(reference)).issues;
 }

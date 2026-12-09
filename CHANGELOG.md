@@ -176,8 +176,12 @@ wrong shape came back as the clean answer ("not open access", "not a preprint", 
 ### Changed after the release review (consult round 8, 2026-12-09)
 - A DOI reported from a Crossref record (the retraction notice link, a preprint's
   `publishedDOI` and its suggestion link, a reply's `replyDOI`) is the cleaned DOI, and only an
-  id that is a DOI is reported: a padded id gave a padded link, and a URL id was reported as a
-  DOI.
+  id declared a DOI (`id-type: doi`) is reported: a padded id gave a padded link, a URL id was
+  reported as a DOI, and an `other` id shaped like a DOI was taken first. The preprint check's
+  `has-preprint` suggestion reads the same way. DOIs with a dotted subprefix (`10.1234.5/x`) are
+  read, including as a replacement DOI (round 9).
+- Expression of concern (Crossref): notice DOIs are cleaned and listed once however they are
+  written (round 9).
 
 ### Removed (type surface that nothing produced)
 - `ReferenceInput.journal_validation_checked_at`, `PluginConfig.cacheExpiry`, the open-access

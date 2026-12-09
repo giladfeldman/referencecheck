@@ -447,3 +447,49 @@ describe('round 8 (consult 2026-12-09): the notice link is the cleaned DOI', () 
     expect(r.issues[0].metadata.replyDOI).toBe(want);
   });
 });
+
+describe('round 9 (consult 2026-12-09): a reported relation DOI is a declared DOI', () => {
+  const mixed = [
+    { 'id-type': 'uri', id: 'https://hdsr.mitpress.mit.edu/pub/cbvbcp1i' },
+    { 'id-type': 'other', id: '10.1234/local-accession' },
+    { 'id-type': 'doi', id: '10.5194/hess-2018-380-RC1' },
+  ];
+  it('preprint: is-preprint-of takes the entry declared a DOI', async () => {
+    crossref({ type: 'posted-content', relation: { 'is-preprint-of': mixed } });
+    const r = await lib.checkReferenceForPreprintDetailed(ref());
+    expect(r.issues[0].metadata.publishedDOI).toBe('10.5194/hess-2018-380-RC1');
+  });
+  it('preprint: a dotted-prefix DOI is a DOI', async () => {
+    crossref({ type: 'posted-content', relation: { 'is-preprint-of': [{ 'id-type': 'doi', id: '10.1234.5/abc' }] } });
+    const r = await lib.checkReferenceForPreprintDetailed(ref());
+    expect(r.issues[0].metadata.publishedDOI).toBe('10.1234.5/abc');
+  });
+  it('preprint: has-preprint names the declared, cleaned DOI', async () => {
+    crossref({ relation: { 'has-preprint': [mixed[0], { 'id-type': 'doi', id: ' 10.31234/osf.io/abcde ' }] } });
+    const r = await lib.checkReferenceForPreprintDetailed(ref());
+    expect(r.issues[0].suggestion).toBe('Check the preprint at 10.31234/osf.io/abcde');
+  });
+  it.each(['has-reply', 'has-comment', 'is-reply-to'])('replies: %s takes the entry declared a DOI', async (key) => {
+    crossref({ relation: { [key]: mixed } });
+    const r = await lib.checkReferenceForRepliesDetailed(ref());
+    expect(r.issues[0].metadata.replyDOI).toBe('10.5194/hess-2018-380-RC1');
+  });
+  it('expression of concern: one notice written two ways is listed once, cleaned', async () => {
+    crossref({ 'updated-by': [
+      { type: 'expression_of_concern', DOI: '10.1234/Notice', source: 'publisher' },
+      { type: 'expression_of_concern', DOI: 'https://doi.org/10.1234/notice ', source: 'retraction-watch' },
+    ] });
+    const r = await lib.checkReferenceForEOCDetailed(ref());
+    const issue = r.issues.find((i: any) => i.code === 'EOC_DETECTED');
+    expect(issue.metadata.details).toMatch(/^notice: 10\.1234\/Notice;/);
+  });
+  it.each([
+    ['padded', ' 10.1234/v2 ', '10.1234/v2'],
+    ['with a dotted prefix', '10.1234.5/v2', '10.1234.5/v2'],
+  ])('retraction: an is-replaced-by DOI %s is the replacement, cleaned', async (_n, id, want) => {
+    crossref({ relation: { 'is-replaced-by': [{ 'id-type': 'doi', id }] },
+      'updated-by': [{ type: 'retraction', source: 'publisher', DOI: '10.1234/notice', updated: { 'date-parts': [[2021, 3, 1]] } }] });
+    const r = await lib.checkRetraction(DOI, { sources: ['crossref'] });
+    expect(r.replacement?.replacementDOI).toBe(want);
+  });
+});

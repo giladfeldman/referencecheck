@@ -1136,10 +1136,11 @@ async function findReplacement(
   if (Array.isArray(rel)) {
     const ids = new Map<string, string>();
     for (const r of rel) {
-      const id = typeof r?.id === 'string' ? r.id.trim() : '';
+      const id = typeof r?.id === 'string' ? cleanDoiInput(r.id) : '';
       if (String(r?.['id-type']).toLowerCase() === 'doi' && id && !sameDoiLoose(id, ownDOI)) {
         // A placeholder ("unavailable") is not a DOI: never bound as replacementDOI.
-        if (!/^10\.\d+\/\S+$/.test(id)) {
+        // Dotted subprefixes (10.1234.5/x) are DOIs too (review round 9).
+        if (!/^10\.\d+(?:\.\d+)*\/\S+$/u.test(id)) {
           failures.push({ ok: false, reason: 'malformed_response', detail: 'is-replaced-by: id is not a DOI' });
         } else if (!ids.has(doiKey(id))) ids.set(doiKey(id), id);
       }

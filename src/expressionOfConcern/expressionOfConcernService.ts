@@ -26,7 +26,7 @@ import type { ReferenceInput } from '../types.js';
 import { isShortFormDoi, referenceDoi } from '../doi/doiShape.js';
 import axios, { AxiosError } from 'axios';
 import { crossrefGet } from '../http/crossref.js';
-import { noticeDay } from '../util/normalize.js';
+import { cleanDoiInput, doiIdentityKey, noticeDay } from '../util/normalize.js';
 import { sameDoi } from '../abstract/index.js';
 import { DOI_SHAPE } from '../util/normalize.js';
 import { europePmcDoiQuery, isJsonObject, readRecords } from '../util/unavailable.js';
@@ -165,7 +165,13 @@ async function checkCrossrefForEOC(doi: string): Promise<EocSourceOutcome> {
       .map((u) => noticeDay(u.updated))
       .filter((d): d is string => !!d)
       .sort();
-    const notices = [...new Set(eocs.map((u) => (typeof u.DOI === 'string' ? u.DOI : '')).filter((d) => d && !sameDoi(d, doi)))];
+    // Cleaned, and one per DOI however it is written (review round 9).
+    const noticeByKey = new Map<string, string>();
+    for (const u of eocs) {
+      const d = typeof u.DOI === 'string' ? cleanDoiInput(u.DOI) : '';
+      if (d && !sameDoi(d, doi) && !noticeByKey.has(doiIdentityKey(d))) noticeByKey.set(doiIdentityKey(d), d);
+    }
+    const notices = [...noticeByKey.values()];
     const recordedBy = [...new Set(eocs.map((u) => u.source).filter((x) => typeof x === 'string'))];
     return {
       status: 'issue',

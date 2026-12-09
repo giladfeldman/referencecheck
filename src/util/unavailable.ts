@@ -1,3 +1,4 @@
+import { cleanDoiInput } from './normalize.js';
 /**
  * "Could not check" as a value of its own.
  *
@@ -91,4 +92,21 @@ export function isJsonObject(value: unknown): value is Record<string, any> {
  */
 export function europePmcDoiQuery(doi: string): string {
   return `DOI:"${doi.replace(/[\\"]/g, (c) => '\\' + c)}"`;
+}
+
+/** A DOI as a relation id may carry it: `10.` + a registrant (dotted subprefixes allowed) + `/`. */
+const RELATION_DOI = /^10\.\d+(?:\.\d+)*\/\S+$/u;
+
+/**
+ * The first relation entry declared a DOI (`id-type: doi`) whose cleaned id is DOI-shaped, as
+ * the cleaned DOI. One picker for every DOI reported from a Crossref relation (review rounds
+ * 8-9): the raw first id gave a padded DOI, a URL, or an `other` id that only looks like a DOI.
+ */
+export function relationDoi(records: readonly any[]): string | undefined {
+  for (const r of records) {
+    if (String(r?.['id-type']).toLowerCase() !== 'doi' || typeof r?.id !== 'string') continue;
+    const d = cleanDoiInput(r.id);
+    if (RELATION_DOI.test(d)) return d;
+  }
+  return undefined;
 }
