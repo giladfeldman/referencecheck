@@ -183,7 +183,7 @@ wrong shape came back as the clean answer ("not open access", "not a preprint", 
   a DOI (read as written; not when the DOI read from it holds a `.` or `..` segment), and a
   `has-preprint` given only as a web address is named in the suggestion; on doi.org only a
   shortDOI link counts, never the bare resolver or its pages, and a page is named before a
-  site's home page (rounds 10-14). The full rule, row by row: `docs/relation-links.md`.
+  site's home page (rounds 10-15). The full rule, row by row: `docs/relation-links.md`.
 - Expression of concern (Crossref): notice DOIs are cleaned and listed once however they are
   written (round 9).
 

@@ -42,6 +42,9 @@ evidence: a real Crossref record or the real resolver's behaviour, not a prefere
 | 23 | `https://doi.org./help` | none | no | A trailing root dot on the host is still the resolver. |
 | 24 | `https://doi.org/10.5334/dsj-2017-040/../` | none | no | The dot check reads the link's own path too, since cleaning trims a trailing `/../`. |
 | 25 | `https://www.doi.org/10.1/%2e%2e/help` | none | no | Rows 12 and 21 together. |
+| 26 | `https://doi.org/10.1037/0003-066X.59.1.29#section/../notes` | `10.1037/0003-066X.59.1.29` | no | Dots after a `#` or `?` are not in the path; the resolver redirects to the work. |
+| 27 | `https://doi.org./10.48550/arXiv.1706.03762` | `10.48550/arXiv.1706.03762` | no | A root-dot host is the resolver, so the DOI is read from it. |
+| 28 | `https://doi.org/10.1/..%5Chelp` | none | no | A browser reads `\` (raw or `%5C`) as `/`, so `..` is a dot segment. |
 
 **When `has-preprint` gives several web addresses**, the first one with a page path is named
 before a site's home page (`https://arxiv.org/abs/1706.03762` before `https://arxiv.org/`).

@@ -95,7 +95,7 @@ export function europePmcDoiQuery(doi: string): string {
 }
 
 /** A doi.org (or dx. / www.doi.org) link. Rules for reading one: docs/relation-links.md. */
-export const DOI_RESOLVER_LINK = /^https?:\/\/(?:dx\.|www\.)?doi\.org\//iu;
+export const DOI_RESOLVER_LINK = /^https?:\/\/(?:dx\.|www\.)?doi\.org\.?\//iu;
 
 /** The DOI resolver's host, in any form a link writes it (a trailing root dot included). */
 const RESOLVER_HOST = /^(?:dx\.|www\.)?doi\.org\.?$/iu;
@@ -134,12 +134,16 @@ export function relationDoi(records: readonly any[]): string | undefined {
     // a DOI read from a link with a `.` or `..` segment, after decoding, is no DOI: the link
     // leads elsewhere ("https://doi.org/10.1/%2e%2e/help", rounds 11-13).
     const type = String(r?.['id-type']).toLowerCase();
-    const isLink = type === 'uri' && DOI_RESOLVER_LINK.test(r.id.trim());
+    const raw: string = r.id.trim();
+    const isLink = type === 'uri' && DOI_RESOLVER_LINK.test(raw);
     if (type !== 'doi' && !isLink) continue;
-    const d = cleanDoiInput(r.id);
-    // Checked on the link's own path too: cleanDoiInput trims a trailing "/../" (round 14).
-    const path: string = r.id.trim().replace(DOI_RESOLVER_LINK, '').split('?')[0].replace(/%2e/giu, '.');
-    if (isLink && [d, path].some((x: string) => x.split('/').some((seg: string) => seg === '.' || seg === '..'))) continue;
+    // A root-dot host ("doi.org./10…") is the resolver: read it as "doi.org/" (round 15).
+    const d = cleanDoiInput(raw.replace(/^(https?:\/\/(?:dx\.|www\.)?doi\.org)\.\//iu, '$1/'));
+    // Dot segments are checked on the link's own path too (cleanDoiInput trims a trailing
+    // "/../", round 14), up to its query or fragment (round 15); a backslash separates segments
+    // as a browser reads it (round 15).
+    const path = raw.replace(DOI_RESOLVER_LINK, '').split(/[?#]/u)[0].replace(/%2e/giu, '.').replace(/%5c/giu, '\\');
+    if (isLink && [d, path].some((x) => x.split(/[\/\\]/u).some((seg) => seg === '.' || seg === '..'))) continue;
     if (RELATION_DOI.test(d)) return d;
   }
   return undefined;
