@@ -12,25 +12,33 @@ export function determineVerdict(
 ): VerificationResult {
   const sources: string[] = [];
   let status: 'legitimate' | 'predatory' | 'unknown' = 'unknown';
-  let source: 'bealls_list' | 'doaj' | 'heuristics' | 'combined' = 'combined';
+  let source: VerificationResult['source'] = 'combined';
   let confidence = 0;
   let reasoning = '';
   // Beall's list and DOAJ disagree. Kept as its own flag: `source` starts as 'combined', so
   // testing `source` caught the heuristics-only case too (0.5.0 review round 2).
   let conflict = false;
 
+  const doajNote = doajResult.unavailable ? ` DOAJ could not be checked (${doajResult.reason ?? 'unavailable'}).` : '';
+
   // Check if publisher is known legitimate first. Not when Beall's list names it: that is a
   // conflict to show, not a verdict to override (before 0.5.0 `beallsCheck` was reported false).
+  // The verdict names every contributor: the allowlist as its source (it was reported as
+  // 'bealls_list'), and a DOAJ hit, heuristics and a DOAJ outage beside it (review round 3).
   if (publisher && isKnownLegitimate(publisher) && !beallsResult) {
     return {
       status: 'legitimate',
-      source: 'bealls_list',
+      source: 'known_legitimate',
       confidence: 0.95,
       isPredatory: false,
-      reasoning: heuristicsResult.isPredatory
-        ? `Publisher is on the known legitimate publishers list. Predatory indicators were also detected: ${heuristicsResult.indicators.join(', ')}.`
-        : 'Publisher is on the known legitimate publishers list',
-      sources: ['known_legitimate'],
+      reasoning: 'Publisher is on the known legitimate publishers list.'
+        + (doajResult.found ? ' The journal is also indexed in DOAJ.' : doajNote)
+        + (heuristicsResult.isPredatory ? ` Predatory indicators were also detected: ${heuristicsResult.indicators.join(', ')}.` : ''),
+      sources: [
+        'known_legitimate',
+        ...(doajResult.found ? ['doaj'] : []),
+        ...(heuristicsResult.isPredatory ? ['heuristics'] : []),
+      ],
       details: {
         beallsCheck: false,
         doajCheck: doajResult,
@@ -51,7 +59,7 @@ export function determineVerdict(
       source = 'combined';
       confidence = 0.5;
       conflict = true;
-      reasoning = 'Conflicting information: the publisher is on Beall\'s List (predatory) and on the known legitimate publishers list. Manual review recommended.';
+      reasoning = 'Conflicting information: the publisher is on Beall\'s List (predatory) and on the known legitimate publishers list. Manual review recommended.' + doajNote;
       sources.push('known_legitimate');
     } else if (doajResult.unavailable) {
       reasoning += `; DOAJ could not be checked (${doajResult.reason ?? 'unavailable'}).`;
@@ -63,12 +71,14 @@ export function determineVerdict(
     if (status === 'predatory' || conflict) {
       // Conflict: in Beall's List but also in DOAJ
       // DOAJ is more current, so trust it more but flag as uncertain
+      const alsoAllowlisted = sources.includes('known_legitimate');
       status = 'unknown';
       source = 'combined';
       confidence = 0.5;
       conflict = true;
-      reasoning =
-        'Conflicting information: found in both Beall\'s List (predatory) and DOAJ (legitimate). Manual review recommended.';
+      reasoning = alsoAllowlisted
+        ? 'Conflicting information: the publisher is on Beall\'s List (predatory), and on the known legitimate publishers list and in DOAJ (legitimate). Manual review recommended.'
+        : 'Conflicting information: found in both Beall\'s List (predatory) and DOAJ (legitimate). Manual review recommended.';
       sources.push('doaj');
     } else {
       status = 'legitimate';
@@ -102,7 +112,7 @@ export function determineVerdict(
       status = 'predatory';
       source = 'heuristics';
       confidence = heuristicsResult.confidence;
-      reasoning = `Predatory indicators detected: ${heuristicsResult.indicators.join(', ')}`;
+      reasoning = `Predatory indicators detected: ${heuristicsResult.indicators.join(', ')}.${doajNote}`;
       sources.push('heuristics');
     }
   }

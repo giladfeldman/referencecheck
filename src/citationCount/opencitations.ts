@@ -18,7 +18,13 @@ import { cleanDoiInput, DOI_SHAPE, doiIdentityKey } from '../util/normalize.js';
  */
 function namesDoi(field: unknown, key: string): boolean {
   if (typeof field !== 'string') return false;
-  return field.split(/\s+|[;,]|=>/u).map((t) => cleanDoiInput(t)).some((t) => DOI_SHAPE.test(t) && doiIdentityKey(t) === key);
+  // The whole field first: a DOI may itself hold ";" or "," (SICI DOIs:
+  // 10.1002/(SICI)...3.0.CO;2-O), so splitting on them first cut it (review round 3).
+  if (doiIdentityKey(cleanDoiInput(field.trim())) === key) return true;
+  // Then each whitespace- or "=>"-separated token, a list separator at its end removed.
+  return field.split(/\s+|=>/u)
+    .map((t) => cleanDoiInput(t.replace(/[;,]+$/u, '')))
+    .some((t) => DOI_SHAPE.test(t) && doiIdentityKey(t) === key);
 }
 
 /** A reply that is not a full 200 (a 203, a 206 partial answer) is not an answer (review round 2). */
@@ -112,10 +118,15 @@ export async function getCitationCountDetailed(doi: string, creds?: MetadataCred
     if (Array.isArray(data)) {
       if (data.length === 0) return { count: null, complete: true };
       const counts = data.map(recordCount);
-      if (counts.some((c) => c === null)) return malformed('OpenCitations record without a readable count');
-      const distinct = [...new Set(counts)];
+      const readable = counts.filter((c): c is number => c !== null);
+      const distinct = [...new Set(readable)];
       if (distinct.length > 1) return malformed(`OpenCitations returned ${data.length} records with different counts`);
-      return { count: distinct[0] as number, complete: true };
+      if (distinct.length === 0) return malformed('OpenCitations record without a readable count');
+      // A readable count beside an unreadable record is kept, marked incomplete (review round 3).
+      if (readable.length < counts.length) {
+        return { count: distinct[0], complete: false, unavailable: { reason: 'malformed_response', detail: 'OpenCitations record without a readable count beside the count' } };
+      }
+      return { count: distinct[0], complete: true };
     }
     const count = recordCount(data);
     return count === null ? malformed('OpenCitations 200 without a readable count') : { count, complete: true };
@@ -155,16 +166,16 @@ export async function getCitingWorksDetailed(doi: string, creds?: MetadataCreden
     if (!Array.isArray(data) || data.some((item) => !isJsonObject(item))) {
       return { works: [], complete: false, unavailable: { reason: 'malformed_response', detail: 'OpenCitations 200 without a list of records' } };
     }
-    // Each row must cite the DOI asked about and name the citing work.
+    // Each row must cite the DOI asked about and name the citing work. The rows that do are
+    // kept; any other row makes the list incomplete (review round 3: one bad row erased all).
     const key = doiIdentityKey(cleanDOI);
-    if (data.some((item: any) => !namesDoi(item.cited, key))) {
-      return { works: [], complete: false, unavailable: { reason: 'malformed_response', detail: 'OpenCitations row that does not cite this DOI' } };
-    }
-    if (data.some((item: any) => typeof item.citing !== 'string' || item.citing.trim() === '')) {
-      return { works: [], complete: false, unavailable: { reason: 'malformed_response', detail: 'OpenCitations row that names no citing work' } };
-    }
+    const good = data.filter((item: any) => namesDoi(item.cited, key) && typeof item.citing === 'string' && item.citing.trim() !== '');
+    const bad = data.length - good.length;
     return {
-      works: data.map((item: any) => ({
+      ...(bad > 0
+        ? { complete: false as const, unavailable: { reason: 'malformed_response' as const, detail: `${bad} OpenCitations row(s) that do not cite this DOI or name no citing work` } }
+        : { complete: true as const }),
+      works: good.map((item: any) => ({
         oci: item.oci || '',
         citing: item.citing || '',
         cited: item.cited || '',
@@ -173,7 +184,6 @@ export async function getCitingWorksDetailed(doi: string, creds?: MetadataCreden
         journal_sc: item.journal_sc,
         author_sc: item.author_sc,
       })),
-      complete: true,
     };
   } catch (error: unknown) {
     const unavailable = classifyRequestError(error, 'route') ?? { reason: 'http_error' as const };

@@ -116,18 +116,22 @@ async function checkPreprintStatus(doi: string): Promise<StatusAnswer> {
     const data = response.data?.message;
     if (!isJsonObject(data)) return notAnswered('malformed_response', 'Crossref 200 without a work record');
     if (!sameDoi(data.DOI, doi)) return notAnswered('malformed_response', `Crossref record is for another DOI (${String(data.DOI).slice(0, 80)})`);
-    if (data.relation != null && !isJsonObject(data.relation)) return notAnswered('malformed_response', 'Crossref relation is not an object');
+    // A `relation` that is not an object makes every relation list unreadable, but not the
+    // record's own type (review round 3: it returned before the type was read).
+    const relationBad = data.relation != null && !isJsonObject(data.relation);
     // Relation lists are read entry by entry: an entry must be a record with an id. An
     // unreadable entry never means "no preprint", and never erases what the readable entries
     // or the record's own type say (consult 2026-12-09, review round 2).
-    const isPreprintOf = readRecords(data.relation?.['is-preprint-of'], 'id');
-    const hasPreprint = readRecords(data.relation?.['has-preprint'], 'id');
+    const relation = relationBad ? {} : (data.relation ?? {});
+    const isPreprintOf = readRecords(relation['is-preprint-of'], 'id');
+    const hasPreprint = readRecords(relation['has-preprint'], 'id');
+    const anyUnreadable = relationBad || isPreprintOf.unreadable || hasPreprint.unreadable;
 
     // Check if this is a preprint
     if (data.type === 'posted-content' || data.subtype === 'preprint') {
       const publishedVersion = isPreprintOf.records[0]?.id;
       return { answered: true,
-        ...(isPreprintOf.unreadable ? { incomplete: { reason: 'malformed_response' as const, detail: 'Crossref relation is-preprint-of has an unreadable entry' } } : {}),
+        ...(anyUnreadable ? { incomplete: { reason: 'malformed_response' as const, detail: 'Crossref relation has an unreadable entry' } } : {}),
         issue: {
         type: 'preprint-status',
         severity: 'warning',
@@ -155,7 +159,7 @@ async function checkPreprintStatus(doi: string): Promise<StatusAnswer> {
     if (hasPreprint.records.length > 0) {
       const preprintDOI = hasPreprint.records[0].id;
       return { answered: true,
-        ...(hasPreprint.unreadable ? { incomplete: { reason: 'malformed_response' as const, detail: 'Crossref relation has-preprint has an unreadable entry' } } : {}),
+        ...(anyUnreadable ? { incomplete: { reason: 'malformed_response' as const, detail: 'Crossref relation has an unreadable entry' } } : {}),
         issue: {
         type: 'preprint-status',
         severity: 'info',
@@ -171,7 +175,7 @@ async function checkPreprintStatus(doi: string): Promise<StatusAnswer> {
       } };
     }
 
-    if (hasPreprint.unreadable) return notAnswered('malformed_response', 'Crossref relation has-preprint has an unreadable entry');
+    if (relationBad || hasPreprint.unreadable) return notAnswered('malformed_response', 'Crossref relation has an unreadable entry');
     return { answered: true, issue: null };
   } catch (error) {
     const u = classifyRequestError(error, 'not_indexed') as Unavailable;

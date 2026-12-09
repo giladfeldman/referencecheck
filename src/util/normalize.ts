@@ -159,18 +159,21 @@ export function doiForUrl(doi: string | null | undefined): string {
 const FOLD_EXTRA: Record<string, string> = { 'ø': 'o', 'ł': 'l', 'ß': 'ss', 'đ': 'd', 'ı': 'i', 'æ': 'ae', 'œ': 'oe', 'þ': 'th' };
 /**
  * Hebrew points and cantillation, Arabic harakat, Quranic and extended Arabic marks: optional
- * vocalisation. Not U+0653-0655 (madda, hamza above and below): with a seat they spell a
- * different letter (U+0623 decomposes to alef + hamza), so they stay (review round 2).
+ * vocalisation. Not the marks that spell a different letter: U+0653-0655 (madda, hamza above
+ * and below; U+0623 decomposes to alef + hamza) and U+065F wavy hamza (review round 2), the
+ * Hebrew shin and sin dots U+05C1-05C2, and the tone marks U+08EA-08EF (review round 3).
  */
-const OPTIONAL_POINTS = /[\u0591-\u05C7\u0610-\u061A\u064B-\u0652\u0656-\u065F\u0670\u06D6-\u06ED\u08D3-\u08FF]/gu;
+const OPTIONAL_POINTS = /[\u0591-\u05C0\u05C3-\u05C7\u0610-\u061A\u064B-\u0652\u0656-\u065E\u0670\u06D6-\u06ED\u08D3-\u08E9\u08F0-\u08FF]/gu;
 /** Variation selectors, Mongolian free variation selectors included. */
 const VARIATION_SELECTORS = /[\uFE00-\uFE0F\u180B-\u180D\u180F\u{E0100}-\u{E01EF}]/gu;
 /**
  * Characters that are not part of the word and do not split it: soft hyphen, zero-width
- * non-joiner and joiner, Arabic tatweel (a stretch, not a letter). Before review round 2 the
- * first three split a word in two and tatweel was kept as a letter.
+ * space, non-joiner and joiner, word joiner, byte-order mark, the direction marks and controls
+ * (LRM, RLM, ALM, embeddings, isolates), the Mongolian vowel separator, and Arabic tatweel (a
+ * stretch, not a letter). Before review round 2 they split a word in two (round 3 added all
+ * but the first four) and tatweel was kept as a letter.
  */
-const INVISIBLE_IN_WORD = /[\u00AD\u200C\u200D\u0640]/gu;
+const INVISIBLE_IN_WORD = /[\u00AD\u061C\u0640\u180E\u200B-\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF]/gu;
 
 export function foldForMatch(text: string | null | undefined): string {
   if (typeof text !== 'string') return '';
@@ -417,7 +420,6 @@ export function formatDateParts(parts: unknown): string | undefined {
   return formatRawDateParts([y, mm, dd]);
 }
 
-/** Pad y[-m[-d]] as written, without checking it is a calendar date. Undefined with no numeric year. */
 /**
  * The day of a Crossref notice's `updated` (or `date`) field: its `date-parts` when they form a
  * real calendar date, else the date of its `date-time`, else undefined. A notice dated only by
@@ -428,15 +430,22 @@ export function noticeDay(field: unknown): string | undefined {
   const fromParts = formatDateParts(f?.['date-parts']?.[0]);
   if (fromParts) return fromParts;
   const dt = f?.['date-time'];
-  const m = typeof dt === 'string' ? /^\s*(\d{4})-(\d{2})-(\d{2})T/.exec(dt) : null;
+  // The time part must be a real time too: '2020-01-02T99:99Z' and a bare 'T' are no date
+  // (review round 3; the same rule as the retraction reader's).
+  const m = typeof dt === 'string'
+    ? /^\s*(\d{4})-(\d{2})-(\d{2})T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z|[+-](?:[01]\d|2[0-3]):?[0-5]\d)?\s*$/u.exec(dt)
+    : null;
   return m && isCalendarDate(Number(m[1]), Number(m[2]), Number(m[3])) ? `${m[1]}-${m[2]}-${m[3]}` : undefined;
 }
 
+/** Pad y[-m[-d]] as written, without checking it is a calendar date. Undefined with no numeric year. */
 export function formatRawDateParts(parts: unknown): string | undefined {
   if (!Array.isArray(parts) || typeof parts[0] !== 'number') return undefined;
   const [y, m, d] = parts as unknown[];
-  // A present month or day that is not a number ([2024, '13']) is no date (review round 2).
+  // A present month or day that is not a number ([2024, '13']) is no date (review round 2), nor
+  // a part that is negative or fractional ([-5], [2020, 1.5]; review round 3).
   if ((m != null && typeof m !== 'number') || (d != null && typeof d !== 'number')) return undefined;
+  if ([y, m, d].some((n) => typeof n === 'number' && !(Number.isInteger(n) && n >= 0))) return undefined;
   if (typeof m !== 'number' && d !== undefined && d !== null) return undefined;
   let s = String(y).padStart(4, '0');
   if (typeof m === 'number') s += `-${String(m).padStart(2, '0')}`;

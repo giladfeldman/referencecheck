@@ -118,7 +118,7 @@ import { cleanDoiInput, DOI_SHAPE, doiIdentityKey, formatDateParts, formatRawDat
 import { isShortFormDoi } from '../doi/doiShape.js';
 import { DEFAULT_POLITE_EMAIL } from '../http/credentials.js';
 import { log } from '../util/log.js';
-import { readRecordList } from '../util/unavailable.js';
+import { isJsonObject } from '../util/unavailable.js';
 
 export type RetractionUnavailableReason =
   | 'rate_limited'
@@ -493,18 +493,23 @@ function entryUpdateType(entry: any): RetractionUpdateType | null {
  * date-parts with no year ([[null]]) give undefined.
  */
 function relationDate(relation: any): string | undefined {
-  const parts =
-    relation?.updated?.['date-parts']?.[0] ?? relation?.date?.['date-parts']?.[0];
-  const fromParts = Array.isArray(parts)
-    ? datePartsToString({ 'date-parts': [parts] }) ?? formatRawDateParts(parts)
-    : undefined;
-  if (fromParts) return fromParts;
-  // A notice dated only by `date-time` is dated by its day (before 0.5.0 it had no date and
-  // was ordered after every dated notice; consult 2026-12-09), and so is one whose date-parts
-  // give no date ([[null]], review round 2).
-  const dt = relation?.updated?.['date-time'] ?? relation?.date?.['date-time'];
-  const day = typeof dt === 'string' ? parsePartialDate(dt) : null;
-  return day ? formatPartialDate(day) : undefined;
+  // A real calendar date first (date-parts of `updated`, then of `date`), then the day of a
+  // real `date-time` (same order), and only then the deposit as written, so an impossible
+  // deposit ([[2020, 2, 30]]) no longer hides a readable date-time (review round 3). A notice
+  // dated only by `date-time` is dated by its day (consult 2026-12-09; [[null]]: round 2).
+  const fields = [relation?.updated, relation?.date];
+  for (const f of fields) {
+    const parts = f?.['date-parts']?.[0];
+    const valid = Array.isArray(parts) ? datePartsToString({ 'date-parts': [parts] }) : null;
+    if (valid) return valid;
+  }
+  for (const f of fields) {
+    const dt = f?.['date-time'];
+    const day = typeof dt === 'string' ? parsePartialDate(dt) : null;
+    if (day) return formatPartialDate(day);
+  }
+  const raw = relation?.updated?.['date-parts']?.[0] ?? relation?.date?.['date-parts']?.[0];
+  return Array.isArray(raw) ? formatRawDateParts(raw) : undefined;
 }
 
 /**
@@ -512,10 +517,13 @@ function relationDate(relation: any): string | undefined {
  * Date.parse rolls '2020-02-30' over to March 1, so it alone is no check (review round 2).
  */
 function relationInstant(relation: any): number {
-  const ts = relation?.updated?.['date-time'] ?? relation?.date?.['date-time'];
-  if (typeof ts !== 'string') return NaN;
-  const day = parsePartialDate(ts);
-  return day && day.d !== undefined ? Date.parse(ts) : NaN;
+  for (const f of [relation?.updated, relation?.date]) {
+    const ts = f?.['date-time'];
+    if (typeof ts !== 'string') continue;
+    const day = parsePartialDate(ts);
+    if (day && day.d !== undefined) return Date.parse(ts);
+  }
+  return NaN;
 }
 
 /**
@@ -1294,8 +1302,12 @@ async function lookupRetraction(
    */
   const isChecked = () => sourcesUnavailable.length === 0 && sourcesChecked.length > 0;
 
-  // OpenRetractions — only when the caller asked for it (see the file header).
-  if (sources.includes('openretractions')) {
+  // OpenRetractions — only when the caller asked for it (see the file header). A shortDOI's
+  // answer cannot be bound to a work (the record would name the full DOI, or none): no answer
+  // until it is expanded, as for every other source (review round 3).
+  if (sources.includes('openretractions') && isShortFormDoi(cleanDOI)) {
+    sourcesUnavailable.push({ source: 'openretractions', reason: 'not_indexed', detail: 'shortDOI not expanded' });
+  } else if (sources.includes('openretractions')) {
     try {
       const response = await axios.get(
         `${OPEN_RETRACTIONS_API}/${encodeURIComponent(cleanDOI)}`,
@@ -1391,8 +1403,26 @@ async function lookupRetraction(
         sourcesUnavailable.push({ source: 'crossref', reason: 'server_error', detail: `200 with the record of another DOI (${String(message.DOI).slice(0, 80)})` });
       } else if (crossrefResponse.status === 200 && message['updated-by'] != null && !Array.isArray(message['updated-by'])) {
         // A present `updated-by` that is not a list cannot be read; before 0.5.0 it read as
-        // "no notices" and the work as clean (Sol B4).
+        // "no notices" and the work as clean (Sol B4). The title marker is still read: it does
+        // not depend on that field (review round 3).
         sourcesUnavailable.push({ source: 'crossref', reason: 'server_error', detail: '200 with an updated-by that is not a list' });
+        const titleMarker = findTitleMarker(message);
+        if (titleMarker) {
+          return {
+            crossrefMessage: message,
+            info: {
+              isRetracted: true,
+              retractionType: titleMarker,
+              checked: isChecked(),
+              sourcesChecked,
+              sourcesUnavailable,
+              retractionDate: undefined,
+              retractionReason: `${UPDATE_TYPE_WORDING[titleMarker]} (publisher marker on the title; updated-by could not be read)`,
+              originalPaperDOI: cleanDOI,
+              source: 'crossref',
+            },
+          };
+        }
       } else if (crossrefResponse.status === 200) {
         sourcesChecked.push('crossref');
 
@@ -1463,7 +1493,13 @@ async function lookupRetraction(
         // (`[null]`): that entry could be the retraction, so Crossref did not answer (before
         // 0.5.0 the work read as clean; consult 2026-12-09). A readable retraction beside such
         // an entry is still reported above.
-        if (!readRecordList(message['updated-by'])) {
+        // An entry is read when it is a record with a type or a label (a misspelled type is
+        // recognised by its label); `[{}]`, `[{type: 5}]` or a DOI alone says nothing (review
+        // round 3: they read as "no notices").
+        const entries = message['updated-by'] as unknown[] | undefined;
+        const saysSomething = (u: any) => isJsonObject(u)
+          && ((typeof u.type === 'string' && u.type.trim() !== '') || (typeof u.label === 'string' && u.label.trim() !== ''));
+        if (Array.isArray(entries) && !entries.every(saysSomething)) {
           sourcesChecked.splice(sourcesChecked.indexOf('crossref'), 1);
           sourcesUnavailable.push({ source: 'crossref', reason: 'server_error', detail: '200 with an updated-by entry that is not a record' });
         }

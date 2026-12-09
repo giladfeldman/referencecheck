@@ -727,7 +727,7 @@ interface HeuristicsResult { isPredatory: boolean; confidence: number; indicator
 
 interface VerificationResult {
   status: 'legitimate' | 'predatory' | 'unknown';
-  source: 'bealls_list' | 'doaj' | 'heuristics' | 'combined';
+  source: 'bealls_list' | 'doaj' | 'heuristics' | 'combined' | 'known_legitimate'; // the allowlist, since 0.5.0
   confidence: number;
   isPredatory: boolean;
   reasoning: string;

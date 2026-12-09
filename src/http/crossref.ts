@@ -960,7 +960,8 @@ function checkTitle(referenceText: string, item: any, authors: readonly string[]
 function crossrefYearOf(item: any): number | null {
   for (const key of ['published', 'published-online', 'published-print']) {
     const y = item?.[key]?.['date-parts']?.[0]?.[0];
-    if (y) return y;
+    // Only a whole number is a year: "garbage" gave a NaN difference, read as a match (round 3).
+    if (typeof y === 'number' && Number.isInteger(y) && y > 0) return y;
   }
   return null;
 }
@@ -1200,7 +1201,8 @@ function validateDOIMatch(rawReferenceText: string, crossrefResult: any): MatchV
   // a common deposit of names written "Shakthi Kiran R"): the surname is then in `given`, and
   // there is no given name to compare. A given in capitals ("SHAKTHI KIRAN") is a written-out
   // name too (round 18: only one with a lower-case letter was moved).
-  const crossrefPeople: Array<{ family: string; given: string | null }> = (crossrefResult.author || [])
+  // An `author` that is not a list is no authors, never a throw that ends the whole search (round 3).
+  const crossrefPeople: Array<{ family: string; given: string | null }> = (Array.isArray(crossrefResult.author) ? crossrefResult.author : [])
     .map((a: any) => (typeof a?.family === 'string' && foldForMatch(a.family).replace(/ /g, '').length === 1 && typeof a?.given === 'string' && /\p{Ll}|\p{Lu}{4,}/u.test(a.given)
       ? { family: a.given, given: null }
       : { family: a?.family, given: typeof a?.given === 'string' ? a.given : null }))
@@ -1346,7 +1348,7 @@ function toCrossrefResult(message: any, score: number): CrossrefResult {
     found: true,
     doi: message.DOI,
     title: message.title?.[0] || message['short-title']?.[0],
-    authors: message.author?.map((a: any) =>
+    authors: (Array.isArray(message.author) ? message.author : undefined)?.map((a: any) =>
       a.family ? `${a.family}${a.given ? `, ${a.given}` : ''}` : ''
     ).filter(Boolean) || [],
     publishedDate: formatDateParts(message.published?.['date-parts']?.[0]),
@@ -1427,13 +1429,14 @@ async function findDOIFromSearchAPI(
     }
 
     // Try each result until we find a valid match. A candidate that is not a record with a
-    // DOI (`10.<prefix>/<suffix>`; deliberately looser than DOI_SHAPE, which also checks the
+    // DOI (`10.<digits>/<suffix>`; deliberately looser than DOI_SHAPE, which also checks the
     // prefix length) cannot be a match and is counted (review round 2: before, one with no
     // DOI could be accepted, and `found` came back with no DOI).
     let readable = 0;
     let unreadable = 0;
     for (const item of items) {
-      if (!item || typeof item !== 'object' || typeof item.DOI !== 'string' || !/^10\.[^/\s]+\/\S+$/u.test(cleanDoiInput(item.DOI))) {
+      // An `author` present but not a list makes the candidate unreadable too (review round 3).
+      if (!item || typeof item !== 'object' || (item.author != null && !Array.isArray(item.author)) || typeof item.DOI !== 'string' || !/^10\.\d+(?:\.\d+)*\/\S+$/u.test(cleanDoiInput(item.DOI))) {
         unreadable += 1;
         continue;
       }
@@ -1453,16 +1456,18 @@ async function findDOIFromSearchAPI(
         continue;
       }
 
-      // Found a valid match!
+      // Found a valid match! An unreadable candidate met on the way is still recorded (round 3).
+      if (unreadable > 0) outcome.errors.push(`search: ${unreadable} candidate(s) without a readable DOI`);
       log.debug(`DOI ${item.DOI} accepted (score: ${item.score})`);
       outcome.result = { ...toCrossrefResult(item, item.score), ...checksOf(matchValidation) };
       outcome.status = 'found';
       return;
     }
 
-    if (unreadable > 0) outcome.errors.push(`search: ${unreadable} candidate(s) without a readable DOI`);
-    if (readable === 0 && unreadable > 0) {
-      // Nothing the search returned could be read: no answer, not "no match".
+    if (unreadable > 0) {
+      // An unreadable candidate could have been the match: no answer, not "no match" (review
+      // round 3; round 2 said so only when nothing at all was readable).
+      outcome.errors.push(`search: ${unreadable} candidate(s) without a readable DOI`);
       outcome.status = 'lookup_failed';
       return;
     }

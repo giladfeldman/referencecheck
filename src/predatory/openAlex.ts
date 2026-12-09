@@ -62,12 +62,13 @@ export async function searchOpenAlexByJournalName(journalName: string, creds?: M
     if (!isJsonObject(response.data) || !Array.isArray(response.data.results)) {
       return unavailableResult({ reason: 'malformed_response', detail: 'OpenAlex 200 without a result list' });
     }
-    // Every entry must be a source record with a name (before 0.5.0 `[{}]` read as "not found").
-    if (response.data.results.some((r: unknown) => !isJsonObject(r) || typeof r.display_name !== 'string')) {
-      return unavailableResult({ reason: 'malformed_response', detail: 'OpenAlex result entry without a name' });
-    }
-    if (response.data.results.length > 0) {
-      const results = response.data.results as OpenAlexSource[];
+    // Only source records with a name are read (before 0.5.0 `[{}]` read as "not found"). A match
+    // among them is reported; with none, an unreadable entry is no answer (review round 3: one
+    // unreadable entry hid an exact match).
+    const results = (response.data.results as unknown[])
+      .filter((r): r is OpenAlexSource => isJsonObject(r) && typeof r.display_name === 'string');
+    const someUnreadable = results.length < response.data.results.length;
+    if (results.length > 0) {
 
       // Find best match by comparing journal names
       // One journal-name key for both sides (2026-11-18): lower-case + trim alone missed
@@ -115,6 +116,7 @@ export async function searchOpenAlexByJournalName(journalName: string, creds?: M
       }
     }
 
+    if (someUnreadable) return unavailableResult({ reason: 'malformed_response', detail: 'OpenAlex result entry without a name' });
     return { found: false };
   } catch (error: unknown) {
     // A 429, 5xx or timeout is "could not check", never "journal not in OpenAlex" (review r3).
@@ -170,7 +172,8 @@ export async function resolveOpenAlexByDOI(doi: string, creds?: MetadataCredenti
       const primaryLocation = work.primary_location;
       const source = primaryLocation?.source;
 
-      if (source) {
+      // A source with no name is no journal (review round 3: `{}` gave found with no fields).
+      if (isJsonObject(source) && typeof source.display_name === 'string' && source.display_name.trim() !== '') {
         return {
           found: true,
           journalTitle: source.display_name,
@@ -194,7 +197,9 @@ export async function resolveOpenAlexByDOI(doi: string, creds?: MetadataCredenti
     const askedKey = doiIdentityKey(cleanDoiInput(doi));
     const namesThisDoi = (body: unknown): boolean => {
       if (!isJsonObject(body) || typeof body.message !== 'string') return false;
-      const m = /\bdoi:(\S+)\s+not found/iu.exec(body.message);
+      // The whole message, as measured: a proxy's "Proxy route for doi:<doi> not found" also
+      // contains the DOI and is not OpenAlex answering (review round 3).
+      const m = /^\s*Work doi:(\S+) not found\s*$/iu.exec(body.message);
       return !!m && doiIdentityKey(cleanDoiInput(m[1])) === askedKey;
     };
     const u = classifyRequestError(error, 'answer', namesThisDoi);

@@ -29,7 +29,7 @@ import { crossrefGet } from '../http/crossref.js';
 import { noticeDay } from '../util/normalize.js';
 import { sameDoi } from '../abstract/index.js';
 import { DOI_SHAPE } from '../util/normalize.js';
-import { europePmcDoiQuery, readRecords } from '../util/unavailable.js';
+import { europePmcDoiQuery, isJsonObject, readRecords } from '../util/unavailable.js';
 import { log } from '../util/log.js';
 
 export interface ExpressionOfConcernIssue {
@@ -215,7 +215,9 @@ async function checkPubmedForEOC(doi: string): Promise<EocSourceOutcome> {
       params: {
         query: europePmcDoiQuery(doi),
         format: 'json',
-        pageSize: 1,
+        // More than one hit: a DOI can have several Europe PMC records (a preprint and the
+        // article), and the concern may be on any (review round 3).
+        pageSize: 5,
         resultType: 'core',
       },
       // `core` is slow on a record's first request: measured 2026-11-18 on six DOIs
@@ -230,16 +232,28 @@ async function checkPubmedForEOC(doi: string): Promise<EocSourceOutcome> {
     // An empty list is Europe PMC's "no record of that DOI". Hits that all name another DOI
     // are no answer about this one (before 0.5.0 they read as clean).
     if (results.length === 0) return { status: 'clean' };
-    const article = results.find((r: any) => typeof r?.doi === 'string' && sameDoi(r.doi, doi));
-    if (!article) return malformed('Europe PMC hits name only another DOI');
+    const articles = results.filter((r: any) => typeof r?.doi === 'string' && sameDoi(r.doi, doi));
+    if (articles.length === 0) return malformed('Europe PMC hits name only another DOI');
 
-    const raw = article.commentCorrectionList?.commentCorrection;
-    // Read entry by entry: an entry that is not a record with a type is unreadable (review round 2).
-    const links = readRecords(raw == null || Array.isArray(raw) ? raw : [raw], 'type');
-    const eoc = links.records.filter((c) => /^expression of concern in$/i.test(c.type.trim()));
-    if (eoc.length === 0) {
-      return links.unreadable ? malformed('Europe PMC commentCorrection has an entry that is not a readable record') : { status: 'clean' };
+    // Every hit of this DOI is read, entry by entry: a list that is not an object, or an entry
+    // that is not a record with a type, is unreadable (review rounds 2 and 3).
+    let unreadable = false;
+    const eoc: Record<string, any>[] = [];
+    let eocArticle: any = null;
+    for (const article of articles) {
+      const list = article.commentCorrectionList;
+      if (list != null && !isJsonObject(list)) { unreadable = true; continue; }
+      const raw = list?.commentCorrection;
+      const links = readRecords(raw == null || Array.isArray(raw) ? raw : [raw], 'type');
+      if (links.unreadable) unreadable = true;
+      const found = links.records.filter((c) => /^expression of concern in$/i.test(c.type.trim()));
+      if (found.length > 0 && !eocArticle) eocArticle = article;
+      eoc.push(...found);
     }
+    if (eoc.length === 0) {
+      return unreadable ? malformed('Europe PMC commentCorrection is not a readable list of records') : { status: 'clean' };
+    }
+    const article = eocArticle;
 
     return {
       status: 'issue',

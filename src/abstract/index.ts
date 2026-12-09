@@ -78,6 +78,21 @@ export class MemoryAbstractCache implements AbstractCache {
 /** HTTP GET returning parsed JSON, or null for a 404. Throws on any other failure. Injected for tests. */
 export type JsonGet = (url: string, headers: Record<string, string>) => Promise<unknown | null>;
 
+/** Whether a 404 body is the source's own "no record" for the DOI in `url` (see axiosJsonGet). */
+function isOwnMiss(url: string, body: unknown): boolean {
+  if (typeof body === 'string') return /^\s*Resource not found\.?\s*$/iu.test(body);
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return false;
+  const said = [(body as any).message, (body as any).error].filter((x): x is string => typeof x === 'string');
+  const named = said
+    .map((t) => /^\s*(?:Work doi|Paper with id DOI):(\S+) not found\s*$/iu.exec(t)?.[1])
+    .find((d): d is string => !!d);
+  if (!named) return false;
+  let path: string;
+  try { path = decodeURIComponent(new URL(url).pathname); } catch { return false; }
+  const requested = /(?:doi:)?(10\.[^?#]+)$/iu.exec(path)?.[1];
+  return !!requested && sameDoi(named, requested);
+}
+
 export const axiosJsonGet: JsonGet = async (url, headers) => {
   try {
     const r = await axios.get(url, { headers, timeout: 20000 });
@@ -86,12 +101,13 @@ export const axiosJsonGet: JsonGet = async (url, headers) => {
     return r.data;
   } catch (err) {
     if (axios.isAxiosError(err) && err.response?.status === 404) {
-      // A source's own 404 is JSON (OpenAlex, Semantic Scholar) or plain text (Crossref's
-      // "Resource not found.", measured 2026-12-09). An HTML page is a proxy's or a parked
-      // host's, not the source saying "no record" (review round 2).
-      const body = err.response.data;
-      if (typeof body === 'string' && body.trimStart().startsWith('<')) throw err;
-      return null;
+      // Only a source's own miss is "no record", in the forms measured 2026-12-09: Crossref's
+      // text "Resource not found.", OpenAlex's {"message": "Work doi:<doi> not found"},
+      // Semantic Scholar's {"error": "Paper with id DOI:<doi> not found"}, the DOI being the one
+      // requested. An HTML page, a gateway's JSON, or a miss naming another DOI is no answer
+      // (review rounds 2 and 3).
+      if (isOwnMiss(url, err.response.data)) return null;
+      throw err;
     }
     throw err;
   }

@@ -115,6 +115,36 @@ wrong shape came back as the clean answer ("not open access", "not a preprint", 
   `formatRawDateParts` returns `undefined` for a month or day that is not a number.
 - New export: `noticeDay(field)`, the day of a Crossref notice (`date-parts`, else `date-time`).
 
+### Changed after the release review (consult round 3, 2026-12-09)
+- Predatory verdict: an allowlisted publisher's verdict has `source: 'known_legitimate'` (it was
+  `'bealls_list'`) and lists a DOAJ hit and heuristics beside it. Every conflict and the
+  heuristics-only verdict say when DOAJ could not be checked; the three-way conflict names the
+  allowlist.
+- OpenCitations: a `cited` field is compared whole before it is split, so a DOI holding `;` (SICI
+  DOIs) is read, and a DOI that is only the start of another is not. Rows that cite this DOI and
+  name a citing work are kept beside unreadable rows (incomplete); a readable count beside an
+  unreadable record is kept (incomplete).
+- A `relation` that is not an object no longer erases a preprint's own type or a correction in
+  `updated-by` (each marked incomplete). Retraction: an `updated-by` entry with neither a type nor
+  a label is unreadable; a title marker is read even when `updated-by` is not a list; an
+  OpenRetractions answer for a shortDOI is not bound to a work.
+- Expression of concern (Europe PMC): every hit of the DOI is read (up to 5), and a
+  `commentCorrectionList` that is not an object is unreadable.
+- OpenAlex: the journal search reads the named entries beside unreadable ones; a DOI 404 is "not
+  found" only when its whole message is `Work doi:<doi> not found`; a source with no name is no
+  journal.
+- Abstracts: a 404 is "no record" only in the source's own measured form (Crossref's text,
+  OpenAlex's and Semantic Scholar's messages naming the requested DOI).
+- DOI search: an unreadable candidate (no DOI, a non-numeric prefix, an `author` that is not a
+  list) makes an unmatched search `lookup_failed` and is counted in `errors` even when a later
+  candidate is found; a year that is not a whole number is not a year match.
+- `foldForMatch` keeps the marks that spell a different letter (Hebrew shin and sin dots, Arabic
+  wavy hamza, tone marks U+08EA-08EF) and removes more invisible characters inside a word
+  (zero-width space, word joiner, byte-order mark, direction marks and controls).
+- Dates: a notice date is its real calendar date, else the day of a real `date-time` (of
+  `updated`, then of `date`), and only then the deposit as written; `noticeDay` checks the time
+  part; `formatRawDateParts` rejects negative and fractional parts.
+
 ### Removed (type surface that nothing produced)
 - `ReferenceInput.journal_validation_checked_at`, `PluginConfig.cacheExpiry`, the open-access
   status `closed` and the reply type `correction`.

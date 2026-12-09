@@ -75,7 +75,8 @@ export interface JournalMetadata {
 
 export interface VerificationResult {
   status: 'legitimate' | 'predatory' | 'unknown';
-  source: 'bealls_list' | 'doaj' | 'heuristics' | 'combined';
+  /** What decided the verdict; 'known_legitimate' (the publisher allowlist) since 0.5.0. */
+  source: 'bealls_list' | 'doaj' | 'heuristics' | 'combined' | 'known_legitimate';
   confidence: number;
   isPredatory: boolean;
   reasoning: string;

@@ -67,8 +67,12 @@ async function checkForReplies(doi: string): Promise<RepliesReferenceResult> {
     // Each list is read entry by entry: an entry that is not a record with its key field
     // (`[null]`, `{}`) is unreadable, never one reply or one correction, and never erases a
     // finding read from the other entries (consult 2026-12-09, rounds 1 and 2).
-    if (data.relation != null && !isJsonObject(data.relation)) return malformedReplies('Crossref relation is not an object');
+    // A `relation` that is not an object makes the relation lists unreadable, not the
+    // corrections in `updated-by` (review round 3: it returned before they were read).
     const unreadable: string[] = [];
+    const relationBad = data.relation != null && !isJsonObject(data.relation);
+    if (relationBad) unreadable.push('relation');
+    const relation: Record<string, unknown> = relationBad ? {} : (data.relation ?? {});
     const read = (value: unknown, field: string, name: string) => {
       const r = readRecords(value, field);
       if (r.unreadable) unreadable.push(name);
@@ -76,7 +80,7 @@ async function checkForReplies(doi: string): Promise<RepliesReferenceResult> {
     };
     const updatedBy = read(data['updated-by'], 'type', 'updated-by');
     const lists: Record<string, Record<string, any>[]> = {};
-    for (const key of ['has-reply', 'has-comment', 'is-reply-to']) lists[key] = read(data.relation?.[key], 'id', `relation ${key}`);
+    for (const key of ['has-reply', 'has-comment', 'is-reply-to']) lists[key] = read(relation[key], 'id', `relation ${key}`);
 
     // Replies and comments are Crossref relations (`has-reply`, `has-comment`,
     // `is-reply-to`). Corrections are NOT a relation: Crossref serves them in
