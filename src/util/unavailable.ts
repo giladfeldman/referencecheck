@@ -97,17 +97,22 @@ export function europePmcDoiQuery(doi: string): string {
 /** A doi.org (or dx.doi.org) link. */
 export const DOI_RESOLVER_LINK = /^https?:\/\/(?:dx\.)?doi\.org\//iu;
 
-/** Does a link's path hold a `.` or `..` segment (which a browser resolves away)? */
-function hasDotSegment(link: string): boolean {
-  return /^[a-z]+:\/\/[^/]*\/(?:.*\/)?\.{1,2}(?:[\/?#]|$)/iu.test(link);
-}
-
 /**
- * A web address usable as a pointer: http(s), a path after the host, no `.`/`..` segment. A
- * bare resolver ("https://doi.org/") points at nothing (round 11); a shortDOI link does (round 12).
+ * A web address usable as a pointer to a preprint: one the URL parser accepts, http(s). On the
+ * DOI resolver only a shortDOI path (`/10/<code>`) points at a work: the bare resolver, its help
+ * pages, a query or a fragment do not (rounds 11-13). Elsewhere the address is named as given.
  */
 export function isWebAddress(link: string): boolean {
-  return /^https?:\/\/[^/\s]+\/\S+$/iu.test(link) && !hasDotSegment(link);
+  if (/\s/u.test(link)) return false;
+  let u: URL;
+  try {
+    u = new URL(link);
+  } catch {
+    return false;
+  }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
+  if (/^(?:dx\.)?doi\.org$/iu.test(u.hostname)) return /^\/10\/[A-Za-z0-9]+$/u.test(u.pathname) && !u.search && !u.hash;
+  return true;
 }
 
 /** A DOI as a relation id may carry it: `10.` + a registrant (dotted subprefixes allowed) + `/`. */
@@ -121,14 +126,15 @@ const RELATION_DOI = /^10\.\d+(?:\.\d+)*\/\S+$/u;
 export function relationDoi(records: readonly any[]): string | undefined {
   for (const r of records) {
     if (typeof r?.id !== 'string') continue;
-    // Declared a DOI, or a `uri` that is a doi.org link (round 10) whose path has no `.` or `..`
-    // segment ("https://doi.org/10.1/../help" leads to /help, round 11). The link is read as
-    // written, by cleanDoiInput: a URL parser drops a SICI DOI's final '#' and decodes twice
-    // (round 12).
+    // Declared a DOI, or a `uri` that is a doi.org link (round 10). The link is read as written,
+    // by cleanDoiInput (a URL parser drops a SICI DOI's final '#' and decodes twice, round 12);
+    // a DOI read from a link with a `.` or `..` segment, after decoding, is no DOI: the link
+    // leads elsewhere ("https://doi.org/10.1/%2e%2e/help", rounds 11-13).
     const type = String(r?.['id-type']).toLowerCase();
-    const raw = r.id.trim();
-    if (type !== 'doi' && !(type === 'uri' && DOI_RESOLVER_LINK.test(raw) && !hasDotSegment(raw))) continue;
-    const d = cleanDoiInput(raw);
+    const isLink = type === 'uri' && DOI_RESOLVER_LINK.test(r.id.trim());
+    if (type !== 'doi' && !isLink) continue;
+    const d = cleanDoiInput(r.id);
+    if (isLink && d.split('/').some((seg) => seg === '.' || seg === '..')) continue;
     if (RELATION_DOI.test(d)) return d;
   }
   return undefined;

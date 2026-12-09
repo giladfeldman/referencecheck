@@ -538,3 +538,26 @@ describe('round 10 (consult 2026-12-09): a preprint given as a web address', () 
     expect(r.issues[0].suggestion).toBe('Check the preprint at https://doi.org/10/gt3vmw');
   });
 });
+
+describe('round 13 (consult 2026-12-09): link rules', () => {
+  it.each([
+    ['an encoded .. segment', 'https://doi.org/10.1/%2e%2e/help.html', undefined],
+    ['.. in a query', 'https://doi.org/10.5334/dsj-2017-040?next=/..', '10.5334/dsj-2017-040'],
+  ])('is-preprint-of uri with %s', async (_n, id, want) => {
+    crossref({ type: 'posted-content', relation: { 'is-preprint-of': [{ 'id-type': 'uri', id }] } });
+    const r = await lib.checkReferenceForPreprintDetailed(ref());
+    expect(r.issues[0].metadata.publishedDOI).toBe(want);
+  });
+  it.each([
+    ['a resolver help page', 'https://doi.org/help.html', false],
+    ['a resolver fragment', 'https://doi.org/#top', false],
+    ['a resolver query', 'https://doi.org/?', false],
+    ['a site root', 'https://preprint.example/', true],
+    ['dots in a query', 'https://zenodo.org/records/123?next=/./x', true],
+    ['a ./ segment off doi.org', 'https://arxiv.org/abs/./1706.03762', true],
+  ])('has-preprint web address: %s', async (_n, id, named) => {
+    crossref({ relation: { 'has-preprint': [{ 'id-type': 'uri', id }] } });
+    const r = await lib.checkReferenceForPreprintDetailed(ref());
+    expect(r.issues[0].suggestion).toBe(named ? `Check the preprint at ${id}` : 'Check the preprint at ArXiv or bioRxiv');
+  });
+});
