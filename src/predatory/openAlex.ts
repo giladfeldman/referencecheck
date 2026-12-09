@@ -100,8 +100,9 @@ export async function searchOpenAlexByJournalName(journalName: string, creds?: M
         }
       }
 
-      // Only return if we have a reasonable match (score >= 50)
-      if (bestMatch && bestScore >= 50) {
+      // Only return if we have a reasonable match (score >= 50). Beside an unreadable entry only
+      // an exact match stands: the unreadable one could have been it (round 4).
+      if (bestMatch && bestScore >= 50 && (bestScore === 100 || !someUnreadable)) {
         return {
           found: true,
           journalTitle: bestMatch.display_name,
@@ -172,8 +173,11 @@ export async function resolveOpenAlexByDOI(doi: string, creds?: MetadataCredenti
       const primaryLocation = work.primary_location;
       const source = primaryLocation?.source;
 
-      // A source with no name is no journal (review round 3: `{}` gave found with no fields).
-      if (isJsonObject(source) && typeof source.display_name === 'string' && source.display_name.trim() !== '') {
+      // A source with nothing readable is no journal (review round 3: `{}` gave found with no
+      // fields); one with an ISSN, id or publisher but no name is still read (round 4).
+      const has = (k: string) => isJsonObject(source) && typeof source[k] === 'string' && source[k].trim() !== '';
+      if (isJsonObject(source) && (has('display_name') || has('issn_l') || has('id') || has('host_organization_name')
+        || (Array.isArray(source.issn) && source.issn.some((x: unknown) => typeof x === 'string')))) {
         return {
           found: true,
           journalTitle: source.display_name,

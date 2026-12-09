@@ -89,7 +89,9 @@ function isOwnMiss(url: string, body: unknown): boolean {
   if (!named) return false;
   let path: string;
   try { path = decodeURIComponent(new URL(url).pathname); } catch { return false; }
-  const requested = /(?:doi:)?(10\.[^?#]+)$/iu.exec(path)?.[1];
+  // The decoded path ends with the DOI, whatever it holds: '?' and '#' were percent-encoded in
+  // the URL, so they belong to the DOI here (round 4: '[^?#]' rejected a DOI ending in '#').
+  const requested = /(?:doi:)?(10\..+)$/iu.exec(path)?.[1];
   return !!requested && sameDoi(named, requested);
 }
 

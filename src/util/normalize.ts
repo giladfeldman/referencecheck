@@ -168,12 +168,13 @@ const OPTIONAL_POINTS = /[\u0591-\u05C0\u05C3-\u05C7\u0610-\u061A\u064B-\u0652\u
 const VARIATION_SELECTORS = /[\uFE00-\uFE0F\u180B-\u180D\u180F\u{E0100}-\u{E01EF}]/gu;
 /**
  * Characters that are not part of the word and do not split it: soft hyphen, zero-width
- * space, non-joiner and joiner, word joiner, byte-order mark, the direction marks and controls
+ * non-joiner and joiner, word joiner, byte-order mark, the direction marks and controls
  * (LRM, RLM, ALM, embeddings, isolates), the Mongolian vowel separator, and Arabic tatweel (a
  * stretch, not a letter). Before review round 2 they split a word in two (round 3 added all
- * but the first four) and tatweel was kept as a letter.
+ * but the first three) and tatweel was kept as a letter. A zero-width space is a word boundary
+ * (a break opportunity, used between words in some scripts and titles) and stays one (round 4).
  */
-const INVISIBLE_IN_WORD = /[\u00AD\u061C\u0640\u180E\u200B-\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF]/gu;
+const INVISIBLE_IN_WORD = /[\u00AD\u061C\u0640\u180E\u200C-\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF]/gu;
 
 export function foldForMatch(text: string | null | undefined): string {
   if (typeof text !== 'string') return '';

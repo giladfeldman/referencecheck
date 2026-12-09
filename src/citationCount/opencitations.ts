@@ -22,7 +22,9 @@ function namesDoi(field: unknown, key: string): boolean {
   // 10.1002/(SICI)...3.0.CO;2-O), so splitting on them first cut it (review round 3).
   if (doiIdentityKey(cleanDoiInput(field.trim())) === key) return true;
   // Then each whitespace- or "=>"-separated token, a list separator at its end removed.
-  return field.split(/\s+|=>/u)
+  // A ';' or ',' directly before another DOI ("10.1/a;10.1/b") separates two; one inside a DOI
+  // (SICI "...CO;2-O") is not followed by "10." and stays (round 4).
+  return field.split(/\s+|=>|[;,](?=\s*10\.)/u)
     .map((t) => cleanDoiInput(t.replace(/[;,]+$/u, '')))
     .some((t) => DOI_SHAPE.test(t) && doiIdentityKey(t) === key);
 }
@@ -76,9 +78,10 @@ export function getOpenCitationsUserAgent(creds?: MetadataCredentials): string {
 
 /** A count value: a whole, non-negative number or a string holding only one. */
 function parseCount(value: unknown): number | null {
-  if (typeof value === 'number') return Number.isInteger(value) && value >= 0 ? value : null;
+  // A safe whole number only: '9' x 309 parsed to Infinity (round 4).
+  if (typeof value === 'number') return Number.isSafeInteger(value) && value >= 0 ? value : null;
   // Only a whole number: parseInt read "500 Internal Server Error" as 500 citations (v0.3.0 review 12).
-  if (typeof value === 'string') return /^\s*\d+\s*$/u.test(value) ? Number(value) : null;
+  if (typeof value === 'string') return /^\s*\d+\s*$/u.test(value) && Number.isSafeInteger(Number(value)) ? Number(value) : null;
   return null;
 }
 

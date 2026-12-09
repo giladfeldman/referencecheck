@@ -1432,18 +1432,17 @@ async function findDOIFromSearchAPI(
     // DOI (`10.<digits>/<suffix>`; deliberately looser than DOI_SHAPE, which also checks the
     // prefix length) cannot be a match and is counted (review round 2: before, one with no
     // DOI could be accepted, and `found` came back with no DOI).
-    let readable = 0;
     let unreadable = 0;
     for (const item of items) {
+      // Under the score threshold a candidate could never be accepted, readable or not: it is
+      // below threshold, not unreadable (round 4: a nameless score-49 row made the search fail).
+      if (!(item?.score >= 50)) {
+        outcome.belowScoreThreshold += 1;
+        continue;
+      }
       // An `author` present but not a list makes the candidate unreadable too (review round 3).
       if (!item || typeof item !== 'object' || (item.author != null && !Array.isArray(item.author)) || typeof item.DOI !== 'string' || !/^10\.\d+(?:\.\d+)*\/\S+$/u.test(cleanDoiInput(item.DOI))) {
         unreadable += 1;
-        continue;
-      }
-      readable += 1;
-      // Require higher minimum score (50 instead of 30) for better accuracy
-      if (!(item.score >= 50)) {
-        outcome.belowScoreThreshold += 1;
         continue;
       }
 

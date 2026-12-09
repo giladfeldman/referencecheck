@@ -139,11 +139,23 @@ wrong shape came back as the clean answer ("not open access", "not a preprint", 
   list) makes an unmatched search `lookup_failed` and is counted in `errors` even when a later
   candidate is found; a year that is not a whole number is not a year match.
 - `foldForMatch` keeps the marks that spell a different letter (Hebrew shin and sin dots, Arabic
-  wavy hamza, tone marks U+08EA-08EF) and removes more invisible characters inside a word
-  (zero-width space, word joiner, byte-order mark, direction marks and controls).
+  wavy hamza, tone marks U+08EA-08EF) and removes more invisible characters inside a word (word
+  joiner, byte-order mark, direction marks and controls). A zero-width space stays a word break.
 - Dates: a notice date is its real calendar date, else the day of a real `date-time` (of
   `updated`, then of `date`), and only then the deposit as written; `noticeDay` checks the time
   part; `formatRawDateParts` rejects negative and fractional parts.
+
+### Changed after the release review (consult round 4, 2026-12-09)
+- Abstracts: an own-miss 404 is matched against the DOI as requested, so a DOI holding `#` or `?`
+  is recognised.
+- DOI search: a candidate below the score threshold is skipped before it is read, so an unreadable
+  low-score candidate no longer makes the search `lookup_failed`.
+- Retraction: a notice's `date-time` is used only when it falls on the notice day.
+- OpenAlex: the journal search returns a match beside unreadable entries only when it is exact; a
+  DOI lookup's source counts as named when it has any of a name, an ISSN, an id or a publisher.
+- OpenCitations: the `cited` field is split on spaces, `=>` and on `;`/`,` only before a DOI. A
+  citation count larger than a safe integer is unreadable.
+- Expression of concern: repeated details are listed once.
 
 ### Removed (type surface that nothing produced)
 - `ReferenceInput.journal_validation_checked_at`, `PluginConfig.cacheExpiry`, the open-access

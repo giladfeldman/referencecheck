@@ -266,7 +266,8 @@ async function checkPubmedForEOC(doi: string): Promise<EocSourceOutcome> {
         metadata: {
           doi,
           journalName: article.journalInfo?.journal?.title ?? article.journalTitle,
-          details: eoc.map((c) => (c.id ? `notice: ${c.source ?? 'MED'} ${c.id}` : '')).filter(Boolean).join('; ') || undefined,
+          // One notice carried by two hits is named once (round 4).
+          details: [...new Set(eoc.map((c) => (c.id ? `notice: ${c.source ?? 'MED'} ${c.id}` : '')).filter(Boolean))].join('; ') || undefined,
           source: 'PubMed',
         },
       },

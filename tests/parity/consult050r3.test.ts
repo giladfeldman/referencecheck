@@ -3,6 +3,8 @@
  * classes: (A) no answer read as clean, and an unreadable entry erasing a readable finding, (B)
  * another work's answer read as this one's, (C) folding, (D) dates, (E) a verdict that drops
  * evidence. Each was run against 556c19c and watched failing before the fix (controls excepted).
+ * Round 4 (same day) reviewed the round-3 fixes; its tests, at the end, were run against 7b12257.
+ * A zero-width space is a word boundary (round 4), so it left the "does not split" list.
  */
 import { describe, it, expect, jest, beforeEach, afterEach } from '@jest/globals';
 
@@ -83,7 +85,7 @@ describe('C: folding keeps marks that change the letter, drops every invisible c
     expect(lib.foldForMatch(a)).not.toBe(lib.foldForMatch(b));
   });
   it.each([
-    ['zero width space', '\u200B'], ['word joiner', '\u2060'], ['zero width no-break space', '\uFEFF'],
+['word joiner', '\u2060'], ['zero width no-break space', '\uFEFF'],
     ['left-to-right mark', '\u200E'], ['right-to-left mark', '\u200F'], ['Arabic letter mark', '\u061C'],
     ['an embedding control', '\u202B'], ['an isolate control', '\u2067'], ['Mongolian vowel separator', '\u180E'],
   ])('a %s inside a word does not split it', (_n, ch) => {
@@ -253,5 +255,58 @@ describe('E: the predatory verdict names every contributor', () => {
   it("Beall's and allowlist conflict with DOAJ unavailable say DOAJ was not checked", () => {
     const v = lib.determineVerdict(true, { found: false, unavailable: true, reason: 'timeout' }, H0, 'Elsevier');
     expect(v.reasoning).toMatch(/DOAJ could not be checked/);
+  });
+});
+
+describe('round 4 (consult 2026-12-09): regressions of the round-3 fixes', () => {
+  it.each([
+    ['a DOI ending in #', '10.1002/(SICI)1099-0992(199711/12)27:6<635::AID-EJSP835>3.0.CO;2-#'],
+    ['a DOI holding ?', '10.4125/pd00??th'],
+  ])('abstract: OpenAlex own miss for %s is "not found"', async (_n, doi) => {
+    route([['api.openalex.org', () => { throw httpError(404, { error: 'Not Found', message: `Work doi:${doi} not found` }); }]]);
+    const r = await lib.fetchAbstract(doi, { sources: ['openalex'], cache: new lib.MemoryAbstractCache() });
+    expect(r.status).toBe('not_found');
+  });
+  it('a zero-width space is a word boundary, not glue', () => {
+    expect(lib.foldForMatch('Priming\u200Beffects')).toBe('priming effects');
+  });
+  it('DOI search: a nameless candidate under the score threshold is below threshold, not a failed lookup', async () => {
+    search([{ score: 49 }, item('10.1000/example', { score: 48 })]);
+    const r = await lib.findDOIFromReferenceDetailed(SEARCH_REF);
+    expect(r.status).toBe('no_match');
+    expect(r.belowScoreThreshold).toBe(2);
+  });
+  it('retraction: a date-time from another field does not reorder a notice dated by its parts', async () => {
+    crossref({ 'updated-by': [
+      { type: 'retraction', DOI: '10.1234/january', source: 'publisher', updated: { 'date-parts': [[2020, 1, 1]], 'date-time': '2020-02-30T00:00:00Z' }, date: { 'date-time': '2020-03-01T00:00:00Z' } },
+      { type: 'retraction', DOI: '10.1234/february', source: 'publisher', updated: { 'date-time': '2020-02-01T00:00:00Z' } },
+    ] });
+    const r = await lib.checkRetraction(DOI, { sources: ['crossref'], checkReplacement: false });
+    expect(r.retractionDate).toBe('2020-01-01');
+    expect(r.retractionNoticeUrl).toBe('https://doi.org/10.1234/january');
+  });
+  it('OpenAlex journal search: a partial match beside an unreadable entry is unavailable', async () => {
+    route([['api.openalex.org', () => ok({ results: [null, { display_name: 'Example Journal Reports', type: 'journal', id: 'https://openalex.org/S1', issn_l: '1932-6203' }] })]]);
+    expect(await lib.searchOpenAlexByJournalName('Example Journal')).toMatchObject({ found: false, unavailable: true });
+  });
+  it('OpenAlex DOI lookup: a source with an ISSN but no name is still read', async () => {
+    route([['api.openalex.org', () => ok({ doi: `https://doi.org/${DOI}`, primary_location: { source: { id: 'https://openalex.org/S1', issn_l: '1932-6203', host_organization_name: 'Elsevier' } } })]]);
+    expect(await lib.resolveOpenAlexByDOI(DOI)).toMatchObject({ found: true, issn: '1932-6203', publisher: 'Elsevier' });
+  });
+  it('expression of concern: one notice on two Europe PMC hits is named once', async () => {
+    const link = { type: 'Expression of concern in', source: 'MED', id: '36630355' };
+    route([['api.crossref.org', () => ok({ message: { DOI } })],
+      ['europepmc', () => ok({ resultList: { result: [{ doi: DOI, pmid: '1', commentCorrectionList: { commentCorrection: [link] } }, { doi: DOI, id: 'PMC1', commentCorrectionList: { commentCorrection: [link] } }] } })]]);
+    const r = await lib.checkReferenceForEOCDetailed(ref());
+    const issue = r.issues.find((i: any) => i.code === 'EOC_PUBMED');
+    expect(String(issue?.metadata?.details).match(/36630355/g)).toHaveLength(1);
+  });
+  it('OpenCitations: a semicolon list without a space still names this DOI', async () => {
+    route([['opencitations', () => ok([{ oci: '1', citing: '10.1234/citing', cited: `10.1234/other;${DOI}` }])]]);
+    expect((await lib.getCitingWorksDetailed(DOI)).complete).toBe(true);
+  });
+  it('OpenCitations: an overflowing count is no count', async () => {
+    route([['opencitations', () => ok([{ count: '9'.repeat(309) }, null])]]);
+    expect((await lib.getCitationCountDetailed(DOI)).count).toBeNull();
   });
 });
