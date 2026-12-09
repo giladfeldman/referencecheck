@@ -7,6 +7,16 @@ checkout (`core.autocrlf=true`, working tree CRLF, index LF) it found zero block
 as a README defect but is a line-ending defect. Fixed by normalising `\r\n` to `\n` before matching.
 Any new script that regex-parses a tracked text file must normalise line endings first.
 
+## 2026-12-09 - an order built from pairwise rules can cycle; each guard fix is reviewed again (review v0.5.0 rounds 3-7)
+Retraction notices were ordered by instant when both had one, by calendar period otherwise, and by
+precision within a period. Three notices then formed a cycle (a < b by time, b < c by day, c < a
+by precision), so the order the publisher deposited them chose the reported notice. Any "pick
+the best of a list" must sort by one key compared field by field, ending in a fixed tie-break
+that prefers a usable value (round 7: a tie won by the work's own DOI lost the notice link), and
+its test must try every permutation of the list. Rounds 3-7 each found regressions of the
+previous round's shape guards ("unreadable" versus "answered" versus "another DOI"), every round
+smaller; run a narrow review of each fix commit until a round brings no new wrong value.
+
 ## 2026-12-09 - a guard that rejects the whole answer erases what it could read (review v0.5.0 round 2)
 Round 1 made every list field all-or-nothing: one `[null]` beside a real expression of concern
 turned the concern into "could not check", and a fix to the predatory verdict silently stopped

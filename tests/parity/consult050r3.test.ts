@@ -397,3 +397,19 @@ describe('round 6 (consult 2026-12-09): regressions of the round-5 fixes', () =>
     expect(r.errors.join(' ')).toMatch(/unreadable candidate/);
   });
 });
+
+describe('round 7 (consult 2026-12-09): regressions of the round-6 fixes', () => {
+  const at = { 'date-parts': [[2020, 1, 2]], 'date-time': '2020-01-02T00:00:00Z' };
+  const x = { type: 'retraction', source: 'publisher', DOI: '10.1234/x', updated: at };
+  const y = { type: 'retraction', source: 'publisher', DOI: '10.1234/y', updated: at };
+  it.each([
+    ['naming the work itself', { type: 'retraction', source: 'retraction-watch', DOI: DOI, updated: at }],
+    ['with no DOI', { type: 'retraction', source: 'retraction-watch', updated: at }],
+  ])('a tied entry %s does not win the tie and lose the notice link', async (_n, own) => {
+    for (const order of [[x, y, own], [own, y, x]]) {
+      crossref({ 'updated-by': order });
+      const r = await lib.checkRetraction(DOI, { sources: ['crossref'], checkReplacement: false });
+      expect(r.retractionNoticeUrl).toBe('https://doi.org/10.1234/x');
+    }
+  });
+});

@@ -170,6 +170,8 @@ wrong shape came back as the clean answer ("not open access", "not a preprint", 
   when it has a time part and falls on the notice's own day.
 - OpenAlex: the eISSN is never the same ISSN as the one reported as the ISSN.
 - DOI search: the error for an unreadable candidate names the candidate, not its DOI.
+- Retraction: among notices tied on date, one with a notice DOI comes before one with no DOI or
+  naming the work itself, so the notice link is not lost (round 7).
 
 ### Removed (type surface that nothing produced)
 - `ReferenceInput.journal_validation_checked_at`, `PluginConfig.cacheExpiry`, the open-access

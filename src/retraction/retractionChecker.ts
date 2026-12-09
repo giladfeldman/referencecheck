@@ -542,9 +542,9 @@ function relationInstant(relation: any): number {
  * chooses the notice. Pairwise rules (instants for some pairs, periods for others) formed
  * cycles: a < b by time, b < c by day, c < a by precision (review round 6).
  */
-function compareRelationDates(a: any, b: any): number {
-  const ka = relationOrderKey(a);
-  const kb = relationOrderKey(b);
+function compareRelationDates(a: any, b: any, workDoi?: unknown): number {
+  const ka = relationOrderKey(a, workDoi);
+  const kb = relationOrderKey(b, workDoi);
   for (let i = 0; i < 3; i += 1) {
     const x = ka[i] as number;
     const y = kb[i] as number;
@@ -556,11 +556,15 @@ function compareRelationDates(a: any, b: any): number {
 /**
  * Sortable form of a relation's date: the last day of the period its date names (so a coarser
  * date sorts after the finer dates inside it), then its precision (day first), then its exact
- * instant if it has one, then its notice DOI (a fixed tie-break).
+ * instant if it has one, then its notice DOI (a fixed tie-break), where an entry with no DOI or
+ * naming the work itself comes after one with a notice DOI: winning the tie, it left the
+ * report with no notice link (review round 7).
  */
-function relationOrderKey(relation: any): [number, number, number, string] {
+function relationOrderKey(relation: any, workDoi?: unknown): [number, number, number, string] {
   const p = parsePartialDate(relationDate(relation));
-  const doi = typeof relation?.DOI === 'string' ? relation.DOI.toLowerCase() : '';
+  const raw = typeof relation?.DOI === 'string' ? relation.DOI.trim() : '';
+  const linkable = raw !== '' && !(typeof workDoi === 'string' && sameDoiLoose(raw, workDoi));
+  const doi = `${linkable ? 0 : 1}${raw.toLowerCase()}`;
   if (!p) return [Infinity, 3, Infinity, doi];
   const end = p.d !== undefined ? Date.UTC(p.y, (p.m ?? 1) - 1, p.d)
     : p.m !== undefined ? Date.UTC(p.y, p.m, 0) : Date.UTC(p.y, 12, 0);
@@ -603,7 +607,7 @@ function findRetractionRelation(
       UPDATE_TYPES_BY_SEVERITY.indexOf(a.type) - UPDATE_TYPES_BY_SEVERITY.indexOf(b.type);
     if (bySeverity !== 0) return bySeverity;
     if (a.dateUsable !== b.dateUsable) return a.dateUsable ? -1 : 1;
-    return compareRelationDates(a.relation, b.relation);
+    return compareRelationDates(a.relation, b.relation, message?.DOI);
   });
   return candidates[0];
 }
