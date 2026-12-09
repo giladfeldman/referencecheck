@@ -97,6 +97,19 @@ export function europePmcDoiQuery(doi: string): string {
 /** A doi.org (or dx.doi.org) link. */
 export const DOI_RESOLVER_LINK = /^https?:\/\/(?:dx\.)?doi\.org\//iu;
 
+/** Does a link's path hold a `.` or `..` segment (which a browser resolves away)? */
+function hasDotSegment(link: string): boolean {
+  return /^[a-z]+:\/\/[^/]*\/(?:.*\/)?\.{1,2}(?:[\/?#]|$)/iu.test(link);
+}
+
+/**
+ * A web address usable as a pointer: http(s), a path after the host, no `.`/`..` segment. A
+ * bare resolver ("https://doi.org/") points at nothing (round 11); a shortDOI link does (round 12).
+ */
+export function isWebAddress(link: string): boolean {
+  return /^https?:\/\/[^/\s]+\/\S+$/iu.test(link) && !hasDotSegment(link);
+}
+
 /** A DOI as a relation id may carry it: `10.` + a registrant (dotted subprefixes allowed) + `/`. */
 const RELATION_DOI = /^10\.\d+(?:\.\d+)*\/\S+$/u;
 
@@ -108,18 +121,14 @@ const RELATION_DOI = /^10\.\d+(?:\.\d+)*\/\S+$/u;
 export function relationDoi(records: readonly any[]): string | undefined {
   for (const r of records) {
     if (typeof r?.id !== 'string') continue;
-    // Declared a DOI, or a `uri` that is a doi.org link (round 10), read from the link's
-    // resolved path: "https://doi.org/10.1/../help" leads to /help, not to a DOI (round 11).
+    // Declared a DOI, or a `uri` that is a doi.org link (round 10) whose path has no `.` or `..`
+    // segment ("https://doi.org/10.1/../help" leads to /help, round 11). The link is read as
+    // written, by cleanDoiInput: a URL parser drops a SICI DOI's final '#' and decodes twice
+    // (round 12).
     const type = String(r?.['id-type']).toLowerCase();
-    let d: string;
-    if (type === 'doi') d = cleanDoiInput(r.id);
-    else if (type === 'uri' && DOI_RESOLVER_LINK.test(r.id.trim())) {
-      try {
-        d = cleanDoiInput(decodeURIComponent(new URL(r.id.trim()).pathname.slice(1)));
-      } catch {
-        continue;
-      }
-    } else continue;
+    const raw = r.id.trim();
+    if (type !== 'doi' && !(type === 'uri' && DOI_RESOLVER_LINK.test(raw) && !hasDotSegment(raw))) continue;
+    const d = cleanDoiInput(raw);
     if (RELATION_DOI.test(d)) return d;
   }
   return undefined;

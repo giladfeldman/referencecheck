@@ -180,8 +180,9 @@ wrong shape came back as the clean answer ("not open access", "not a preprint", 
   reported as a DOI, and an `other` id shaped like a DOI was taken first. The preprint check's
   `has-preprint` suggestion reads the same way. DOIs with a dotted subprefix (`10.1234.5/x`) are
   read, including as a replacement DOI (round 9). A `uri` entry that is a doi.org link counts as
-  a DOI (read from the link's resolved path), and a `has-preprint` given only as a web address
-  that is not a doi.org link is named in the suggestion (rounds 10-11).
+  a DOI (read as written, unless its path holds a `.` or `..` segment), and a `has-preprint`
+  given only as a web address with a path (a repository record, a shortDOI link; not a bare
+  resolver) is named in the suggestion (rounds 10-12).
 - Expression of concern (Crossref): notice DOIs are cleaned and listed once however they are
   written (round 9).
 

@@ -515,4 +515,26 @@ describe('round 10 (consult 2026-12-09): a preprint given as a web address', () 
     const r = await lib.checkReferenceForPreprintDetailed(ref());
     expect(r.issues[0].metadata.publishedDOI).toBeUndefined();
   });
+  it('a doi.org link to a SICI DOI ending in # keeps the #', async () => {
+    const sici = '10.1002/(SICI)1099-0992(199711/12)27:6<635::AID-EJSP835>3.0.CO;2-#';
+    crossref({ type: 'posted-content', relation: { 'is-preprint-of': [{ 'id-type': 'uri', id: `https://doi.org/${sici}` }] } });
+    const r = await lib.checkReferenceForPreprintDetailed(ref());
+    expect(r.issues[0].metadata.publishedDOI).toBe(sici);
+  });
+  it.each([
+    ['an encoded space', 'https://doi.org/10.1000/a%20b', '10.1000/a%20b'],
+    ['a twice-encoded percent', 'https://doi.org/10.1000/a%2525b', '10.1000/a%25b'],
+    ['a raw percent', 'https://doi.org/10.1000/50%off', '10.1000/50%off'],
+    ['an encoded final ?', 'https://doi.org/10.1234/a%3F', '10.1234/a?'],
+    ['an encoded %2F', 'https://doi.org/10.1234/a%252Fb', '10.1234/a%2Fb'],
+  ])('a doi.org link with %s reads as the link did before round 11', async (_n, id, want) => {
+    crossref({ type: 'posted-content', relation: { 'is-preprint-of': [{ 'id-type': 'uri', id }] } });
+    const r = await lib.checkReferenceForPreprintDetailed(ref());
+    expect(r.issues[0].metadata.publishedDOI).toBe(want);
+  });
+  it('has-preprint: a shortDOI link is named', async () => {
+    crossref({ relation: { 'has-preprint': [{ 'id-type': 'uri', id: 'https://doi.org/10/gt3vmw' }] } });
+    const r = await lib.checkReferenceForPreprintDetailed(ref());
+    expect(r.issues[0].suggestion).toBe('Check the preprint at https://doi.org/10/gt3vmw');
+  });
 });
