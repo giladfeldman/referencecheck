@@ -517,14 +517,16 @@ function relationDate(relation: any): string | undefined {
  * Date.parse rolls '2020-02-30' over to March 1, so it alone is no check (review round 2).
  */
 function relationInstant(relation: any): number {
-  // Only a date-time on the notice's own day (relationDate): a fallback date-time from another
-  // field must not order a notice its date-parts already date (round 4).
+  // Only a date-time inside the notice's own date (relationDate, to the day or the month): a
+  // fallback date-time from another field must not order a notice its date-parts already date
+  // (round 4), and one inside a month-precision date still orders it (round 5).
   const own = relationDate(relation);
   for (const f of [relation?.updated, relation?.date]) {
     const ts = f?.['date-time'];
     if (typeof ts !== 'string') continue;
     const day = parsePartialDate(ts);
-    if (day && day.d !== undefined && formatPartialDate(day) === own) return Date.parse(ts);
+    const at = day && day.d !== undefined ? formatPartialDate(day) : undefined;
+    if (at && own && (at === own || at.startsWith(`${own}-`))) return Date.parse(ts);
   }
   return NaN;
 }

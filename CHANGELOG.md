@@ -157,6 +157,13 @@ wrong shape came back as the clean answer ("not open access", "not a preprint", 
   citation count larger than a safe integer is unreadable.
 - Expression of concern: repeated details are listed once.
 
+### Changed after the release review (consult round 5, 2026-12-09)
+- DOI search: only a numeric score under 50 is "below threshold"; a row with no score is
+  unreadable.
+- OpenCitations: a `doi:`-tagged token names one DOI and is not split at a `;`.
+- Retraction: a `date-time` inside a month-precision notice date still orders the notice.
+- OpenAlex: an empty ISSN is no evidence of a journal.
+
 ### Removed (type surface that nothing produced)
 - `ReferenceInput.journal_validation_checked_at`, `PluginConfig.cacheExpiry`, the open-access
   status `closed` and the reply type `correction`.

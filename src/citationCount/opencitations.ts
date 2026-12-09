@@ -22,9 +22,11 @@ function namesDoi(field: unknown, key: string): boolean {
   // 10.1002/(SICI)...3.0.CO;2-O), so splitting on them first cut it (review round 3).
   if (doiIdentityKey(cleanDoiInput(field.trim())) === key) return true;
   // Then each whitespace- or "=>"-separated token, a list separator at its end removed.
-  // A ';' or ',' directly before another DOI ("10.1/a;10.1/b") separates two; one inside a DOI
+  // A `doi:`-tagged token names one DOI and is compared whole (round 5). In an untagged token a
+  // ';' or ',' directly before another DOI ("10.1/a;10.1/b") separates two; one inside a DOI
   // (SICI "...CO;2-O") is not followed by "10." and stays (round 4).
-  return field.split(/\s+|=>|[;,](?=\s*10\.)/u)
+  return field.split(/\s+|=>/u)
+    .flatMap((t) => (/^doi:/iu.test(t) ? [t] : t.split(/[;,](?=\s*10\.)/u)))
     .map((t) => cleanDoiInput(t.replace(/[;,]+$/u, '')))
     .some((t) => DOI_SHAPE.test(t) && doiIdentityKey(t) === key);
 }

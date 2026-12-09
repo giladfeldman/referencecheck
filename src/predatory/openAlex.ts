@@ -176,16 +176,17 @@ export async function resolveOpenAlexByDOI(doi: string, creds?: MetadataCredenti
       // A source with nothing readable is no journal (review round 3: `{}` gave found with no
       // fields); one with an ISSN, id or publisher but no name is still read (round 4).
       const has = (k: string) => isJsonObject(source) && typeof source[k] === 'string' && source[k].trim() !== '';
-      if (isJsonObject(source) && (has('display_name') || has('issn_l') || has('id') || has('host_organization_name')
-        || (Array.isArray(source.issn) && source.issn.some((x: unknown) => typeof x === 'string')))) {
+      // An empty ISSN is no evidence (round 5).
+      const issns: string[] = isJsonObject(source) && Array.isArray(source.issn)
+        ? source.issn.filter((x: unknown): x is string => typeof x === 'string' && x.trim() !== '')
+        : [];
+      if (isJsonObject(source) && (has('display_name') || has('issn_l') || has('id') || has('host_organization_name') || issns.length > 0)) {
         return {
           found: true,
           journalTitle: source.display_name,
           publisher: source.host_organization_name,
-          issn: source.issn_l || (source.issn && Array.isArray(source.issn) && source.issn[0]),
-          eissn: source.issn && Array.isArray(source.issn)
-            ? source.issn.find((issn: string) => issn !== source.issn_l)
-            : undefined,
+          issn: (has('issn_l') ? source.issn_l : undefined) || issns[0],
+          eissn: issns.length > 0 ? issns.find((issn) => issn !== source.issn_l) : undefined,
           url: source.homepage_url || primaryLocation.landing_page_url,
           openalexId: source.id,
         };

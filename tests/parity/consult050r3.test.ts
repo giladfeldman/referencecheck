@@ -310,3 +310,35 @@ describe('round 4 (consult 2026-12-09): regressions of the round-3 fixes', () =>
     expect((await lib.getCitationCountDetailed(DOI)).count).toBeNull();
   });
 });
+
+describe('round 5 (consult 2026-12-09): regressions of the round-4 fixes', () => {
+  it.each([
+    ['a null row', [null]],
+    ['a row with no score', [{ DOI: '10.1/x' }]],
+  ])('DOI search: %s is unreadable, not below threshold', async (_n, items) => {
+    search(items as unknown[]);
+    const r = await lib.findDOIFromReferenceDetailed(SEARCH_REF);
+    expect(r.status).toBe('lookup_failed');
+    expect(r.belowScoreThreshold).toBe(0);
+  });
+  it.each([
+    ['10.1234/a;10.5678/b', 1],
+    ['10.1234/a', 0],
+    ['10.5678/b', 0],
+  ])('OpenCitations: a doi:-tagged token is one DOI (query %s)', async (doi, n) => {
+    route([['opencitations', () => ok([{ oci: '1', citing: '10.1234/citing', cited: 'omid:br/0601 doi:10.1234/a;10.5678/b' }])]]);
+    expect((await lib.getCitingWorksDetailed(doi)).works).toHaveLength(n);
+  });
+  it('retraction: a date-time inside a month-precision notice still orders it', async () => {
+    crossref({ 'updated-by': [
+      { type: 'retraction', source: 'publisher', DOI: '10.1234/early', updated: { 'date-parts': [[2020, 1]], 'date-time': '2020-01-02T00:00:00Z' } },
+      { type: 'retraction', source: 'publisher', DOI: '10.1234/late', updated: { 'date-time': '2020-01-03T00:00:00Z' } },
+    ] });
+    const r = await lib.checkRetraction(DOI, { sources: ['crossref'], checkReplacement: false });
+    expect(r.retractionNoticeUrl).toBe('https://doi.org/10.1234/early');
+  });
+  it('OpenAlex DOI lookup: an empty ISSN is no journal', async () => {
+    route([['api.openalex.org', () => ok({ doi: `https://doi.org/${DOI}`, primary_location: { source: { issn: [''] } } })]]);
+    expect(await lib.resolveOpenAlexByDOI(DOI)).toMatchObject({ found: false });
+  });
+});
