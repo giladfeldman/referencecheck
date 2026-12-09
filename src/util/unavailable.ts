@@ -94,6 +94,9 @@ export function europePmcDoiQuery(doi: string): string {
   return `DOI:"${doi.replace(/[\\"]/g, (c) => '\\' + c)}"`;
 }
 
+/** A doi.org (or dx.doi.org) link. */
+export const DOI_RESOLVER_LINK = /^https?:\/\/(?:dx\.)?doi\.org\//iu;
+
 /** A DOI as a relation id may carry it: `10.` + a registrant (dotted subprefixes allowed) + `/`. */
 const RELATION_DOI = /^10\.\d+(?:\.\d+)*\/\S+$/u;
 
@@ -105,10 +108,18 @@ const RELATION_DOI = /^10\.\d+(?:\.\d+)*\/\S+$/u;
 export function relationDoi(records: readonly any[]): string | undefined {
   for (const r of records) {
     if (typeof r?.id !== 'string') continue;
-    // Declared a DOI, or a `uri` that is a doi.org link (round 10).
+    // Declared a DOI, or a `uri` that is a doi.org link (round 10), read from the link's
+    // resolved path: "https://doi.org/10.1/../help" leads to /help, not to a DOI (round 11).
     const type = String(r?.['id-type']).toLowerCase();
-    if (type !== 'doi' && !(type === 'uri' && /^https?:\/\/(?:dx\.)?doi\.org\//iu.test(r.id.trim()))) continue;
-    const d = cleanDoiInput(r.id);
+    let d: string;
+    if (type === 'doi') d = cleanDoiInput(r.id);
+    else if (type === 'uri' && DOI_RESOLVER_LINK.test(r.id.trim())) {
+      try {
+        d = cleanDoiInput(decodeURIComponent(new URL(r.id.trim()).pathname.slice(1)));
+      } catch {
+        continue;
+      }
+    } else continue;
     if (RELATION_DOI.test(d)) return d;
   }
   return undefined;

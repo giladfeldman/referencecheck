@@ -505,4 +505,14 @@ describe('round 10 (consult 2026-12-09): a preprint given as a web address', () 
     const r = await lib.checkReferenceForPreprintDetailed(ref());
     expect(r.issues[0].metadata.publishedDOI).toBe('10.1234/published');
   });
+  it('has-preprint: a bare resolver address is not the preprint', async () => {
+    crossref({ relation: { 'has-preprint': [{ 'id-type': 'uri', id: 'https://doi.org/' }, { 'id-type': 'uri', id: 'https://arxiv.org/abs/1706.03762' }] } });
+    const r = await lib.checkReferenceForPreprintDetailed(ref());
+    expect(r.issues[0].suggestion).toBe('Check the preprint at https://arxiv.org/abs/1706.03762');
+  });
+  it('a doi.org link whose path leaves the DOI is no DOI', async () => {
+    crossref({ type: 'posted-content', relation: { 'is-preprint-of': [{ 'id-type': 'uri', id: 'https://doi.org/10.1234/../help' }] } });
+    const r = await lib.checkReferenceForPreprintDetailed(ref());
+    expect(r.issues[0].metadata.publishedDOI).toBeUndefined();
+  });
 });

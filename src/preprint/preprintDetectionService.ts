@@ -8,7 +8,7 @@ import { doiRegistrant, OSF_PREPRINT_SLUGS } from '../doi/registrants.js';
 import { crossrefGet } from '../http/crossref.js';
 import { cleanDoiInput, DOI_SHAPE, formatDateParts, SHORT_DOI } from '../util/normalize.js';
 import { sameDoi } from '../abstract/index.js';
-import { classifyRequestError, isJsonObject, readRecords, relationDoi, type Unavailable } from '../util/unavailable.js';
+import { classifyRequestError, DOI_RESOLVER_LINK, isJsonObject, readRecords, relationDoi, type Unavailable } from '../util/unavailable.js';
 import { log } from '../util/log.js';
 
 export interface PreprintIssue {
@@ -158,9 +158,11 @@ async function checkPreprintStatus(doi: string): Promise<StatusAnswer> {
     // Check if this paper has a preprint version
     // An empty list is not a preprint (v0.3.0 review 3; the replies check had the same bug).
     if (hasPreprint.records.length > 0) {
-      // A DOI if one is given, else a web address (a Zenodo record, round 10).
+      // A DOI if one is given, else a web address (a Zenodo record, round 10) that is not a
+      // doi.org link: one holding no DOI is no preprint address (round 11).
       const preprintDOI = relationDoi(hasPreprint.records)
-        ?? hasPreprint.records.map((r: any) => (typeof r?.id === 'string' ? r.id.trim() : '')).find((u: string) => /^https?:\/\/\S+$/iu.test(u));
+        ?? hasPreprint.records.map((r: any) => (typeof r?.id === 'string' ? r.id.trim() : ''))
+          .find((u: string) => /^https?:\/\/\S+$/iu.test(u) && !DOI_RESOLVER_LINK.test(u));
       return { answered: true,
         ...(anyUnreadable ? { incomplete: { reason: 'malformed_response' as const, detail: 'Crossref relation has an unreadable entry' } } : {}),
         issue: {
