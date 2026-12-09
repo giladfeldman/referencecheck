@@ -136,12 +136,16 @@ export async function resolveOpenAlexByDOI(doi: string, creds?: MetadataCredenti
     return { found: false };
   }
 
+  // The DOI actually asked about: a shortDOI's expansion, a DOI without a copied page ending.
+  // OpenAlex's 404 names that one (0.6.0 review: it was compared with the input).
+  let askedDoi = cleanDoiInput(doi);
   try {
     // Clean DOI (remove https://doi.org/ prefix if present)
     // A shortDOI (`10/abc`) is expanded through doi.org first (0.6.0): OpenAlex's record could
     // otherwise be another work's. One that cannot be expanded gets no answer.
     const { doi: cleanDOI, unexpanded } = await doiForLookup(cleanDoiInput(doi), creds);
     if (unexpanded) return unavailableResult(unexpanded);
+    askedDoi = cleanDOI;
     const email = getOpenAlexEmail(creds);
 
     // OpenAlex works endpoint - format: https://api.openalex.org/works/DOI:10.1234/example
@@ -202,7 +206,7 @@ export async function resolveOpenAlexByDOI(doi: string, creds?: MetadataCredenti
     // doi:<doi> not found", measured 2026-12-09). Any other 404 (a gateway's JSON, a miss
     // naming another DOI, an HTML page from a proxy) and every other failure is "could not
     // check" (review round 2).
-    const askedKey = doiIdentityKey(cleanDoiInput(doi));
+    const askedKey = doiIdentityKey(askedDoi);
     const namesThisDoi = (body: unknown): boolean => {
       if (!isJsonObject(body) || typeof body.message !== 'string') return false;
       // The whole message, as measured: a proxy's "Proxy route for doi:<doi> not found" also

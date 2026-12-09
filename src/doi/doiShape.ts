@@ -10,6 +10,7 @@
 import type { ReferenceInput } from '../types.js';
 import { cleanDoiInput, DOI_SHAPE, parseDoi } from '../util/normalize.js';
 import { doiRegistrant } from './registrants.js';
+import { resolverLinkLeadsElsewhere } from '../util/unavailable.js';
 
 /**
  * True when `doi` is not DOI-shaped at all: empty, or neither the full shape
@@ -67,7 +68,9 @@ const RESOLVER_URL = /^(?:https?:\/\/)?(?:dx\.|www\.)?doi\.org\.?\//iu;
 export function referenceDoiCandidates(
   reference: Pick<ReferenceInput, 'doi' | 'suggested_doi' | 'url'>,
 ): Array<{ field: 'doi' | 'url' | 'suggested_doi'; doi: string }> {
-  const url = typeof reference?.url === 'string' && RESOLVER_URL.test(reference.url.trim()) ? reference.url : undefined;
+  // A link that leads elsewhere ("https://doi.org/10.1/%2e%2e/help") gives no DOI (0.6.0 review).
+  const url = typeof reference?.url === 'string' && RESOLVER_URL.test(reference.url.trim())
+    && !resolverLinkLeadsElsewhere(reference.url) ? reference.url : undefined;
   return ([['doi', reference?.doi], ['url', url], ['suggested_doi', reference?.suggested_doi]] as const)
     .map(([field, v]) => ({ field, doi: cleanDoiInput(v) }))
     .filter((c) => c.doi);

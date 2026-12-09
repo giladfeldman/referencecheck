@@ -122,6 +122,21 @@ export function isWebAddress(link: string): boolean {
 const RELATION_DOI = DOI_SHAPE;
 
 /**
+ * A doi.org link that does not lead to the DOI read from it. Dot segments are checked on the
+ * DOI read and on the link's own path (cleanDoiInput trims a trailing "/../", round 14), up to
+ * its query or fragment (round 15), `%2e` read as '.'; a backslash separates segments as a
+ * browser reads it (rounds 15-16). One rule for relation links and a reference's `url` (0.6.0
+ * review: "https://doi.org/10.5555.1/%2e%2e/help" in a url was read as a DOI).
+ */
+export function resolverLinkLeadsElsewhere(raw: string): boolean {
+  const link = raw.trim();
+  const path = link.replace(/^(?:https?:\/\/)?(?:dx\.|www\.)?doi\.org\.?\//iu, '').split(/[?#]/u)[0]
+    .replace(/%2e/giu, '.').replace(/%5c/giu, '\\');
+  if (/\\/u.test(path)) return true;
+  return [cleanDoiInput(link), path].some((x) => x.split('/').some((seg) => seg === '.' || seg === '..'));
+}
+
+/**
  * The first relation entry declared a DOI (`id-type: doi`) whose cleaned id is DOI-shaped, as
  * the cleaned DOI. One picker for every DOI reported from a Crossref relation (review rounds
  * 8-9): the raw first id gave a padded DOI, a URL, or an `other` id that only looks like a DOI.
@@ -137,15 +152,9 @@ export function relationDoi(records: readonly any[]): string | undefined {
     const raw: string = r.id.trim();
     const isLink = type === 'uri' && DOI_RESOLVER_LINK.test(raw);
     if (type !== 'doi' && !isLink) continue;
-    // A root-dot host ("doi.org./10…") is the resolver: read it as "doi.org/" (round 15).
-    const d = cleanDoiInput(raw.replace(/^(https?:\/\/(?:dx\.|www\.)?doi\.org)\.\//iu, '$1/'));
-    // Dot segments are checked on the link's own path too (cleanDoiInput trims a trailing
-    // "/../", round 14), up to its query or fragment (round 15); a backslash separates segments
-    // as a browser reads it (round 15), so a link holding one does not lead to the DOI as
-    // written and gives none (round 16).
-    const path = raw.replace(DOI_RESOLVER_LINK, '').split(/[?#]/u)[0].replace(/%2e/giu, '.').replace(/%5c/giu, '\\');
-    if (isLink && /\\/u.test(path)) continue;
-    if (isLink && [d, path].some((x) => x.split('/').some((seg) => seg === '.' || seg === '..'))) continue;
+    // A root-dot host ("doi.org./10...") is the resolver (round 15); cleanDoiInput reads it.
+    const d = cleanDoiInput(raw);
+    if (isLink && resolverLinkLeadsElsewhere(raw)) continue;
     if (RELATION_DOI.test(d)) return d;
   }
   return undefined;

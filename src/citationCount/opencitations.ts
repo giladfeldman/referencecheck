@@ -21,8 +21,13 @@ function namesDoi(field: unknown, key: string): boolean {
   if (typeof field !== 'string') return false;
   // The whole field first: a DOI may itself hold ";" or "," (SICI DOIs:
   // 10.1002/(SICI)...3.0.CO;2-O), so splitting on them first cut it (review round 3).
-  if (doiIdentityKey(cleanDoiInput(field.trim())) === key) return true;
+  if (!holdsList(field) && doiIdentityKey(cleanDoiInput(field.trim())) === key) return true;
   return fieldDois(field).some((t) => doiIdentityKey(t) === key);
+}
+
+/** A field naming more than one identifier: whitespace, "=>", or a ';'/',' before another tag (0.6.0 review). */
+function holdsList(field: string): boolean {
+  return /\s|=>|[;,](?=\s*[a-z]+:)/iu.test(field.trim());
 }
 
 /**
@@ -41,12 +46,17 @@ function fieldDois(field: string): string[] {
     .filter((t) => DOI_SHAPE.test(t));
 }
 
-/** The DOI to report for a `citing` or `cited` field: its first DOI, cleaned; else the field trimmed. */
-function reportedDoi(field: unknown): string {
+/**
+ * The DOI to report for a `citing` or `cited` field, cleaned: the whole field when it is one DOI;
+ * in a list, the DOI whose key is `key` (the cited DOI asked about), else the first DOI; else the
+ * field trimmed. A list is never reported as one DOI (0.6.0 review).
+ */
+function reportedDoi(field: unknown, key?: string): string {
   if (typeof field !== 'string') return '';
   const whole = cleanDoiInput(field.trim());
-  if (DOI_SHAPE.test(whole)) return whole;
-  return fieldDois(field)[0] ?? field.trim();
+  if (!holdsList(field) && DOI_SHAPE.test(whole)) return whole;
+  const dois = fieldDois(field);
+  return (key !== undefined ? dois.find((d) => doiIdentityKey(d) === key) : undefined) ?? dois[0] ?? field.trim();
 }
 
 /** A reply that is not a full 200 (a 203, a 206 partial answer) is not an answer (review round 2). */
@@ -206,7 +216,7 @@ export async function getCitingWorksDetailed(doi: string, creds?: MetadataCreden
         oci: item.oci || '',
         // Cleaned: a `coci => ` prefix, a `doi:` tag or a resolver link is not part of the DOI (0.6.0).
         citing: reportedDoi(item.citing),
-        cited: reportedDoi(item.cited),
+        cited: reportedDoi(item.cited, key),
         creation: item.creation || '',
         timespan: item.timespan,
         journal_sc: item.journal_sc,

@@ -51,9 +51,11 @@ export const PAGE_ENDING = /(?:\/(?:full|fulltext|pdf|epdf|abstract)|\.pdf)\/?$/
  * style), or with a space before it, `DOI : 10.x/y` (0.6.0: before, either stayed, and every
  * lookup asked for "DOI 10.1007/..."). Without a colon it is a label only before `10.` or `10/`.
  */
-const DOI_WRAPPER = /^(?:(?:https?:\/\/)?(?:dx\.|www\.)?doi\.org\/|doi\s*:\s*|doi\s+(?=10[./]))/i;
+// A root-dot host ("doi.org./10...") is the resolver too (0.6.0 review: it was read by the
+// relation reader only, so a reference url written that way gave no DOI).
+const DOI_WRAPPER = /^(?:(?:https?:\/\/)?(?:dx\.|www\.)?doi\.org\.?\/|doi\s*:\s*|doi\s+(?=10[./]))/i;
 /** A resolver link (not a `doi:` label): what follows the DOI is URL syntax. */
-const DOI_LINK = /^(?:https?:\/\/)?(?:dx\.|www\.)?doi\.org\//i;
+const DOI_LINK = /^(?:https?:\/\/)?(?:dx\.|www\.)?doi\.org\.?\//i;
 
 /**
  * Reduce any written form of a DOI to the DOI itself: surrounding whitespace removed,

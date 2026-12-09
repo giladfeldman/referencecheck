@@ -1133,7 +1133,8 @@ async function findReplacement(
   if (options.checkReplacement === false) {
     return { status: 'unknown', evidence: [], unknownReason: 'not_requested' };
   }
-  const ownDOI = typeof message?.DOI === 'string' ? message.DOI : '';
+  // Cleaned: a record may write its DOI as a link, and the Labs request is keyed by it (0.6.0 review).
+  const ownDOI = typeof message?.DOI === 'string' ? cleanDoiInput(message.DOI) : '';
   const evidence: RetractionReplacementEvidence[] = [];
   let replacementDOI: string | undefined;
   let replacementAmbiguous = false;
@@ -1462,7 +1463,7 @@ async function lookupRetraction(
           // Retraction Watch entry) gives no notice: linking the paper as its notice is wrong.
           const isNoticeDoi = (d: unknown): d is string =>
             typeof d === 'string' && !!d.trim() &&
-            !sameDoiLoose(d, cleanDOI) && !sameDoiLoose(d, String(message.DOI));
+            !sameDoiLoose(d, cleanDOI) && !(typeof message.DOI === 'string' && sameDoiLoose(d, message.DOI));
           // When the chosen entry names the work itself (a Retraction Watch record dated
           // earliest), another entry of the same type may still carry the publisher's notice
           // DOI; it is used only when exactly one distinct such DOI exists.

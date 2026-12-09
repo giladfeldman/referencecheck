@@ -66,7 +66,37 @@ record", which several checks reported as clean.
 - `validateDOI` on a shortDOI that doi.org registers but whose full DOI is not found says both:
   `shortDOI 10/abc is registered at doi.org as 10.x/y, but that DOI: ...`.
 
+### Changed after the release review (consult round 1, 2026-12-10)
+- A DOI with a page ending or fragment that doi.org gave no answer about (an outage, a 5xx) is
+  "could not check" (`unavailable.reason: 'network'`) in every check. Before, the DOI as written
+  was looked up, so the sources' "no record" for a spelling the author did not mean read as clean
+  (OpenCitations reported 0 citations, complete).
+- A page ending before a fragment is dropped too: `10.3389/x.01234/full#sec2` is looked up as
+  `10.3389/x.01234` when doi.org registers only that.
+- doi.org's registration answers are keyed by the DOI with ASCII case folded only, like every
+  other DOI key. Before, `10.1000/PÄ/full` took the answer cached for `10.1000/pä/full`.
+- A shortDOI whose full DOI holds `#`, `?` or `%` keeps it: the redirect target is read whole
+  (before, a raw `#` in the target was cut), and a reference `url` rewritten to the full DOI is
+  percent-encoded (before, the next reader cut it at the `#`).
+- doi.org is asked once per DOI per run: concurrent checks share the request, and "no answer" is
+  kept for one minute (before, every check of a reference asked again, and a failed shortDOI
+  expansion was retried with its back-off by each check).
+- A reference `url` is read by one rule: a doi.org link whose path leads elsewhere
+  (`https://doi.org/10.5555.1/%2e%2e/help`) gives no DOI, so it no longer hides `suggested_doi`; a
+  link without a scheme (`doi.org/10/abc`) is expanded like one with it; a root-dot host
+  (`https://doi.org./10.x/y`) is read by `cleanDoiInput` as the resolver.
+- OpenAlex's 404 is compared with the DOI actually asked about (a shortDOI's expansion), so it
+  is the answer "not in OpenAlex", not "could not check".
+- OpenCitations: a tagged list (`doi:10.1/a,doi:10.1/b`) is never reported as one DOI; `citing`
+  is its first DOI and `cited` the DOI asked about.
+- Journal screening ignores an attached `doi_crossref_data` record whose DOI is another work's
+  (before, its journal, ISSN and publisher were used).
+- Retraction: the Crossref Labs request is keyed by the cleaned DOI when a record writes its DOI
+  as a link.
+
 ### Decided (documented, behaviour unchanged)
+- `validateDOI` answers about the DOI as written: `10.3389/x.01234/full` is not a registered DOI
+  and is `valid: false`, while the lookups ask about `10.3389/x.01234`.
 - A DOI written bare keeps a `?` followed by text with no `=` (`10.1000/abc?download`): a
   registered DOI may hold `?`. A `key=value` query and a lone final `?` are cut.
 - An encoded `%23` in a doi.org link reads like a bare `#`: one fragment beside the plain DOI is

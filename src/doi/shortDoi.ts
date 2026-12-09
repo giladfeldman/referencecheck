@@ -35,8 +35,8 @@ import axios from 'axios';
 import { formatError } from '../util/formatError.js';
 import type { MetadataCredentials } from '../http/credentials.js';
 import { DEFAULT_POLITE_EMAIL } from '../http/credentials.js';
-import { isShortFormDoi } from './doiShape.js';
-import { cleanDoiInput, DOI_SHAPE, PAGE_ENDING, parseDoi } from '../util/normalize.js';
+import { isShortFormDoi, referenceDoiCandidates } from './doiShape.js';
+import { cleanDoiInput, DOI_SHAPE, doiIdentityKey, PAGE_ENDING, parseDoi } from '../util/normalize.js';
 import type { Unavailable } from '../util/unavailable.js';
 
 /** The resolver, and the only host an expansion is accepted from. */
@@ -98,16 +98,21 @@ export interface ExpandShortDoiOptions {
  * this on a per-reference hot path where the same alias recurs across a
  * document and across re-processes of it.
  *
- * `network-error` is deliberately NOT cached: caching a transient failure
- * would turn one unreachable resolver into an hour of references wrongly
- * reported as unresolvable.
+ * `network-error` is kept for one minute only (0.6.0): long enough that the checks of one
+ * reference share it (before, each of them retried with its own back-off), short enough that an
+ * unreachable resolver is not remembered for the rest of a long run.
  */
 const expansionCache = new Map<string, { result: ShortDoiExpansion; timestamp: number }>();
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24h
+/** How long "doi.org gave no answer" is kept (0.6.0). */
+const NO_ANSWER_TTL_MS = 60 * 1000;
+/** Lookups in progress, shared by concurrent callers (0.6.0: before, each made its own requests). */
+const expansionInFlight = new Map<string, Promise<ShortDoiExpansion>>();
 
 /** Clear the expansion cache. Exposed for tests and for long-lived hosts. */
 export function clearShortDoiCache(): void {
   expansionCache.clear();
+  expansionInFlight.clear();
   registeredCache.clear();
 }
 
@@ -152,7 +157,9 @@ export function readExpansionTarget(
 
   let candidate: string;
   try {
-    candidate = decodeURIComponent(url.pathname.replace(/^\/+/, ''));
+    // The whole target: a DOI may hold a '#' or '?' that the Location carries raw (0.6.0:
+    // before, only the path was read, so 10.15475/dhz/kfn/1918/12/28#page-1 lost its '#page-1').
+    candidate = decodeURIComponent(`${url.pathname}${url.search}${url.hash}`.replace(/^\/+/, ''));
   } catch {
     return { reason: 'unexpanded-target' };
   }
@@ -185,20 +192,24 @@ export async function expandShortDoi(
   }
 
   const alias = cleanDoiInput(doi);
+  // A shortDOI's token is ASCII, so ASCII case-folding is its identity.
   const cacheKey = alias.toLowerCase();
 
   if (!options.noCache) {
     const hit = expansionCache.get(cacheKey);
-    if (hit && Date.now() - hit.timestamp < CACHE_TTL_MS) return hit.result;
+    const ttl = hit?.result.reason === 'network-error' ? NO_ANSWER_TTL_MS : CACHE_TTL_MS;
+    if (hit && Date.now() - hit.timestamp < ttl) return hit.result;
+    const pending = expansionInFlight.get(cacheKey);
+    if (pending) return pending;
   }
 
-  const result = await resolveAlias(alias, options);
-
-  // Never cache a transient failure — see the cache note above.
-  if (result.reason !== 'network-error') {
+  const run = resolveAlias(alias, options).then((result) => {
+    // A transient failure is kept for a minute only — see the cache note above.
     expansionCache.set(cacheKey, { result, timestamp: Date.now() });
-  }
-  return result;
+    return result;
+  }).finally(() => expansionInFlight.delete(cacheKey));
+  if (!options.noCache) expansionInFlight.set(cacheKey, run);
+  return run;
 }
 
 async function resolveAlias(
@@ -268,7 +279,7 @@ async function resolveAlias(
 export interface DoiForLookup {
   /** The full DOI a shortDOI expands to; otherwise the DOI as given. */
   doi: string;
-  /** Set when `doi` is still a shortDOI: why it was not expanded. */
+  /** Set when the DOI to look up is not known: a shortDOI doi.org did not expand, or a DOI with a page ending or fragment doi.org gave no answer about. */
   unexpanded?: UnexpandedShortDoi;
 }
 
@@ -289,16 +300,32 @@ function unexpandedAnswer(e: ShortDoiExpansion): UnexpandedShortDoi {
  * 10.15475/dhz/kfn/1918/12/28#page-1), so it is kept unless doi.org says the DOI as written
  * is not registered. A final `#` (Wiley SICI DOIs end `CO;2-#`) is not a fragment.
  */
-const registeredCache = new Map<string, boolean>();
+const registeredCache = new Map<string, { answer: Promise<boolean | undefined>; at: number; definite?: boolean }>();
 
 /**
  * Is this DOI registered? doi.org's handle API: 200 with responseCode 1 is yes, 404 with
  * responseCode 100 is no (measured 2026-12-09: 10.3389/fpsyg.2017.01234/full 404/100, the DOI
  * without /full 200/1, 10.58079/pdf 200/1). Anything else, or no answer: undefined.
  */
-async function isRegistered(doi: string, creds?: MetadataCredentials): Promise<boolean | undefined> {
-  const key = doi.toLowerCase();
-  if (registeredCache.has(key)) return registeredCache.get(key);
+function isRegistered(doi: string, creds?: MetadataCredentials): Promise<boolean | undefined> {
+  // doi.org folds ASCII case only (10.20364/2015_thes_PÄDIATRIE is not registered, the
+  // lower-case form is; measured 2026-12-10), so the key does too (0.6.0 review: a Unicode
+  // fold made two DOIs share one answer).
+  const key = doiIdentityKey(doi);
+  const hit = registeredCache.get(key);
+  // Shared while in progress; a definite answer kept, "no answer" for a minute.
+  if (hit && (hit.definite !== false || Date.now() - hit.at < NO_ANSWER_TTL_MS)) return hit.answer;
+  const entry: { answer: Promise<boolean | undefined>; at: number; definite?: boolean } = { answer: Promise.resolve(undefined), at: Date.now() };
+  entry.answer = askHandleApi(doi, creds).then((a) => {
+    entry.at = Date.now();
+    entry.definite = a !== undefined;
+    return a;
+  });
+  registeredCache.set(key, entry);
+  return entry.answer;
+}
+
+async function askHandleApi(doi: string, creds?: MetadataCredentials): Promise<boolean | undefined> {
   try {
     const r = await axios.get(`https://doi.org/api/handles/${encodeDoiPath(doi)}?type=URL`, {
       timeout: 8000,
@@ -306,9 +333,7 @@ async function isRegistered(doi: string, creds?: MetadataCredentials): Promise<b
       validateStatus: () => true,
     });
     const code = r?.data?.responseCode;
-    const answer = r?.status === 200 && code === 1 ? true : r?.status === 404 && code === 100 ? false : undefined;
-    if (answer !== undefined) registeredCache.set(key, answer);
-    return answer;
+    return r?.status === 200 && code === 1 ? true : r?.status === 404 && code === 100 ? false : undefined;
   } catch {
     return undefined;
   }
@@ -327,11 +352,25 @@ export async function doiForLookup(doi: string, creds?: MetadataCredentials): Pr
   if (typeof doi !== 'string') return { doi };
   if (!isShortFormDoi(doi)) {
     const { doi: written, base, fragment } = parseDoi(doi);
-    const bare = fragment ? base : written.replace(PAGE_ENDING, '');
-    if (bare !== written && DOI_SHAPE.test(bare)
-      && (await isRegistered(written, creds)) === false && (await isRegistered(bare, creds)) === true) {
-      return { doi: bare };
+    // Without the fragment, then also without a page ending before it ("/full#sec2", 0.6.0
+    // review); without a fragment, without the page ending.
+    const bare = [...new Set(fragment ? [base, base.replace(PAGE_ENDING, '')] : [written.replace(PAGE_ENDING, '')])]
+      .filter((b) => b !== written && DOI_SHAPE.test(b));
+    if (bare.length === 0) return { doi };
+    const asWritten = await isRegistered(written, creds);
+    if (asWritten === true) return { doi };
+    let noAnswer = asWritten === undefined;
+    if (asWritten === false) {
+      for (const b of bare) {
+        const r = await isRegistered(b, creds);
+        if (r === true) return { doi: b };
+        if (r === undefined) noAnswer = true;
+      }
     }
+    // Which DOI the author meant is not known, so no source is asked about either (0.6.0
+    // review: before, the DOI as written was looked up, and every source's "no record" for it
+    // read as clean).
+    if (noAnswer) return { doi, unexpanded: { reason: 'network', detail: `doi.org handle API gave no answer about ${written}` } };
     return { doi };
   }
   const e = await expandShortDoi(doi, { creds });
@@ -356,12 +395,15 @@ export async function referenceForLookup<T extends DoiFields>(
     const value = reference?.[field];
     if (typeof value !== 'string') continue;
     // A url is replaced only when it is a doi.org link, never a web page.
-    if (field === 'url' && !/^https?:\/\/(?:dx\.|www\.)?doi\.org\//iu.test(value.trim())) continue;
+    // The same links referenceDoiCandidates reads (0.6.0 review: "doi.org/10/abc" with no
+    // scheme was read there and not expanded here).
+    if (field === 'url' && referenceDoiCandidates({ url: value }).length === 0) continue;
     // The same reading as doiForLookup: a shortDOI expanded, a page ending doi.org does not
     // know dropped.
     const looked = await doiForLookup(value, creds);
     if (looked.unexpanded) unexpanded ??= looked.unexpanded;
-    else if (looked.doi !== value) out[field] = field === 'url' ? `https://doi.org/${looked.doi}` : looked.doi;
+    // A DOI put back in a link is encoded, so its own '#', '?' or '%' stays part of it (0.6.0 review).
+    else if (looked.doi !== value) out[field] = field === 'url' ? `https://doi.org/${encodeDoiPath(looked.doi)}` : looked.doi;
   }
   return { reference: out as T, unexpanded };
 }

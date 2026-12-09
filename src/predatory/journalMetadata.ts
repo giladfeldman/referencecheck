@@ -3,7 +3,7 @@ import type { JournalMetadata } from './types.js';
 import type { MetadataCredentials } from '../http/credentials.js';
 import { log } from '../util/log.js';
 import { searchOpenAlexByJournalName, resolveOpenAlexByDOI, journalKey } from './openAlex.js';
-import { normalizeIssn } from '../util/normalize.js';
+import { doiIdentityKey, normalizeIssn, parseDoi } from '../util/normalize.js';
 import { referenceDoi } from '../doi/doiShape.js';
 
 /**
@@ -84,8 +84,15 @@ export async function extractJournalMetadata(reference: ReferenceInput, useOpenA
   const metadata: JournalMetadata = {};
   let crossrefGaveIssn = false;
 
-  // Priority 1: Extract from DOI Crossref data (most reliable)
-  if (reference.doi_crossref_data) {
+  // Priority 1: Extract from DOI Crossref data (most reliable). An attached record of another
+  // work is no evidence about this one (0.6.0 review: its journal, ISSN and publisher were
+  // taken). Compared only with a full DOI: a shortDOI's record carries the expanded DOI.
+  const attachedDoi = typeof reference.doi_crossref_data?.DOI === 'string' ? reference.doi_crossref_data.DOI : '';
+  const ownDoi = referenceDoi(reference);
+  const attachedIsOther = !!attachedDoi && parseDoi(ownDoi).shape === 'full'
+    && doiIdentityKey(attachedDoi) !== doiIdentityKey(ownDoi);
+  if (attachedIsOther) log.warn(`Attached Crossref record is for ${attachedDoi.slice(0, 80)}, not ${ownDoi}; ignored`);
+  if (reference.doi_crossref_data && !attachedIsOther) {
     const crossrefData = reference.doi_crossref_data;
 
     // Extract journal title from container-title (can be string or array)
