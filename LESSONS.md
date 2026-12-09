@@ -7,6 +7,16 @@ checkout (`core.autocrlf=true`, working tree CRLF, index LF) it found zero block
 as a README defect but is a line-ending defect. Fixed by normalising `\r\n` to `\n` before matching.
 Any new script that regex-parses a tracked text file must normalise line endings first.
 
+## 2026-12-09 - a parsing rule fixed round by round flip-flops; write it as a table first (review v0.5.0 rounds 11-16)
+How a Crossref relation's doi.org link is read changed three times in three review rounds: through
+a URL parser (round 11, which cut a SICI DOI's final `#` and decoded twice), back to the raw
+string (round 12), then a dot-segment check (round 13). Each fix answered the last finding and
+broke an earlier row. Settled by writing the rule as one table of input shapes, expected outputs
+and reasons (`docs/relation-links.md`), pinning every row (`tests/doi/relationLinkRule.test.ts`,
+watched failing against both earlier readings), and briefing reviewers that reversing a row needs
+a real record or real resolver behaviour. Later rounds then only added new rows. Any parser that
+two rounds disagree about gets its table before the next fix.
+
 ## 2026-12-09 - an order built from pairwise rules can cycle; each guard fix is reviewed again (review v0.5.0 rounds 3-7)
 Retraction notices were ordered by instant when both had one, by calendar period otherwise, and by
 precision within a period. Three notices then formed a cycle (a < b by time, b < c by day, c < a
