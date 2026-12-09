@@ -36,7 +36,8 @@ import { formatError } from '../util/formatError.js';
 import type { MetadataCredentials } from '../http/credentials.js';
 import { DEFAULT_POLITE_EMAIL } from '../http/credentials.js';
 import { isShortFormDoi } from './doiShape.js';
-import { cleanDoiInput, DOI_SHAPE } from '../util/normalize.js';
+import { cleanDoiInput, DOI_SHAPE, PAGE_ENDING, parseDoi } from '../util/normalize.js';
+import type { Unavailable } from '../util/unavailable.js';
 
 /** The resolver, and the only host an expansion is accepted from. */
 const DOI_RESOLVER = 'https://doi.org/';
@@ -107,6 +108,7 @@ const CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24h
 /** Clear the expansion cache. Exposed for tests and for long-lived hosts. */
 export function clearShortDoiCache(): void {
   expansionCache.clear();
+  registeredCache.clear();
 }
 
 /**
@@ -260,4 +262,106 @@ async function resolveAlias(
     reason: 'network-error',
     error: formatError(lastError, 'DOI resolver'),
   };
+}
+
+/** A DOI ready for a lookup, and why a shortDOI in it could not be expanded. */
+export interface DoiForLookup {
+  /** The full DOI a shortDOI expands to; otherwise the DOI as given. */
+  doi: string;
+  /** Set when `doi` is still a shortDOI: why it was not expanded. */
+  unexpanded?: UnexpandedShortDoi;
+}
+
+/** Why a shortDOI could not be looked up: doi.org unreachable, or no full DOI behind it. */
+export interface UnexpandedShortDoi extends Unavailable { reason: 'network' | 'not_indexed'; detail: string }
+
+/** The "could not check" answer for a shortDOI whose expansion failed. */
+function unexpandedAnswer(e: ShortDoiExpansion): UnexpandedShortDoi {
+  return {
+    reason: e.reason === 'network-error' ? 'network' : 'not_indexed',
+    detail: `shortDOI not expanded (${e.reason}${e.error ? `: ${e.error}` : ''})`,
+  };
+}
+
+/**
+ * What a copied journal page leaves after a DOI: a page ending (`PAGE_ENDING`) or a `#...`
+ * fragment. Some registered DOIs end in one (10.58079/pdf,
+ * 10.15475/dhz/kfn/1918/12/28#page-1), so it is kept unless doi.org says the DOI as written
+ * is not registered. A final `#` (Wiley SICI DOIs end `CO;2-#`) is not a fragment.
+ */
+const registeredCache = new Map<string, boolean>();
+
+/**
+ * Is this DOI registered? doi.org's handle API: 200 with responseCode 1 is yes, 404 with
+ * responseCode 100 is no (measured 2026-12-09: 10.3389/fpsyg.2017.01234/full 404/100, the DOI
+ * without /full 200/1, 10.58079/pdf 200/1). Anything else, or no answer: undefined.
+ */
+async function isRegistered(doi: string, creds?: MetadataCredentials): Promise<boolean | undefined> {
+  const key = doi.toLowerCase();
+  if (registeredCache.has(key)) return registeredCache.get(key);
+  try {
+    const r = await axios.get(`https://doi.org/api/handles/${encodeDoiPath(doi)}?type=URL`, {
+      timeout: 8000,
+      headers: { 'User-Agent': politeUserAgent(creds) },
+      validateStatus: () => true,
+    });
+    const code = r?.data?.responseCode;
+    const answer = r?.status === 200 && code === 1 ? true : r?.status === 404 && code === 100 ? false : undefined;
+    if (answer !== undefined) registeredCache.set(key, answer);
+    return answer;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The DOI every check looks up. A shortDOI (`10/abc`) is expanded through doi.org; every
+ * DOI-keyed check calls this first (0.6.0): before, only `validateDOI` expanded a shortDOI,
+ * and every other check reported it as not indexed. A full DOI ending in a page ending or a
+ * fragment (`10.3389/x.01234/full`, copied from a journal page) is looked up without it when
+ * doi.org says the DOI as written is not registered and the DOI without it is (0.6.0; before,
+ * every source answered "no record" for it). Any other DOI is returned unchanged, with no
+ * request; so is one doi.org gave no answer about.
+ */
+export async function doiForLookup(doi: string, creds?: MetadataCredentials): Promise<DoiForLookup> {
+  if (typeof doi !== 'string') return { doi };
+  if (!isShortFormDoi(doi)) {
+    const { doi: written, base, fragment } = parseDoi(doi);
+    const bare = fragment ? base : written.replace(PAGE_ENDING, '');
+    if (bare !== written && DOI_SHAPE.test(bare)
+      && (await isRegistered(written, creds)) === false && (await isRegistered(bare, creds)) === true) {
+      return { doi: bare };
+    }
+    return { doi };
+  }
+  const e = await expandShortDoi(doi, { creds });
+  return e.expanded && e.doi ? { doi: e.doi } : { doi, unexpanded: unexpandedAnswer(e) };
+}
+
+/** The DOI fields of a reference (`doi`, `suggested_doi`, a doi.org `url`). */
+interface DoiFields { doi?: string | null; suggested_doi?: string | null; url?: string | null }
+
+/**
+ * A copy of the reference with every shortDOI in `doi`, `suggested_doi` or a doi.org `url`
+ * expanded to its full DOI, and why the first one that could not be expanded was not.
+ * Fields without a shortDOI are left as written.
+ */
+export async function referenceForLookup<T extends DoiFields>(
+  reference: T,
+  creds?: MetadataCredentials,
+): Promise<{ reference: T; unexpanded?: UnexpandedShortDoi }> {
+  let unexpanded: UnexpandedShortDoi | undefined;
+  const out: any = { ...reference };
+  for (const field of ['doi', 'suggested_doi', 'url'] as const) {
+    const value = reference?.[field];
+    if (typeof value !== 'string') continue;
+    // A url is replaced only when it is a doi.org link, never a web page.
+    if (field === 'url' && !/^https?:\/\/(?:dx\.|www\.)?doi\.org\//iu.test(value.trim())) continue;
+    // The same reading as doiForLookup: a shortDOI expanded, a page ending doi.org does not
+    // know dropped.
+    const looked = await doiForLookup(value, creds);
+    if (looked.unexpanded) unexpanded ??= looked.unexpanded;
+    else if (looked.doi !== value) out[field] = field === 'url' ? `https://doi.org/${looked.doi}` : looked.doi;
+  }
+  return { reference: out as T, unexpanded };
 }

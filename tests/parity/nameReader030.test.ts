@@ -125,7 +125,7 @@ describe('deduplication: one score per name level', () => {
 });
 
 const crossref = (over: Record<string, unknown> = {}) => ({
-  DOI: '10.1/found', score: 90, title: ['Priming effects on memory'], author: [{ family: 'Smith', given: 'J.' }],
+  DOI: '10.1000/found', score: 90, title: ['Priming effects on memory'], author: [{ family: 'Smith', given: 'J.' }],
   published: { 'date-parts': [[2015, 1, 1]] }, ...over,
 });
 const search = async (text: string, item: Record<string, unknown>) => {
@@ -143,7 +143,7 @@ describe('DOI matcher: names in another script', () => {
     ['Chikina', 'Чикина'],
   ])('%j matches Crossref %j', async (latin, cyrillic) => {
     const out = await search(apa(latin), crossref({ author: [{ family: cyrillic, given: 'И.' }] }));
-    expect(out.result?.doi).toBe('10.1/found');
+    expect(out.result?.doi).toBe('10.1000/found');
     expect(out.result?.authorCheck).toBe('matched');
   });
   it.each([
@@ -167,14 +167,14 @@ describe('DOI matcher: surname extraction and whole-word matching', () => {
     ['Li, X. (2015). Priming effects on memory. J Things, 1, 2.', 'Williams', false],
   ])('%j vs Crossref %j', async (text, family, want) => {
     const out = await search(text, crossref({ author: [{ family, given: givenNameFor(text, family) }] }));
-    expect(out.result?.doi === '10.1/found').toBe(want);
+    expect(out.result?.doi === '10.1000/found').toBe(want);
   });
 });
 
 describe('DOI matcher: evidence that cannot be compared does not reject, and is reported', () => {
   it('a name in a script with no Latin spelling (Han) is not_comparable, not a mismatch', async () => {
     const out = await search(apa('Smith'), crossref({ author: [{ family: '王' }] }));
-    expect(out.result).toMatchObject({ doi: '10.1/found', authorCheck: 'not_comparable', yearCheck: 'matched', titleCheck: 'matched' });
+    expect(out.result).toMatchObject({ doi: '10.1000/found', authorCheck: 'not_comparable', yearCheck: 'matched', titleCheck: 'matched' });
     expect(out.notComparable).toEqual({ author: 1, year: 0, title: 0 });
   });
   it('a Crossref record with no authors is not_comparable', async () => {
@@ -216,7 +216,7 @@ describe('DOI matcher: title evidence', () => {
   });
   it('a candidate whose title words all occur is accepted with titleCheck matched', async () => {
     const out = await search(apa('Smith'), crossref());
-    expect(out.result).toMatchObject({ doi: '10.1/found', authorCheck: 'matched', yearCheck: 'matched', titleCheck: 'matched' });
+    expect(out.result).toMatchObject({ doi: '10.1000/found', authorCheck: 'matched', yearCheck: 'matched', titleCheck: 'matched' });
     expect(out.notComparable).toEqual({ author: 0, year: 0, title: 0 });
   });
 });

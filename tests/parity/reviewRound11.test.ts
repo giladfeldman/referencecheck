@@ -32,7 +32,7 @@ beforeEach(() => {
 });
 
 const REC = {
-  DOI: '10.1/lacour',
+  DOI: '10.1000/lacour',
   title: ['A Study of Moral Judgment in Groups'],
   subtitle: [],
   author: [{ family: 'LaCour', given: 'Michael J.' }, { family: 'Green', given: 'Donald P.' }],
@@ -54,7 +54,7 @@ describe('DOI matcher: author shapes', () => {
     ['Chicago, "and"', 'LaCour, Michael J., and Donald P. Green. 2014. A Study of Moral Judgment in Groups. Science.'],
   ])('%s: accepted with the author matched', async (_name, text) => {
     const o = await search(text, REC);
-    expect(o.result?.doi).toBe('10.1/lacour');
+    expect(o.result?.doi).toBe('10.1000/lacour');
     expect(o.result?.authorCheck).toBe('matched');
   });
 
@@ -80,7 +80,7 @@ describe('DOI matcher: author shapes', () => {
   ])('%s: no surname read, accepted as not_comparable', async (_name, text) => {
     const rec = text.startsWith('Retracted') ? { ...REC, title: ['Retracted: A Study of Moral Judgment in Groups'] } : REC;
     const o = await search(text, rec);
-    expect(o.result?.doi).toBe('10.1/lacour');
+    expect(o.result?.doi).toBe('10.1000/lacour');
     expect(o.result?.authorCheck).toBe('not_comparable');
   });
 
@@ -111,7 +111,7 @@ describe('DOI matcher: title shapes', () => {
     ['cut mid-word with "…"', `${APA} Mechanisms responsible for the initiation of a fast break… Science.`, { title: ['Mechanisms responsible for the initiation of a fast breakdown in an atmospheric discharge'] }],
   ])('%s: accepted', async (_name, text, patch) => {
     const o = await search(text, { ...REC, subtitle: [], ...patch });
-    expect(o.result?.doi).toBe('10.1/lacour');
+    expect(o.result?.doi).toBe('10.1000/lacour');
     expect(o.result?.titleCheck).not.toBe('mismatched');
   });
 

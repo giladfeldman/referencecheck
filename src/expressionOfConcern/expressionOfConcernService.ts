@@ -23,12 +23,12 @@
  */
 
 import type { ReferenceInput } from '../types.js';
-import { isShortFormDoi, referenceDoi } from '../doi/doiShape.js';
+import { referenceDoi } from '../doi/doiShape.js';
+import { doiForLookup } from '../doi/shortDoi.js';
 import axios, { AxiosError } from 'axios';
 import { crossrefGet } from '../http/crossref.js';
 import { cleanDoiInput, doiIdentityKey, noticeDay } from '../util/normalize.js';
 import { sameDoi } from '../abstract/index.js';
-import { DOI_SHAPE } from '../util/normalize.js';
 import { europePmcDoiQuery, isJsonObject, readRecords } from '../util/unavailable.js';
 import { log } from '../util/log.js';
 
@@ -145,8 +145,9 @@ async function checkCrossrefForEOC(doi: string): Promise<EocSourceOutcome> {
     if (!data || typeof data !== 'object' || Array.isArray(data)) {
       return malformed('Crossref 200 without a work record');
     }
-    // A record of another work is no answer about this one (v0.4.0 consult, Sol B1).
-    if (DOI_SHAPE.test(doi) && !sameDoi(data.DOI, doi)) {
+    // A record of another work is no answer about this one (v0.4.0 consult, Sol B1). A record is checked whatever the input's shape (0.6.0: before, a
+    // non-DOI-shaped input took any record).
+    if (!sameDoi(data.DOI, doi)) {
       return malformed(`Crossref record is for another DOI (${String(data.DOI).slice(0, 80)})`);
     }
     // `updated-by` is read entry by entry (an entry must be a record with a type). A concern
@@ -308,20 +309,21 @@ const SOURCES: Array<{ name: string; check: (doi: string) => Promise<EocSourceOu
 export async function checkReferenceForEOCDetailed(
   reference: ReferenceInput
 ): Promise<EocReferenceResult> {
-  const doi = referenceDoi(reference);
+  const written = referenceDoi(reference);
 
   // No DOI is not a failure to check — there is nothing to look up. `complete`
   // stays true so a bibliography of DOI-less references is not reported as
   // partially checked; the CALLER decides whether such a reference is in scope.
-  if (!doi) {
+  if (!written) {
     return { issues: [], sourcesChecked: [], sourcesUnavailable: [], complete: true };
   }
-  // A shortDOI (`10/abc`) cannot be matched against the record a source returns, so no
-  // source can answer about it until it is expanded.
-  if (isShortFormDoi(doi)) {
+  // A shortDOI (`10/abc`) is expanded through doi.org first (0.6.0): a source's record could
+  // otherwise be another work's. One that cannot be expanded gets no answer from any source.
+  const { doi, unexpanded } = await doiForLookup(written);
+  if (unexpanded) {
     return {
       issues: [], sourcesChecked: [], complete: false,
-      sourcesUnavailable: SOURCES.map((s) => ({ source: s.name, reason: 'not_indexed' as const, detail: 'shortDOI not expanded' })),
+      sourcesUnavailable: SOURCES.map((s) => ({ source: s.name, ...unexpanded })),
     };
   }
 

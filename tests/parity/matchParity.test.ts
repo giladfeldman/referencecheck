@@ -85,7 +85,7 @@ describe('name and title parity across scripts and accents', () => {
 
 describe('DOI matcher: one reference, every way the surname and year are written', () => {
   const item = (family: string, year: number) => ({
-    DOI: '10.1/found', score: 90, title: ['Priming effects'], author: [{ family, given: 'K.' }],
+    DOI: '10.1000/found', score: 90, title: ['Priming effects'], author: [{ family, given: 'K.' }],
     published: { 'date-parts': [[year, 1, 1]] },
   });
   beforeEach(() => {
@@ -105,7 +105,7 @@ describe('DOI matcher: one reference, every way the surname and year are written
       ['Müller, K. (2019, March 3). Priming effects. J Psych, 1, 1-2.', 'Müller'],
     ];
     const bad: string[] = [];
-    for (const [text, fam] of cases) if ((await run(text, fam, 2019))?.doi !== '10.1/found') bad.push(`${text} / ${fam}`);
+    for (const [text, fam] of cases) if ((await run(text, fam, 2019))?.doi !== '10.1000/found') bad.push(`${text} / ${fam}`);
     expect(bad).toEqual([]);
   });
   it('rejects a wrong surname written with an accent (the check is not skipped)', async () => {

@@ -34,9 +34,11 @@ const httpError = (status?: number, code?: string, message = 'request failed') =
   return e;
 };
 
+// doi.org, for a shortDOI (0.6.0 expands one first): `10/abc12` is registered for 10.1234/abc12.
+const axiosHeadMock: any = jest.fn(async () => ({ status: 301, headers: { location: 'https://doi.org/10.1234/abc12' } }));
 jest.unstable_mockModule('axios', () => {
   const isAxiosError = (e: any) => !!e?.isAxiosError;
-  return { default: { get: axiosGetMock, isAxiosError }, isAxiosError };
+  return { default: { get: axiosGetMock, head: axiosHeadMock, isAxiosError }, isAxiosError };
 });
 jest.unstable_mockModule('../../src/http/crossref.js', () => ({ crossrefGet: crossrefGetMock }));
 
@@ -209,7 +211,7 @@ describe('a 200 that is not an answer is not a clean (the folds fixed in v0.4.0)
     '%s is read by the shared DOI shape (DOI-shaped: %s)',
     async (input, shaped) => {
       expect(DOI_SHAPE.test(input) || /^10\/[A-Za-z0-9._-]+$/.test(input)).toBe(shaped);
-      serve({ [input]: fixture('not-retracted.json') });
+      serve({ [input]: fixture('not-retracted.json'), '10.1234/abc12': fixture('not-retracted.json') });
       const r = await checkRetraction(input);
       expect(r.sourcesUnavailable.some((u: any) => u.reason === 'invalid_doi')).toBe(!shaped);
       expect(crossrefGetMock.mock.calls.length > 0).toBe(shaped);
@@ -563,13 +565,13 @@ describe('retracted-and-replaced is told apart only on recorded evidence', () =>
     // shape PeerJ preprints use onto a recorded retracted record.
     const body = clone(fixture('retraction/retracted-rw-jama.json'));
     body.data.message.relation = {
-      'is-replaced-by': [{ 'id-type': 'doi', id: '10.1/replacement', 'asserted-by': 'subject' }],
+      'is-replaced-by': [{ 'id-type': 'doi', id: '10.1000/replacement', 'asserted-by': 'subject' }],
     };
     serve({ [JAMA]: body, [JAMA_NOTICE]: fixture('retraction/jama-notice.json') });
     const r = await checkRetraction(JAMA);
     expect(r.replacement).toEqual({
       status: 'replaced',
-      replacementDOI: '10.1/replacement',
+      replacementDOI: '10.1000/replacement',
       evidence: ['crossref_is_replaced_by'],
     });
   });
@@ -578,9 +580,9 @@ describe('retracted-and-replaced is told apart only on recorded evidence', () =>
     const body = clone(fixture('retraction/retracted-rw-jama.json'));
     body.data.message.relation = {
       'is-replaced-by': [
-        { 'id-type': 'doi', id: '10.1/v2' },
-        { 'id-type': 'doi', id: '10.1/v3' },
-        { 'id-type': 'doi', id: '10.1/V2' },
+        { 'id-type': 'doi', id: '10.1000/v2' },
+        { 'id-type': 'doi', id: '10.1000/v3' },
+        { 'id-type': 'doi', id: '10.1000/V2' },
       ],
     };
     serve({ [JAMA]: body, [JAMA_NOTICE]: fixture('retraction/jama-notice.json') });

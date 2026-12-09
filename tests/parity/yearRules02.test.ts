@@ -67,13 +67,13 @@ describe('the DOI matcher accepts and rejects exactly as 0.2.x did', () => {
   const item = (year: number) => ({
     // No title: these references name other works, and 0.3.0's title check (not a year rule)
     // would reject the candidate; without a title it is not_comparable and only the year decides.
-    DOI: '10.1/found', score: 90, title: [], author: [{ family: 'Smith', given: 'J.' }],
+    DOI: '10.1000/found', score: 90, title: [], author: [{ family: 'Smith', given: 'J.' }],
     published: { 'date-parts': [[year, 1, 1]] },
   });
   it.each(REFS)('%j', async (text) => {
     for (const crossrefYear of [2015, 2011, 2020, 1859, 1998]) {
       axiosGetMock.mockResolvedValue({ status: 200, data: { message: { items: [item(crossrefYear)] } } });
-      const got = (await lib.findDOIFromReference(text))?.doi === '10.1/found';
+      const got = (await lib.findDOIFromReference(text))?.doi === '10.1000/found';
       const y = year02(text);
       const want = y === null || Math.abs(y - crossrefYear) <= 1;
       expect({ crossrefYear, accepted: got }).toEqual({ crossrefYear, accepted: want });

@@ -116,6 +116,7 @@ import { crossrefGet } from '../http/crossref.js';
 import type { MetadataCredentials } from '../http/credentials.js';
 import { cleanDoiInput, DOI_SHAPE, doiIdentityKey, formatDateParts, formatRawDateParts } from '../util/normalize.js';
 import { isShortFormDoi } from '../doi/doiShape.js';
+import { doiForLookup } from '../doi/shortDoi.js';
 import { DEFAULT_POLITE_EMAIL } from '../http/credentials.js';
 import { log } from '../util/log.js';
 import { isJsonObject } from '../util/unavailable.js';
@@ -683,7 +684,9 @@ function isWorkRecordFor(message: unknown, doi: string): message is Record<strin
   // A shortDOI cannot be compared with the full DOI on the record, so no record is known to be
   // its work (review round 2: before, any work record was accepted for one).
   if (isShortFormDoi(doi)) return false;
-  return !DOI_SHAPE.test(doi) || sameDoiLoose(String(message.DOI), doi);
+  // Whatever the input's shape, and only a string DOI (0.6.0: before, a non-DOI-shaped input took
+  // any record, and a DOI held in a list was read through String()).
+  return typeof message.DOI === 'string' && sameDoiLoose(message.DOI, doi);
 }
 
 /** The shared DOI shape (`DOI_SHAPE`) or a shortDOI: one reader for the whole library. */
@@ -795,8 +798,11 @@ export async function resolveCitingPublicationDate(
   citingDOI: string,
   creds?: MetadataCredentials
 ): Promise<CitingPublicationDate> {
-  // The same reader as the cited DOI: one input shape, one cleaner.
-  const clean = cleanDoiInput(citingDOI);
+  // The same reader as the cited DOI: one input shape, one cleaner; a shortDOI is expanded
+  // through doi.org first (0.6.0).
+  const looked = await doiForLookup(cleanDoiInput(citingDOI), creds);
+  if (looked.unexpanded) return { unavailable: looked.unexpanded };
+  const clean = looked.doi;
   if (!isDoiShaped(clean)) {
     return { unavailable: { reason: 'invalid_doi', detail: clean.slice(0, 80) } };
   }
@@ -1019,8 +1025,9 @@ function doiCandidatesFromNotes(notes: unknown): Array<{ forms: string[]; cued: 
   const introducer = /(?:(?:https?:\/\/|www\.)\S*|(?:dx\.)?doi\.org\/|\bdoi\s*:?\s*|[<("'\[])+$/i;
   let prevEnd = -1;
   let prevCued = false;
-  // Registrant digits as in the shared DOI_SHAPE (3 to 9); Crossref still confirms each candidate.
-  for (const m of notes.matchAll(/\b10\.\d{3,9}\/[^\s"<>,;]+/g)) {
+  // Registrant as in the shared DOI_SHAPE (3 to 9 digits, dotted subprefixes); Crossref still
+  // confirms each candidate.
+  for (const m of notes.matchAll(/\b10\.\d{3,9}(?:\.\d+)*\/[^\s"<>,;]+/g)) {
     const start = m.index ?? 0;
     const full = m[0].replace(/[.)\]]+$/, '');
     const forms = [full];
@@ -1139,8 +1146,8 @@ async function findReplacement(
       const id = typeof r?.id === 'string' ? cleanDoiInput(r.id) : '';
       if (String(r?.['id-type']).toLowerCase() === 'doi' && id && !sameDoiLoose(id, ownDOI)) {
         // A placeholder ("unavailable") is not a DOI: never bound as replacementDOI.
-        // Dotted subprefixes (10.1234.5/x) are DOIs too (review round 9).
-        if (!/^10\.\d+(?:\.\d+)*\/\S+$/u.test(id)) {
+        // The shared DOI_SHAPE: dotted subprefixes (10.1234.5/x) are DOIs too (review round 9).
+        if (!DOI_SHAPE.test(id)) {
           failures.push({ ok: false, reason: 'malformed_response', detail: 'is-replaced-by: id is not a DOI' });
         } else if (!ids.has(doiKey(id))) ids.set(doiKey(id), id);
       }
@@ -1178,7 +1185,7 @@ async function findReplacement(
             : []),
           ...rr.map((u) =>
             typeof u['target-doi'] === 'string'
-              ? u['target-doi'].replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, '')
+              ? cleanDoiInput(u['target-doi']) // the shared reader (0.6.0: was a regex of its own)
               : ''
           ),
         ].filter(Boolean);
@@ -1199,7 +1206,7 @@ async function findReplacement(
             if (w.ok && typeof w.value?.DOI === 'string') {
               resolved = true;
               if (!exclude.some((x) => sameDoiLoose(w.value.DOI, x))) {
-                confirmed.set(doiKey(w.value.DOI), w.value.DOI);
+                confirmed.set(doiKey(w.value.DOI), cleanDoiInput(w.value.DOI));
               }
               break;
             }
@@ -1286,7 +1293,11 @@ async function lookupRetraction(
   const { creds, sources = DEFAULT_RETRACTION_SOURCES } = options;
 
   // Clean DOI
-  const cleanDOI = cleanDoiInput(doi);
+  // A shortDOI is expanded through doi.org first (0.6.0); one that cannot be stays as written
+  // and every source reports why.
+  const looked = await doiForLookup(cleanDoiInput(doi), options.creds);
+  const cleanDOI = looked.doi;
+  const shortUnavailable = looked.unexpanded ?? { reason: 'not_indexed' as const, detail: 'shortDOI not expanded' };
   const sourcesChecked: RetractionSourceName[] = [];
   const sourcesUnavailable: RetractionSourceUnavailable[] = [];
 
@@ -1318,7 +1329,7 @@ async function lookupRetraction(
   // answer cannot be bound to a work (the record would name the full DOI, or none): no answer
   // until it is expanded, as for every other source (review round 3).
   if (sources.includes('openretractions') && isShortFormDoi(cleanDOI)) {
-    sourcesUnavailable.push({ source: 'openretractions', reason: 'not_indexed', detail: 'shortDOI not expanded' });
+    sourcesUnavailable.push({ source: 'openretractions', ...shortUnavailable });
   } else if (sources.includes('openretractions')) {
     try {
       const response = await axios.get(
@@ -1391,8 +1402,11 @@ async function lookupRetraction(
   }
 
   // Crossref — the primary source. Its `updated-by` relations relay Retraction
-  // Watch data as well as publisher deposits.
-  if (sources.includes('crossref')) {
+  // Watch data as well as publisher deposits. A shortDOI doi.org could not expand is not
+  // asked about (0.6.0): Crossref's record could be another work's.
+  if (sources.includes('crossref') && looked.unexpanded) {
+    sourcesUnavailable.push({ source: 'crossref', ...looked.unexpanded });
+  } else if (sources.includes('crossref')) {
     try {
       const crossrefResponse = await crossrefGet(
         `https://api.crossref.org/works/${encodeURIComponent(cleanDOI)}`,
@@ -1409,7 +1423,7 @@ async function lookupRetraction(
       } else if (crossrefResponse.status === 200 && isShortFormDoi(cleanDOI)) {
         // A shortDOI cannot be matched against the record: it could be another work's
         // (consult 2026-12-09). No answer until the shortDOI is expanded.
-        sourcesUnavailable.push({ source: 'crossref', reason: 'not_indexed', detail: 'shortDOI not expanded' });
+        sourcesUnavailable.push({ source: 'crossref', ...shortUnavailable });
       } else if (crossrefResponse.status === 200 && !isWorkRecordFor(message, cleanDOI)) {
         // Another work's record says nothing about this one (Sol B1).
         sourcesUnavailable.push({ source: 'crossref', reason: 'server_error', detail: `200 with the record of another DOI (${String(message.DOI).slice(0, 80)})` });

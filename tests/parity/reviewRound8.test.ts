@@ -89,10 +89,10 @@ describe('DOI matcher: surnames', () => {
   const accepts = async (text: string, family: string | string[]) => {
     const families = Array.isArray(family) ? family : [family];
     axiosGetMock.mockResolvedValue({ status: 200, data: { message: { items: [{
-      DOI: '10.1/found', score: 90, title: ['Priming effects'], author: families.map((f) => ({ family: f, given: givenNameFor(text, f) })),
+      DOI: '10.1000/found', score: 90, title: ['Priming effects'], author: families.map((f) => ({ family: f, given: givenNameFor(text, f) })),
       published: { 'date-parts': [[2015, 1, 1]] },
     }] } } });
-    return (await lib.findDOIFromReference(text))?.doi === '10.1/found';
+    return (await lib.findDOIFromReference(text))?.doi === '10.1000/found';
   };
   it.each([
     // a surname is a whole word, never a piece of another

@@ -108,8 +108,9 @@ describe('preprint', () => {
     expect(await lib.checkReferenceForPreprint(ref())).toEqual([]);
   });
   it('an unexpanded shortDOI, and nothing else to read: complete false', async () => {
+    axiosHeadMock.mockResolvedValue({ status: 404, headers: {} }); // doi.org: not registered
     const r = await lib.checkReferenceForPreprintDetailed({ id: 'r', raw_text: 'Smith (2020). A work.', doi: '10/abc' });
-    expect(r).toMatchObject({ complete: false, unavailable: { reason: 'not_indexed', detail: 'shortDOI not expanded' } });
+    expect(r).toMatchObject({ complete: false, unavailable: { reason: 'not_indexed', detail: 'shortDOI not expanded (not-registered)' } });
   });
   it('a failed Crossref lookup still yields to the reference\'s own preprint link (complete)', async () => {
     route([['api.crossref.org', () => { throw httpError(500); }]]);

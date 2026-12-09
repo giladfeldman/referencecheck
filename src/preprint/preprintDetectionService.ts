@@ -10,6 +10,8 @@ import { cleanDoiInput, DOI_SHAPE, formatDateParts, SHORT_DOI } from '../util/no
 import { sameDoi } from '../abstract/index.js';
 import { classifyRequestError, isJsonObject, isWebAddress, readRecords, relationDoi, type Unavailable } from '../util/unavailable.js';
 import { log } from '../util/log.js';
+import { referenceForLookup } from '../doi/shortDoi.js';
+import { referenceDoiCandidates } from '../doi/doiShape.js';
 
 /** The first usable web address, a page before a site's home page (round 14). */
 function pickWebAddress(ids: readonly string[]): string | undefined {
@@ -215,7 +217,10 @@ export async function checkReferenceForPreprint(reference: ReferenceInput): Prom
  * `complete: true` (nothing to look up); one whose only DOI is an unexpanded shortDOI
  * (`10/abc`) is `complete: false`.
  */
-export async function checkReferenceForPreprintDetailed(reference: ReferenceInput): Promise<PreprintReferenceResult> {
+export async function checkReferenceForPreprintDetailed(written: ReferenceInput): Promise<PreprintReferenceResult> {
+  // Every shortDOI the reference holds (doi, suggested_doi, a doi.org url) is expanded through
+  // doi.org first (0.6.0); before, a shortDOI was never looked up.
+  const { reference, unexpanded } = await referenceForLookup(written);
   const rawText = (reference as any).raw_text as string | undefined;
   const url = (reference as any).url as string | undefined;
   const { authorDoi, suggestedDoi } = preprintDois(reference);
@@ -274,7 +279,7 @@ export async function checkReferenceForPreprintDetailed(reference: ReferenceInpu
     const shortWritten = [reference.doi, (reference as any).url, (reference as any).suggested_doi]
       .some((v) => SHORT_DOI.test(cleanDoiInput(typeof v === 'string' ? v : undefined)));
     return shortWritten
-      ? { issues: [], complete: false, unavailable: { reason: 'not_indexed', detail: 'shortDOI not expanded' } }
+      ? { issues: [], complete: false, unavailable: unexpanded ?? { reason: 'not_indexed', detail: 'shortDOI not expanded' } }
       : done([]);
   }
   const server = detectKnownPreprintFromDoi(suggestedDoi);
@@ -291,13 +296,11 @@ export async function checkReferenceForPreprintDetailed(reference: ReferenceInpu
  * DOI it decides on and the DOI it reports are the same (v0.3.0 reviews 5 and 6).
  */
 export function preprintDois(reference: ReferenceInput): { authorDoi: string; suggestedDoi: string } {
-  const full = (v: unknown) => {
-    const d = cleanDoiInput(typeof v === 'string' ? v : undefined);
-    return DOI_SHAPE.test(d) ? d : '';
-  };
+  // The shared list (referenceDoiCandidates): the same fields, in the same order, as every check.
+  const candidates = referenceDoiCandidates(reference).filter((c) => DOI_SHAPE.test(c.doi));
   return {
-    authorDoi: full(reference.doi) || full((reference as any).url),
-    suggestedDoi: full((reference as any).suggested_doi),
+    authorDoi: candidates.find((c) => c.field !== 'suggested_doi')?.doi ?? '',
+    suggestedDoi: candidates.find((c) => c.field === 'suggested_doi')?.doi ?? '',
   };
 }
 

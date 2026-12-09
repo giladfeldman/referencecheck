@@ -19,10 +19,13 @@ import { isParticle } from './surnames.js';
  * run from 3 digits (10.231, 10.488, 10.978 and 10.979 are registered, checked against the
  * DOI handle server 2026-11-20) to 9. Before 0.3.0 two readers allowed 3 digits and two
  * required 4, so `10.231/x.` was well-formed to one and kept its full stop in the other.
+ * A registrant code may be subdivided (`10.5555.1/x`: the 10.5555.1 prefix is registered at
+ * the handle server, checked 2026-12-10); before 0.6.0 this shape rejected one while the
+ * relation, search and replacement readers each accepted it with a pattern of their own.
  */
-export const DOI_SHAPE = /^10\.\d{3,9}\/\S+$/;
+export const DOI_SHAPE = /^10\.\d{3,9}(?:\.\d+)*\/\S+$/;
 /** The start of a DOI: `10.<registrant>/`. */
-export const DOI_START = /^10\.\d{3,9}\//;
+export const DOI_START = /^10\.\d{3,9}(?:\.\d+)*\//;
 /**
  * The shortDOI shape (`10/<token>`, a shortdoi.org alias), the one copy every reader uses. Tokens
  * shortdoi.org issues are letters and digits (`10/gt3vmw`); the token starts with one, and `.`, `_`
@@ -33,8 +36,22 @@ export const SHORT_DOI = /^10\/[A-Za-z0-9][A-Za-z0-9._-]*$/;
 /** The start of a shortDOI: `10/` and the token's first character (see SHORT_DOI). */
 export const SHORT_DOI_START = /^10\/[A-Za-z0-9]/;
 
-/** Wrappers a DOI arrives in: resolver URLs (any scheme, dx./www.), bare host, `doi:` labels. */
-const DOI_WRAPPER = /^(?:(?:https?:\/\/)?(?:dx\.|www\.)?doi\.org\/|doi:\s*)/i;
+/**
+ * What a publisher page link leaves after a DOI: `/full`, `/fulltext`, `/pdf`, `/epdf`,
+ * `/abstract`, or a `.pdf` file ending (0.6.0 added `/fulltext` and `.pdf`, review 11 F3).
+ * Some registered DOIs end in one (10.58079/pdf), so it is never cut from a DOI as written:
+ * deduplication ignores it when comparing, and `doiForLookup` drops it only when doi.org says
+ * the DOI as written is not registered. The one definition of it in the library.
+ */
+export const PAGE_ENDING = /(?:\/(?:full|fulltext|pdf|epdf|abstract)|\.pdf)\/?$/iu;
+
+/**
+ * Wrappers a DOI arrives in: resolver URLs (any scheme, dx./www.), bare host, `doi:` labels.
+ * The label may also be written without its colon, `DOI 10.1007/...` (Springer's reference
+ * style), or with a space before it, `DOI : 10.x/y` (0.6.0: before, either stayed, and every
+ * lookup asked for "DOI 10.1007/..."). Without a colon it is a label only before `10.` or `10/`.
+ */
+const DOI_WRAPPER = /^(?:(?:https?:\/\/)?(?:dx\.|www\.)?doi\.org\/|doi\s*:\s*|doi\s+(?=10[./]))/i;
 /** A resolver link (not a `doi:` label): what follows the DOI is URL syntax. */
 const DOI_LINK = /^(?:https?:\/\/)?(?:dx\.|www\.)?doi\.org\//i;
 
@@ -46,7 +63,48 @@ const DOI_LINK = /^(?:https?:\/\/)?(?:dx\.|www\.)?doi\.org\//i;
  * shape checks downstream still see it and reject it.
  */
 export function cleanDoiInput(doi: string | null | undefined): string {
-  if (typeof doi !== 'string') return '';
+  return readDoi(doi).doi;
+}
+
+/** A DOI as every reader reads it (0.6.0, d-7023fe): one parse, so no reader splits it its own way. */
+export interface ParsedDoi {
+  /** `cleanDoiInput`'s reading. */
+  doi: string;
+  /** `doi` without its fragment (`splitDoiFragment`). */
+  base: string;
+  /** A `#...` the DOI was written with bare (a link's own fragment is already cut), or ''. */
+  fragment: string;
+  /** Written as a doi.org link (also inside a `doi:` label). */
+  link: boolean;
+  /** `full`: `DOI_SHAPE`; `short`: a shortDOI (`SHORT_DOI`); `malformed`: anything else written; `empty`: nothing. */
+  shape: 'full' | 'short' | 'malformed' | 'empty';
+}
+
+/**
+ * Parse a written DOI once: what `cleanDoiInput` reads, whether it was a link, its shape, and
+ * its fragment. `isMalformedDoi`, `isShortFormDoi`, deduplication's DOI comparison and
+ * `doiForLookup` all read it from here.
+ */
+export function parseDoi(input: string | null | undefined): ParsedDoi {
+  const { doi, link } = readDoi(input);
+  const { base, fragment } = splitDoiFragment(doi);
+  const shape = !doi ? 'empty' : DOI_SHAPE.test(doi) ? 'full' : SHORT_DOI.test(doi) ? 'short' : 'malformed';
+  return { doi, base, fragment, link, shape };
+}
+
+/**
+ * A DOI's `#...` part: from the first `#` that has a character after it. Some registered DOIs
+ * hold one (10.15475/dhz/kfn/1918/12/28#page-1); a final `#` (Wiley SICI DOIs end `CO;2-#`)
+ * is part of the DOI, never a fragment. One rule for deduplication and the lookups: before
+ * 0.6.0 they split `10.1/a#b#c` at different `#`s.
+ */
+export function splitDoiFragment(doi: string): { base: string; fragment: string } {
+  const at = doi.search(/#./u);
+  return at >= 0 ? { base: doi.slice(0, at), fragment: doi.slice(at) } : { base: doi, fragment: '' };
+}
+
+function readDoi(doi: string | null | undefined): { doi: string; link: boolean } {
+  if (typeof doi !== 'string') return { doi: '', link: false };
   let d = doi.trim();
   // Twice: "https://doi.org/doi:10.x/y" and "doi: https://doi.org/10.x/y" occur in
   // hand-built links. A link inside a label is still a link (v0.3.0 review 9).
@@ -88,7 +146,7 @@ export function cleanDoiInput(doi: string | null | undefined): string {
       d = stripLinkTail(stripCitationTail(d), rawQuery);
     }
   }
-  return d;
+  return { doi: d, link: isLink };
 }
 
 /**

@@ -1,5 +1,87 @@
 # Changelog
 
+## 0.6.0 — 2026-12-10
+
+DOI handling: every check now reads a reference's DOI the same way, and looks up the DOI the
+author meant. Before, a shortDOI, a DOI copied with a page ending, a DOI given only as a doi.org
+link, or a DOI written `DOI 10.x/y` was looked up as written (or not at all) and answered "no
+record", which several checks reported as clean.
+
+### Added
+- `doiForLookup(doi, creds?)` and `referenceForLookup(reference, creds?)`: the DOI every lookup
+  asks about. Every DOI-keyed check calls one first: retraction (and the citing paper's date),
+  expression of concern, open access, replies, preprint, OpenAlex, OpenCitations and the abstract
+  lookup.
+  - A shortDOI (`10/abc`) is expanded through doi.org. Before, only `validateDOI` expanded one;
+    every other check answered "shortDOI not expanded" and looked nothing up. One that cannot be
+    expanded is never sent to a source: each source reports an `UnexpandedShortDoi` reason
+    (`network` when doi.org was unreachable, `not_indexed` when no full DOI is behind it, with the
+    doi.org reason in `detail`), so the answer is "could not check", never "clean".
+    `fetchAbstract` throws for it; `fetchAbstracts` gives `invalid_doi`, or `error` when doi.org
+    was unreachable.
+  - A full DOI ending in a page ending or a `#...` fragment (`10.3389/x.01234/full`, copied from a
+    journal page) is looked up without it when doi.org's handle API says the DOI as written is not
+    registered and the DOI without it is. A registered DOI that ends in one (`10.58079/pdf`) is
+    kept. Before, every source was asked for the DOI as written and answered "no record".
+- `referenceDoiCandidates(reference)`: the DOIs a reference carries, in the order every check
+  reads them: `doi`, the DOI in a doi.org link in `url`, `suggested_doi`.
+- `parseDoi(input)` (`ParsedDoi`: `doi`, `base`, `fragment`, `link`, `shape`) and
+  `splitDoiFragment(doi)`: one parse that `isMalformedDoi`, `isShortFormDoi`, deduplication and
+  `doiForLookup` all read.
+- `PAGE_ENDING`: the page endings a copied publisher link leaves after a DOI (`/full`,
+  `/fulltext`, `/pdf`, `/epdf`, `/abstract`, `.pdf`).
+
+### Changed
+- `referenceDoi` reads a doi.org link in `url` between `doi` and `suggested_doi`. Before, the
+  replies, expression-of-concern, open-access and journal checks ignored it, so a reference whose
+  only DOI was in its link read as "no DOI" (checked, clean) in four checks of five; the preprint
+  check already read it.
+- `cleanDoiInput` removes a `DOI` label written without its colon before `10.` or `10/`
+  (`DOI 10.1007/...`, Springer's reference style) and `DOI : `. Before, the label stayed and every
+  lookup asked for "DOI 10.1007/...".
+- Deduplication: two references with the same shortDOI are `same` (before: no DOI relation); a
+  shortDOI beside a full DOI, or two different shortDOIs, still give `null`. `/fulltext` and `.pdf`
+  endings are ignored like `/full` and `/pdf`.
+- 10.64898 (openRxiv) is read as bioRxiv/medRxiv only in its dated suffix form
+  (`2026.10.07.757331`), like 10.1101. Before, any suffix matched, so `10.64898/abc1.def` and
+  `10.64898/abc1.ghi` read as versions of one preprint. All 90 10.64898 DOIs in four Crossref
+  samples have the dated form.
+- A DOI's `#...` is split at the first `#` followed by a character, by every reader (before,
+  deduplication and the lookups could split `10.1/a#b#c` differently).
+- `DOI_SHAPE` (and `DOI_START`) accept a subdivided registrant code (`10.5555.1/x`; 10.5555.1 is
+  a registered prefix). Before, `isMalformedDoi`, `referenceDoi` and deduplication rejected one
+  while the relation, search and replacement readers each accepted it by a pattern of their own,
+  which also took a 1- or 2-digit registrant (`10.1/x`); those readers now use `DOI_SHAPE`.
+- A DOI a source reports comes back cleaned (`cleanDoiInput`): a search result and a rejected
+  candidate (`findDOIFromReference*`), `validateDOI`'s `data.doi`, a replacement confirmed from
+  Retraction Watch notes, and OpenCitations' `citing` and `cited` (a `coci => ` prefix or a
+  `doi:` tag is no part of the DOI).
+- OpenCitations reads identifiers joined by a comma or semicolon (`doi:10.1/a,doi:10.1/b`,
+  `omid:br/1,doi:10.1/a`). Before, such a field was one token, so the row did not name the DOI
+  asked about and the citing work was dropped as unreadable.
+- A record of another DOI is no answer for any input, DOI-shaped or not (expression of concern,
+  replies, OpenAlex, `validateDOI`). Before, an input that was not DOI-shaped accepted any record.
+  `validateDOI` reads a record's DOI only when it is a string: a DOI held in a list was read
+  through `String()` and returned in `data.doi`.
+- `validateDOI` on a shortDOI that doi.org registers but whose full DOI is not found says both:
+  `shortDOI 10/abc is registered at doi.org as 10.x/y, but that DOI: ...`.
+
+### Decided (documented, behaviour unchanged)
+- A DOI written bare keeps a `?` followed by text with no `=` (`10.1000/abc?download`): a
+  registered DOI may hold `?`. A `key=value` query and a lone final `?` are cut.
+- An encoded `%23` in a doi.org link reads like a bare `#`: one fragment beside the plain DOI is
+  one work in deduplication.
+- Case beyond ASCII is kept: `10.20364/2015_THES_PÄDIATRIE` and `10.20364/2015_thes_pädiatrie`
+  are two DOIs, as at doi.org (measured: the upper-case form is not registered there). DataCite
+  and OpenAlex fold them; their record is then reported as a record of another DOI ("could not
+  check"), never as the work. Crossref and OpenRetractions answer 404 for either.
+
+### Consumer action
+- No call changes. A check that answered "shortDOI not expanded" now looks the work up, or says
+  why it could not (`unavailable.reason` `network` or `not_indexed`). Expect a few more
+  references checked where the DOI was a shortDOI, a page link or a doi.org `url`.
+- A shortDOI or a DOI with a page ending costs one or two extra requests to doi.org, cached.
+
 ## 0.5.0 — 2026-12-09
 
 "Could not check" is its own answer in every lookup. Before, a rate limit, a server error, a

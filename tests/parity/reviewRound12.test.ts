@@ -27,10 +27,10 @@ beforeEach(() => {
 
 const accepts = async (text: string, title: string, families: string[], year: number) => {
   axiosGetMock.mockResolvedValue({ status: 200, data: { message: { items: [{
-    DOI: '10.1/found', score: 90, title: [title], author: families.map((f) => ({ family: f, given: givenNameFor(text, f) })),
+    DOI: '10.1000/found', score: 90, title: [title], author: families.map((f) => ({ family: f, given: givenNameFor(text, f) })),
     published: { 'date-parts': [[year, 1, 1]] },
   }] } } });
-  return (await lib.findDOIFromReference(text))?.doi === '10.1/found';
+  return (await lib.findDOIFromReference(text))?.doi === '10.1000/found';
 };
 
 describe('one Vancouver author whose title starts like a name', () => {

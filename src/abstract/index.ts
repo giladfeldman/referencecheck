@@ -17,6 +17,7 @@
  */
 import axios from 'axios';
 import type { MetadataCredentials } from '../http/credentials.js';
+import { doiForLookup } from '../doi/shortDoi.js';
 import { DEFAULT_POLITE_EMAIL } from '../http/credentials.js';
 import { DOI_SHAPE, doiIdentityKey } from '../util/normalize.js';
 import { europePmcDoiQuery } from '../util/unavailable.js';
@@ -290,7 +291,11 @@ const SOURCE_FNS: Record<AbstractSource, SourceFn> = {
  * Throws only for an invalid DOI (a caller bug, not a data condition).
  */
 export async function fetchAbstract(doi: string, options: FetchAbstractOptions = {}): Promise<AbstractResult> {
-  const key = normalizeAbstractDoi(doi);
+  // A shortDOI is expanded through doi.org first (0.6.0); one that cannot be is no DOI to
+  // look up, and the error says why (not registered, or doi.org unreachable).
+  const looked = await doiForLookup(doi, options.credentials);
+  if (looked.unexpanded) throw new Error(`fetchAbstract: ${looked.unexpanded.detail}`);
+  const key = normalizeAbstractDoi(looked.doi);
   if (!key) throw new Error(`fetchAbstract: not a DOI: ${JSON.stringify(doi)}`);
   const sources = options.sources ?? ABSTRACT_SOURCES.filter(
     (s) => s !== 'semanticscholar' || !!options.credentials?.semanticScholarApiKey);
@@ -359,9 +364,11 @@ export async function fetchAbstracts(dois: string[], options: FetchAbstractOptio
   const out = new Map<string, AbstractResult>();
   const now = options.now ?? (() => new Date());
   for (const doi of dois) {
-    const key = normalizeAbstractDoi(doi);
+    // A shortDOI is expanded first (0.6.0): unreachable doi.org is an error, not a bad DOI.
+    const looked = await doiForLookup(doi, options.credentials);
+    const key = looked.unexpanded ? null : normalizeAbstractDoi(looked.doi);
     if (!key) {
-      out.set(doi, { doi, status: 'invalid_doi', abstract: null, source: null, title: null, year: null,
+      out.set(doi, { doi, status: looked.unexpanded?.reason === 'network' ? 'error' : 'invalid_doi', abstract: null, source: null, title: null, year: null,
         attempts: [], sourcesTried: [], shortAbstract: null, retrievedAt: now().toISOString() });
       continue;
     }

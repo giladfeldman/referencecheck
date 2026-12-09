@@ -19,6 +19,15 @@ import { describe, it, expect, jest, beforeEach } from '@jest/globals';
 
 const crossrefGetMock = jest.fn<any>();
 jest.unstable_mockModule('../../src/http/crossref.js', () => ({ crossrefGet: crossrefGetMock }));
+// doi.org: the shortDOI `10/abc` is not registered (0.6.0 expands a shortDOI first), so it
+// stays a shortDOI and the rule below reads it as no DOI. No request leaves the test.
+const axiosHeadMock = jest.fn<any>();
+const axiosGetMock = jest.fn<any>();
+jest.unstable_mockModule('axios', () => {
+  const isAxiosError = (e: any) => !!e?.isAxiosError;
+  const api = { head: axiosHeadMock, get: axiosGetMock, isAxiosError };
+  return { default: api, ...api };
+});
 const preprint = await import('../../src/preprint/preprintDetectionService.js');
 
 const J = '10.1016/j.cell.2020.01.001'; // journal article in Crossref
@@ -32,6 +41,10 @@ const PREFIX_SERVER: Record<string, string> = { [P]: 'PsyArXiv', [P2]: 'SSRN', '
 const httpError = (status: number) => Object.assign(new Error(`status ${status}`), { isAxiosError: true, response: { status }, toJSON: () => ({}) });
 
 beforeEach(() => {
+  axiosHeadMock.mockReset();
+  axiosHeadMock.mockRejectedValue(httpError(404));
+  axiosGetMock.mockReset();
+  axiosGetMock.mockRejectedValue(httpError(404));
   crossrefGetMock.mockReset();
   crossrefGetMock.mockImplementation(async (u: unknown) => {
     const doi = decodeURIComponent(String(u).split('/works/')[1]);

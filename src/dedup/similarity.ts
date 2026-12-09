@@ -1,7 +1,7 @@
 import { distance } from 'fastest-levenshtein';
 import type { ReferenceInput } from '../types.js';
 import type { DeduplicationConfig } from './types.js';
-import { DOI_SHAPE, doiIdentityKey, foldForMatch, parseName, splitAuthorList } from '../util/normalize.js';
+import { DOI_SHAPE, PAGE_ENDING, SHORT_DOI, doiIdentityKey, splitDoiFragment, foldForMatch, parseName, splitAuthorList } from '../util/normalize.js';
 import type { ParsedName } from '../util/normalize.js';
 import { doiWithoutVersion } from '../doi/doiShape.js';
 import {
@@ -375,24 +375,30 @@ export function scoreMetadataCompleteness(ref: ReferenceInput): number {
  * tool proposed, not one the author wrote, and a wrong suggestion must not force two
  * references into one (v0.3.0 review 3, decided).
  */
-function comparableDoi(ref: ReferenceInput): { base: string; fragment: string } | null {
+function comparableDoi(ref: ReferenceInput): { base: string; fragment: string; short?: true } | null {
   // The one DOI key (doiIdentityKey): ASCII case only, a repeated slash after the prefix folded.
   const whole = doiIdentityKey(ref.doi);
+  // A shortDOI is an alias of one full DOI that is not known here (expanding it needs doi.org):
+  // compared only with the same shortDOI (0.6.0, d-b3c4eb; before, two references with one
+  // shortDOI had no DOI relation at all).
+  if (SHORT_DOI.test(whole)) return { base: whole, fragment: '', short: true };
+  // Anything else that is not a DOI (no DOI, a malformed one) gives no relation: the metadata
+  // decides. That is the only reason this returns null.
   if (!DOI_SHAPE.test(whole)) return null;
   // A link's query and fragment are dropped by cleanDoiInput, for every reader. Written bare,
   // a "#..." is kept apart here: some registered DOIs hold one (10.15475/.../28#page-1 and
   // .../28#article-... are two DOIs), so two different fragments are two works, while one
   // fragment beside the plain DOI is one work (owner default, v0.3.0 round 11; review 8).
   // A final "#" (Wiley SICI DOIs end in "CO;2-#") is part of the DOI.
-  const at = whole.search(/#./);
-  let d = at >= 0 ? whole.slice(0, at) : whole;
-  const fragment = at >= 0 ? whole.slice(at) : '';
+  const split = splitDoiFragment(whole);
+  let d = split.base;
+  const fragment = split.fragment;
   // A publisher page ending ("10.3389/x.01234/full" copied from a journal page) is dropped
   // here only, for comparison: some registered DOIs end in one (10.58079/pdf), so lookups
   // keep it, and two references that differ only by it are one work.
   // Only when what remains is still a DOI: 10.58079/pdf is itself a DOI, and reading it as
   // "10.58079" left it with no DOI, so it merged with a work of another DOI (v0.3.0 review 9).
-  const withoutPage = d.replace(/\/(?:full|pdf|epdf|abstract)\/?$/, '');
+  const withoutPage = d.replace(PAGE_ENDING, '');
   if (DOI_SHAPE.test(withoutPage)) d = withoutPage;
   // A version suffix is dropped only for registrants that version that way (DOI_REGISTRANTS
   // in src/doi/registrants.ts); elsewhere `10.5555/a.v1` and `.v2` are two works.
@@ -405,6 +411,8 @@ function doiIdentity(ref1: ReferenceInput, ref2: ReferenceInput): 'same' | 'diff
   const d1 = comparableDoi(ref1);
   const d2 = comparableDoi(ref2);
   if (!d1 || !d2) return null;
+  // A shortDOI beside a full DOI, or two different shortDOIs, may still be one work.
+  if (d1.short || d2.short) return d1.short && d2.short && d1.base === d2.base ? 'same' : null;
   if (d1.base !== d2.base) return 'different';
   return d1.fragment === d2.fragment || !d1.fragment || !d2.fragment ? 'same' : 'different';
 }
@@ -417,7 +425,10 @@ function doiIdentity(ref1: ReferenceInput, ref2: ReferenceInput): 'same' | 'diff
  *    {@link SAME_DOI_CONTRADICTION} (another work's metadata under one DOI: a DOI copied onto
  *    the wrong reference). Not forced to 1; the weighted score decides;
  *  - `different`: both carry a DOI and they differ;
- *  - `null`: at least one carries no well-formed DOI.
+ *  - `null`: at least one carries no well-formed DOI, or a shortDOI (`10/abc`) is compared with
+ *    anything but the same shortDOI (a shortDOI is an alias of a full DOI not known here, so
+ *    it is neither the same as nor different from another DOI). Two references with one
+ *    shortDOI are `same` (0.6.0).
  */
 export type DoiRelation = 'same' | 'same-contradicted' | 'different' | null;
 

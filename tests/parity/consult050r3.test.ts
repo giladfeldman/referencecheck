@@ -123,26 +123,26 @@ describe('D: dates', () => {
 
 describe('A: DOI search candidates', () => {
   it('an unreadable candidate is recorded even when a later one is found', async () => {
-    search([{ score: 90 }, item('10.1/ok')]);
+    search([{ score: 90 }, item('10.1000/ok')]);
     const r = await lib.findDOIFromReferenceDetailed(SEARCH_REF);
     expect(r.status).toBe('found');
     expect(r.errors.join(' ')).toMatch(/unreadable candidate/);
   });
   it('an unreadable candidate beside only rejected ones is no answer, not "no match"', async () => {
-    search([{ score: 90 }, item('10.1/wrong', { author: [{ family: 'Zhang', given: 'Q.' }] })]);
+    search([{ score: 90 }, item('10.1000/wrong', { author: [{ family: 'Zhang', given: 'Q.' }] })]);
     expect((await lib.findDOIFromReferenceDetailed(SEARCH_REF)).status).toBe('lookup_failed');
   });
   it('a candidate whose author is not a list is skipped, not the end of the search', async () => {
-    search([item('10.1/bad', { author: {} }), item('10.1/ok')]);
+    search([item('10.1000/bad', { author: {} }), item('10.1000/ok')]);
     const r = await lib.findDOIFromReferenceDetailed(SEARCH_REF);
-    expect(r.result?.doi).toBe('10.1/ok');
+    expect(r.result?.doi).toBe('10.1000/ok');
   });
   it('a DOI whose prefix is not numeric is unreadable', async () => {
     search([item('10.nonnumeric/x')]);
     expect((await lib.findDOIFromReferenceDetailed(SEARCH_REF)).status).not.toBe('found');
   });
   it('a year that is not a number is not a year match', async () => {
-    search([item('10.1/ok', { published: { 'date-parts': [['garbage']] } })]);
+    search([item('10.1000/ok', { published: { 'date-parts': [['garbage']] } })]);
     const r = await lib.findDOIFromReferenceDetailed(SEARCH_REF);
     expect(r.result?.yearCheck ?? r.rejected[0]?.yearCheck).not.toBe('matched');
   });
@@ -314,7 +314,7 @@ describe('round 4 (consult 2026-12-09): regressions of the round-3 fixes', () =>
 describe('round 5 (consult 2026-12-09): regressions of the round-4 fixes', () => {
   it.each([
     ['a null row', [null]],
-    ['a row with no score', [{ DOI: '10.1/x' }]],
+    ['a row with no score', [{ DOI: '10.1000/x' }]],
   ])('DOI search: %s is unreadable, not below threshold', async (_n, items) => {
     search(items as unknown[]);
     const r = await lib.findDOIFromReferenceDetailed(SEARCH_REF);

@@ -8,6 +8,7 @@
  * works". The `...Detailed` functions say which it was; the plain ones keep their signatures.
  */
 
+import { doiForLookup } from '../doi/shortDoi.js';
 import axios from 'axios';
 import { cleanDoiInput, DOI_SHAPE, doiIdentityKey } from '../util/normalize.js';
 
@@ -21,14 +22,31 @@ function namesDoi(field: unknown, key: string): boolean {
   // The whole field first: a DOI may itself hold ";" or "," (SICI DOIs:
   // 10.1002/(SICI)...3.0.CO;2-O), so splitting on them first cut it (review round 3).
   if (doiIdentityKey(cleanDoiInput(field.trim())) === key) return true;
-  // Then each whitespace- or "=>"-separated token, a list separator at its end removed.
-  // A `doi:`-tagged token names one DOI and is compared whole (round 5). In an untagged token a
-  // ';' or ',' directly before another DOI ("10.1/a;10.1/b") separates two; one inside a DOI
-  // (SICI "...CO;2-O") is not followed by "10." and stays (round 4).
+  return fieldDois(field).some((t) => doiIdentityKey(t) === key);
+}
+
+/**
+ * The DOIs an OpenCitations field names, cleaned, in order. The field is split at whitespace
+ * and "=>", then at a ';' or ',' directly before another tagged identifier ("doi:10.1/a,doi:10.1/b",
+ * "omid:br/1,doi:10.1/a"; 0.6.0: a comma-joined tagged list was read as one token), or, in an
+ * untagged token, before another DOI ("10.1/a;10.1/b"). One inside a DOI (SICI "...CO;2-O") is followed by
+ * neither and stays (round 4). A list separator at a token's end is removed.
+ */
+function fieldDois(field: string): string[] {
   return field.split(/\s+|=>/u)
-    .flatMap((t) => (/^doi:/iu.test(t) ? [t] : t.split(/[;,](?=\s*10\.)/u)))
+    // A `doi:`-tagged token names one DOI, which may hold ';' ("doi:10.1/a;10.5/b" is one DOI,
+    // round 5): it is split only before another tag.
+    .flatMap((t) => t.split(/^doi:/iu.test(t) ? /[;,](?=\s*[a-z]+:)/iu : /[;,](?=\s*(?:10\.|[a-z]+:))/iu))
     .map((t) => cleanDoiInput(t.replace(/[;,]+$/u, '')))
-    .some((t) => DOI_SHAPE.test(t) && doiIdentityKey(t) === key);
+    .filter((t) => DOI_SHAPE.test(t));
+}
+
+/** The DOI to report for a `citing` or `cited` field: its first DOI, cleaned; else the field trimmed. */
+function reportedDoi(field: unknown): string {
+  if (typeof field !== 'string') return '';
+  const whole = cleanDoiInput(field.trim());
+  if (DOI_SHAPE.test(whole)) return whole;
+  return fieldDois(field)[0] ?? field.trim();
 }
 
 /** A reply that is not a full 200 (a 203, a 206 partial answer) is not an answer (review round 2). */
@@ -110,7 +128,10 @@ export async function getCitationCountDetailed(doi: string, creds?: MetadataCred
   const malformed = (detail: string): CitationCountLookup =>
     ({ count: null, complete: false, unavailable: { reason: 'malformed_response', detail } });
   try {
-    const cleanDOI = cleanDoiInput(doi);
+    // A shortDOI is expanded first (0.6.0): OpenCitations has no record of one, and its empty
+    // answer read as "no citations", complete.
+    const { doi: cleanDOI, unexpanded } = await doiForLookup(cleanDoiInput(doi), creds);
+    if (unexpanded) return { count: null, complete: false, unavailable: unexpanded };
     const url = `${OPENCITATIONS_API}/citation-count/${encodeURIComponent(cleanDOI)}`;
 
     const response = await axios.get(url, {
@@ -160,7 +181,8 @@ export async function getCitationCount(doi: string, creds?: MetadataCredentials)
  */
 export async function getCitingWorksDetailed(doi: string, creds?: MetadataCredentials): Promise<CitingWorksLookup> {
   try {
-    const cleanDOI = cleanDoiInput(doi);
+    const { doi: cleanDOI, unexpanded } = await doiForLookup(cleanDoiInput(doi), creds);
+    if (unexpanded) return { works: [], complete: false, unavailable: unexpanded };
     const response = await axios.get(`${OPENCITATIONS_API}/citations/${encodeURIComponent(cleanDOI)}`, {
       headers: { Accept: 'application/json', 'User-Agent': getOpenCitationsUserAgent(creds) },
       timeout: 10000,
@@ -182,8 +204,9 @@ export async function getCitingWorksDetailed(doi: string, creds?: MetadataCreden
         : { complete: true as const }),
       works: good.map((item: any) => ({
         oci: item.oci || '',
-        citing: item.citing || '',
-        cited: item.cited || '',
+        // Cleaned: a `coci => ` prefix, a `doi:` tag or a resolver link is not part of the DOI (0.6.0).
+        citing: reportedDoi(item.citing),
+        cited: reportedDoi(item.cited),
         creation: item.creation || '',
         timespan: item.timespan,
         journal_sc: item.journal_sc,

@@ -67,14 +67,14 @@ tag:
 ```jsonc
 // package.json
 "dependencies": {
-  "referencecheck": "github:giladfeldman/referencecheck#v0.5.0"
+  "referencecheck": "github:giladfeldman/referencecheck#v0.6.0"
 }
 ```
 
 or from the command line:
 
 ```bash
-npm install github:giladfeldman/referencecheck#v0.5.0
+npm install github:giladfeldman/referencecheck#v0.6.0
 ```
 
 npm clones the repository and runs the `prepare` script, which compiles `dist/` and copies the
@@ -180,7 +180,7 @@ are in **[docs/API.md](./docs/API.md)**.
 | Area | Functions |
 |---|---|
 | DOI validation and lookup | `validateDOI(doi, creds?)`, `validateMultipleDOIs(dois, creds?)`, `findDOIFromReference(referenceText, creds?)` |
-| DOI shape and shortDOIs | `isMalformedDoi(doi)`, `isShortFormDoi(doi)`, `expandShortDoi(doi, options?)`, `readExpansionTarget(location)`, `clearShortDoiCache()` |
+| DOI shape and shortDOIs | `isMalformedDoi(doi)`, `isShortFormDoi(doi)`, `expandShortDoi(doi, options?)`, `readExpansionTarget(location)`, `clearShortDoiCache()`, `doiForLookup(doi, creds?)`, `referenceForLookup(reference, creds?)` |
 | Retraction | `checkRetractionDetailed(doi, options?)` (preferred), `checkRetraction(doi, options?)`, `checkMultipleRetractions(dois, options?)`, `DEFAULT_RETRACTION_SOURCES`, `resolveCitingPublicationDate(citingDOI, creds?)`, `compareRetractionTiming(retractionDate, citing)`, `describeRetractionTiming(timing, retractionType?)` |
 | Expression of concern | `checkReferenceForEOCDetailed(reference)` (preferred), `checkReferenceForEOC(reference)`, `getEocSeverityCounts(issues)` |
 | Replies and errata | `checkReferenceForRepliesDetailed(reference)` (preferred), `checkReferenceForReplies(reference)`, `getRepliesSummary(issues)` |
@@ -237,7 +237,9 @@ checks.
   `not_found` are cached.
 - **shortDOI expansion:** `expandShortDoi` never returns a bare failure; `reason` is one of
   `expanded`, `not-short-form`, `not-registered`, `malformed`, `no-redirect`, `off-resolver`,
-  `unexpanded-target`, `network-error`.
+  `unexpanded-target`, `network-error`. Every DOI-keyed check expands a shortDOI first
+  (`doiForLookup`, `referenceForLookup`); one that cannot be expanded gives "could not check"
+  with an `UnexpandedShortDoi` reason (`network` or `not_indexed`), never a clean answer.
 
 ## Configuration
 
@@ -323,7 +325,7 @@ If you use referencecheck in research, please cite the software (see
 [CITATION.cff](./CITATION.cff)):
 
 > Feldman, G. (2026). *referencecheck: Reference-integrity checks for academic papers*
-> (Version 0.5.0) [Computer software]. https://github.com/giladfeldman/referencecheck
+> (Version 0.6.0) [Computer software]. https://github.com/giladfeldman/referencecheck
 
 Please also cite the data sources your results depend on (see [Method](#method)).
 
@@ -345,6 +347,6 @@ Versions released before 2026-11-06 were licensed under MIT and remain available
 
 **How to cite.** If you use this software in research, please cite it. GitHub's *Cite this repository* button (from [CITATION.cff](CITATION.cff)) gives APA and BibTeX. In APA style:
 
-> Feldman, G. (2026). *referencecheck: Reference-integrity checks for academic papers* (Version 0.5.0) [Computer software]. https://github.com/giladfeldman/referencecheck#readme
+> Feldman, G. (2026). *referencecheck: Reference-integrity checks for academic papers* (Version 0.6.0) [Computer software]. https://github.com/giladfeldman/referencecheck#readme
 
 <!-- license-citation:end -->

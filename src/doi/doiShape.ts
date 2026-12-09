@@ -8,7 +8,7 @@
  * while `validateDOI` accepted it — one input, two readings.
  */
 import type { ReferenceInput } from '../types.js';
-import { cleanDoiInput, DOI_SHAPE, SHORT_DOI } from '../util/normalize.js';
+import { cleanDoiInput, DOI_SHAPE, parseDoi } from '../util/normalize.js';
 import { doiRegistrant } from './registrants.js';
 
 /**
@@ -21,13 +21,9 @@ import { doiRegistrant } from './registrants.js';
  */
 export function isMalformedDoi(doi: string): boolean {
   if (typeof doi !== 'string') return true;
-  const d = cleanDoiInput(doi);
-  if (!d) return true;
-  // Standard DOI shape: '10.<registrant>/<suffix>' (suffix at least 1 char).
-  if (DOI_SHAPE.test(d)) return false;
-  // Short-DOI form: '10/<token>' (token at least 1 char).
-  if (SHORT_DOI.test(d)) return false;
-  return true;
+  // The shared parse: the full shape ('10.<registrant>/<suffix>') or a shortDOI ('10/<token>').
+  const { shape } = parseDoi(doi);
+  return shape !== 'full' && shape !== 'short';
 }
 
 /**
@@ -40,7 +36,7 @@ export function isMalformedDoi(doi: string): boolean {
  */
 export function isShortFormDoi(doi: string): boolean {
   if (typeof doi !== 'string') return false;
-  return SHORT_DOI.test(cleanDoiInput(doi));
+  return parseDoi(doi).shape === 'short';
 }
 
 /**
@@ -57,18 +53,38 @@ export function doiWithoutVersion(doi: string): string {
   return version ? doi.replace(version, '') : doi;
 }
 
+/** A doi.org resolver link (any scheme, `dx.`/`www.`, a root-dot host): the only `url` a DOI is read from. */
+const RESOLVER_URL = /^(?:https?:\/\/)?(?:dx\.|www\.)?doi\.org\.?\//iu;
+
 /**
- * The DOI a reference is checked under, cleaned (`cleanDoiInput`): the first of `doi` and
- * `suggested_doi` with the full DOI shape (`DOI_SHAPE`); else the first short DOI (`10/abc`);
- * else the first one written, so the lookup still runs and reports what it found; '' when
- * neither is written. When both are full DOIs, `doi` wins, even if they differ: what the
- * author wrote outranks a suggestion.
+ * The DOIs a reference carries, in the order every check reads them (0.6.0, d-cc5613): the
+ * `doi` field, then the DOI in a doi.org link in `url`, then `suggested_doi`. Each cleaned
+ * (`cleanDoiInput`); a field that is empty, or a `url` that is not a doi.org link, is left out.
+ * One list for every check: before 0.6.0 the preprint check read a doi.org `url` and the
+ * replies, expression-of-concern, open-access and journal checks did not, so a reference whose
+ * only DOI was in its link read as "no DOI" (checked, clean) in four checks of five.
+ */
+export function referenceDoiCandidates(
+  reference: Pick<ReferenceInput, 'doi' | 'suggested_doi' | 'url'>,
+): Array<{ field: 'doi' | 'url' | 'suggested_doi'; doi: string }> {
+  const url = typeof reference?.url === 'string' && RESOLVER_URL.test(reference.url.trim()) ? reference.url : undefined;
+  return ([['doi', reference?.doi], ['url', url], ['suggested_doi', reference?.suggested_doi]] as const)
+    .map(([field, v]) => ({ field, doi: cleanDoiInput(v) }))
+    .filter((c) => c.doi);
+}
+
+/**
+ * The DOI a reference is checked under, cleaned: the first of `referenceDoiCandidates` (`doi`,
+ * a doi.org `url`, `suggested_doi`) with the full DOI shape (`DOI_SHAPE`); else the first short
+ * DOI (`10/abc`); else the first one written, so the lookup still runs and reports what it
+ * found; '' when none is written. When two are full DOIs the earlier wins, even if they differ:
+ * what the author wrote outranks a suggestion.
  *
  * Before 0.3.0 every per-reference service read `reference.doi || reference.suggested_doi`:
  * a junk `doi` ("n/a") hid a valid `suggested_doi`, the junk was looked up, and its 404 read
- * as "nothing found" (final review 2026-11-20).
+ * as "nothing found" (final review 2026-11-20). Before 0.6.0 the `url` was not read here.
  */
-export function referenceDoi(reference: Pick<ReferenceInput, 'doi' | 'suggested_doi'>): string {
-  const written = [reference?.doi, reference?.suggested_doi].map((d) => cleanDoiInput(d)).filter((d) => d);
+export function referenceDoi(reference: Pick<ReferenceInput, 'doi' | 'suggested_doi' | 'url'>): string {
+  const written = referenceDoiCandidates(reference).map((c) => c.doi);
   return written.find((d) => DOI_SHAPE.test(d)) ?? written.find((d) => !isMalformedDoi(d)) ?? written[0] ?? '';
 }

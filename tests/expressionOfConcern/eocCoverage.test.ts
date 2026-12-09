@@ -51,11 +51,14 @@ const { checkReferenceForEOCDetailed, checkReferenceForEOC } =
 import { readFileSync } from 'node:fs';
 const fixture = (rel: string) => JSON.parse(readFileSync(`tests/fixtures/${rel}`, 'utf8'));
 
-const REF = { id: 'r1', raw_text: 'Smith, J. (2020).', doi: '10.1/abc' } as any;
+const REF = { id: 'r1', raw_text: 'Smith, J. (2020).', doi: '10.1000/abc' } as any;
 
 /** Crossref answers cleanly; PubMed has nothing indexed. */
 const bothClean = () => {
-  crossrefGetMock.mockResolvedValue({ data: { message: { type: 'journal-article' } } });
+  // The record of the DOI asked about: a record naming no DOI is no answer (0.6.0, for every input).
+  crossrefGetMock.mockImplementation(async (url: string) => ({
+    data: { message: { DOI: decodeURIComponent(url.split('/works/')[1] ?? ''), type: 'journal-article' } },
+  }));
   axiosGetMock.mockResolvedValue({ data: { resultList: { result: [] } } });
 };
 
@@ -184,9 +187,9 @@ describe('back-compatibility and scope', () => {
 
   it('uses suggested_doi when doi is absent', async () => {
     bothClean();
-    await checkReferenceForEOCDetailed({ id: 'r3', raw_text: 'x', suggested_doi: '10.9/zzz' } as any);
+    await checkReferenceForEOCDetailed({ id: 'r3', raw_text: 'x', suggested_doi: '10.9000/zzz' } as any);
     expect(crossrefGetMock).toHaveBeenCalledWith(
-      expect.stringContaining('10.9%2Fzzz'),
+      expect.stringContaining('10.9000%2Fzzz'),
       expect.anything(),
     );
   });

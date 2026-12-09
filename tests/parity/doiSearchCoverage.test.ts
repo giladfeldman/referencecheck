@@ -34,31 +34,31 @@ beforeEach(() => {
 
 describe('findDOIFromReferenceDetailed', () => {
   it('found: returns every CrossrefResult field, dates as ISO', async () => {
-    axiosGetMock.mockResolvedValue({ status: 200, data: { message: { items: [item('10.1/ok', 'Alder', 2019, 80)] } } });
+    axiosGetMock.mockResolvedValue({ status: 200, data: { message: { items: [item('10.1000/ok', 'Alder', 2019, 80)] } } });
     const out = await lib.findDOIFromReferenceDetailed(REF);
     expect(out.status).toBe('found');
     const { rawData, ...fields } = out.result;
     expect(fields).toEqual({
-      found: true, doi: '10.1/ok', title: 'Priming effects', authors: ['Alder, J.', 'Berg'],
+      found: true, doi: '10.1000/ok', title: 'Priming effects', authors: ['Alder, J.', 'Berg'],
       publishedDate: '2019-03-05', journal: 'Journal of Psychology', score: 80,
       // 0.3.0: how each check against the reference went
       authorCheck: 'matched', yearCheck: 'matched', titleCheck: 'matched',
     });
-    expect(rawData.DOI).toBe('10.1/ok');
+    expect(rawData.DOI).toBe('10.1000/ok');
   });
 
   it('no_match: counts every rejected candidate and every below-threshold one', async () => {
     axiosGetMock.mockResolvedValue({
       status: 200,
-      data: { message: { items: [item('10.1/low', 'Alder', 2019, 20), item('10.1/wrong-author', 'Zhang', 2019, 90), item('10.1/wrong-year', 'Alder', 2009, 90)] } },
+      data: { message: { items: [item('10.1000/low', 'Alder', 2019, 20), item('10.1000/wrong-author', 'Zhang', 2019, 90), item('10.1000/wrong-year', 'Alder', 2009, 90)] } },
     });
     const out = await lib.findDOIFromReferenceDetailed(REF);
     expect(out.status).toBe('no_match');
     expect(out.result).toBeNull();
     expect(out.belowScoreThreshold).toBe(1);
     expect(out.rejected.map((r: any) => [r.doi, r.stage, r.reason.split(':')[0]])).toEqual([
-      ['10.1/wrong-author', 'search', 'Author mismatch'],
-      ['10.1/wrong-year', 'search', 'Year mismatch'],
+      ['10.1000/wrong-author', 'search', 'Author mismatch'],
+      ['10.1000/wrong-year', 'search', 'Year mismatch'],
     ]);
   });
 
@@ -79,13 +79,13 @@ describe('findDOIFromReferenceDetailed', () => {
 
 describe('validateDOI returns every field, dates as ISO', () => {
   it('maps the Crossref record field by field', async () => {
-    axiosGetMock.mockResolvedValue({ status: 200, data: { message: item('10.1/validate-fields', 'Alder', 2019, 0) } });
-    const out = await lib.validateDOI('10.1/validate-fields');
+    axiosGetMock.mockResolvedValue({ status: 200, data: { message: item('10.1000/validate-fields', 'Alder', 2019, 0) } });
+    const out = await lib.validateDOI('10.1000/validate-fields');
     expect(out.valid).toBe(true);
     expect(out.source).toBe('crossref');
     const { rawData, ...fields } = out.data;
     expect(fields).toEqual({
-      found: true, doi: '10.1/validate-fields', title: 'Priming effects', authors: ['Alder, J.', 'Berg'],
+      found: true, doi: '10.1000/validate-fields', title: 'Priming effects', authors: ['Alder, J.', 'Berg'],
       publishedDate: '2019-03-05', journal: 'Journal of Psychology', score: 100,
     });
   });

@@ -153,6 +153,9 @@ export async function validateDOI(doi: string, creds?: MetadataCredentials): Pro
         if (!full.valid && typeof full.error === 'string' && full.error.startsWith('[')) {
           return { valid: true, source: 'resolver', data: { found: true, doi: expansion.doi, score: 50 } };
         }
+        // doi.org registered the alias, yet its full DOI is not found: say both (0.6.0: before,
+        // "invalid" alone hid that doi.org and Crossref disagree).
+        if (!full.valid) return { ...full, error: `shortDOI ${cleanDOI} is registered at doi.org as ${expansion.doi}, but that DOI: ${full.error ?? 'not found'}` };
         return full;
       }
       if (expansion.reason === 'not-registered' || expansion.reason === 'malformed') {
@@ -178,8 +181,10 @@ export async function validateDOI(doi: string, creds?: MetadataCredentials): Pro
         // source as unavailable, never as an invalid DOI (v0.3.0 review 12; it was a TypeError).
         return { valid: false, error: '[Crossref API] 200 without a work record' };
       }
-      // A record of another work does not make this DOI valid (v0.4.0 consult, Sol B1).
-      if (response.status === 200 && DOI_SHAPE.test(cleanDOI) && doiIdentityKey(String(message.DOI ?? '')) !== doiIdentityKey(cleanDOI)) {
+      // A record of another work does not make this DOI valid (v0.4.0 consult, Sol B1). Checked
+      // whatever the input's shape, and only a string DOI counts (0.6.0: before, a DOI held in a
+      // list was read through String() and returned as data.doi).
+      if (response.status === 200 && (typeof message.DOI !== 'string' || doiIdentityKey(message.DOI) !== doiIdentityKey(cleanDOI))) {
         return { valid: false, error: `[Crossref API] 200 with the record of another DOI (${String(message.DOI).slice(0, 80)})` };
       }
       if (response.status === 200) {
@@ -1346,7 +1351,8 @@ function checksOf(v: MatchValidation): Pick<MatchValidation, 'authorCheck' | 'ye
 function toCrossrefResult(message: any, score: number): CrossrefResult {
   return {
     found: true,
-    doi: message.DOI,
+    // Cleaned: a record may hold its DOI padded or as a link (0.6.0).
+    doi: cleanDoiInput(String(message.DOI ?? '')),
     title: message.title?.[0] || message['short-title']?.[0],
     authors: (Array.isArray(message.author) ? message.author : undefined)?.map((a: any) =>
       a.family ? `${a.family}${a.given ? `, ${a.given}` : ''}` : ''
@@ -1442,7 +1448,7 @@ async function findDOIFromSearchAPI(
         continue;
       }
       // An `author` present but not a list makes the candidate unreadable too (review round 3).
-      if (!item || typeof item !== 'object' || typeof item.score !== 'number' || (item.author != null && !Array.isArray(item.author)) || typeof item.DOI !== 'string' || !/^10\.\d+(?:\.\d+)*\/\S+$/u.test(cleanDoiInput(item.DOI))) {
+      if (!item || typeof item !== 'object' || typeof item.score !== 'number' || (item.author != null && !Array.isArray(item.author)) || typeof item.DOI !== 'string' || !DOI_SHAPE.test(cleanDoiInput(item.DOI))) {
         unreadable += 1;
         continue;
       }
@@ -1452,7 +1458,7 @@ async function findDOIFromSearchAPI(
       countNotComparable(outcome, matchValidation);
       if (!matchValidation.isValid) {
         log.debug(`DOI ${item.DOI} rejected (score: ${item.score}): ${matchValidation.reason}`);
-        outcome.rejected.push({ doi: item.DOI, stage: 'search', reason: matchValidation.reason ?? 'mismatch', ...checksOf(matchValidation) });
+        outcome.rejected.push({ doi: cleanDoiInput(item.DOI), stage: 'search', reason: matchValidation.reason ?? 'mismatch', ...checksOf(matchValidation) });
         continue;
       }
 

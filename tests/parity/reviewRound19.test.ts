@@ -38,11 +38,11 @@ beforeEach(() => {
 const SD = 'Sleep deprivation affects memory';
 const accepts = async (text: string, people: Array<[string, string]>, title = SD) => {
   axiosGetMock.mockResolvedValue({ status: 200, data: { message: { items: [{
-    DOI: '10.1/found', score: 90, title: [title],
+    DOI: '10.1000/found', score: 90, title: [title],
     author: people.map(([family, given]) => ({ family, given })),
     published: { 'date-parts': [[2014, 1, 1]] },
   }] } } });
-  return (await lib.findDOIFromReference(text))?.doi === '10.1/found';
+  return (await lib.findDOIFromReference(text))?.doi === '10.1000/found';
 };
 
 describe('the right record is accepted', () => {

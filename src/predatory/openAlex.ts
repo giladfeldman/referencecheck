@@ -2,11 +2,11 @@ import axios from 'axios';
 import type { OpenAlexSource, OpenAlexResult } from './types.js';
 import type { MetadataCredentials } from '../http/credentials.js';
 import { DEFAULT_POLITE_EMAIL } from '../http/credentials.js';
-import { cleanDoiInput, DOI_SHAPE, doiIdentityKey, foldForMatch } from '../util/normalize.js';
+import { cleanDoiInput, doiIdentityKey, foldForMatch } from '../util/normalize.js';
 import { sameDoi } from '../abstract/index.js';
 import { classifyRequestError, isJsonObject, type Unavailable } from '../util/unavailable.js';
 import { log } from '../util/log.js';
-import { isShortFormDoi } from '../doi/doiShape.js';
+import { doiForLookup } from '../doi/shortDoi.js';
 
 /** OpenAlex could not answer: `found: false` then means "unknown", never "not in OpenAlex". */
 function unavailableResult(u: Unavailable): OpenAlexResult {
@@ -138,10 +138,10 @@ export async function resolveOpenAlexByDOI(doi: string, creds?: MetadataCredenti
 
   try {
     // Clean DOI (remove https://doi.org/ prefix if present)
-    const cleanDOI = cleanDoiInput(doi);
-    // A shortDOI (`10/abc`) cannot be matched against the record OpenAlex returns, so the
-    // record could be another work's: no answer until the shortDOI is expanded.
-    if (isShortFormDoi(cleanDOI)) return unavailableResult({ reason: 'not_indexed', detail: 'shortDOI not expanded' });
+    // A shortDOI (`10/abc`) is expanded through doi.org first (0.6.0): OpenAlex's record could
+    // otherwise be another work's. One that cannot be expanded gets no answer.
+    const { doi: cleanDOI, unexpanded } = await doiForLookup(cleanDoiInput(doi), creds);
+    if (unexpanded) return unavailableResult(unexpanded);
     const email = getOpenAlexEmail(creds);
 
     // OpenAlex works endpoint - format: https://api.openalex.org/works/DOI:10.1234/example
@@ -165,8 +165,9 @@ export async function resolveOpenAlexByDOI(doi: string, creds?: MetadataCredenti
     if (!isJsonObject(work)) {
       return unavailableResult({ reason: 'malformed_response', detail: 'OpenAlex 200 without a work record' });
     }
-    // A record of another work is no answer about this one.
-    if (DOI_SHAPE.test(cleanDOI) && !sameDoi(work.doi, cleanDOI)) {
+    // A record of another work is no answer about this one. A record is checked whatever the input's shape (0.6.0: before, a
+    // non-DOI-shaped input took any record).
+    if (!sameDoi(work.doi, cleanDOI)) {
       return unavailableResult({ reason: 'malformed_response', detail: `OpenAlex record is for another DOI (${String(work.doi).slice(0, 80)})` });
     }
     {

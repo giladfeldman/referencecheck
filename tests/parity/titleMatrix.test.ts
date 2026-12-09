@@ -27,11 +27,11 @@ beforeEach(() => {
 const RECORD = 'Social norms and organizational behavior: A field study';
 const accepts = async (title: string) => {
   axiosGetMock.mockResolvedValue({ status: 200, data: { message: { items: [{
-    DOI: '10.1/found', score: 90, title: [RECORD],
+    DOI: '10.1000/found', score: 90, title: [RECORD],
     author: [{ family: 'Okafor', given: 'Zara' }],
     published: { 'date-parts': [[2014, 1, 1]] },
   }] } } });
-  return (await lib.findDOIFromReference(`Okafor, Z. (2014). ${title}. J Sleep Res.`))?.doi === '10.1/found';
+  return (await lib.findDOIFromReference(`Okafor, Z. (2014). ${title}. J Sleep Res.`))?.doi === '10.1000/found';
 };
 
 describe('a written variant of the same title is accepted', () => {

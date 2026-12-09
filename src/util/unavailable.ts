@@ -1,4 +1,4 @@
-import { cleanDoiInput } from './normalize.js';
+import { cleanDoiInput, DOI_SHAPE } from './normalize.js';
 /**
  * "Could not check" as a value of its own.
  *
@@ -118,8 +118,8 @@ export function isWebAddress(link: string): boolean {
   return true;
 }
 
-/** A DOI as a relation id may carry it: `10.` + a registrant (dotted subprefixes allowed) + `/`. */
-const RELATION_DOI = /^10\.\d+(?:\.\d+)*\/\S+$/u;
+/** A DOI as a relation id may carry it: the shared `DOI_SHAPE` (dotted subprefixes allowed). */
+const RELATION_DOI = DOI_SHAPE;
 
 /**
  * The first relation entry declared a DOI (`id-type: doi`) whose cleaned id is DOI-shaped, as

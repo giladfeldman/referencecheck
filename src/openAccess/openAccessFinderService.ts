@@ -4,7 +4,8 @@
  */
 
 import type { ReferenceInput } from '../types.js';
-import { isShortFormDoi, referenceDoi } from '../doi/doiShape.js';
+import { referenceDoi } from '../doi/doiShape.js';
+import { doiForLookup } from '../doi/shortDoi.js';
 import axios from 'axios';
 import { sameDoi } from '../abstract/index.js';
 import { DEFAULT_POLITE_EMAIL, type MetadataCredentials } from '../http/credentials.js';
@@ -128,10 +129,10 @@ export async function checkReferenceForOpenAccessDetailed(
   reference: ReferenceInput,
   creds?: MetadataCredentials,
 ): Promise<OpenAccessReferenceResult> {
-  const doi = referenceDoi(reference);
-  if (!doi) return { issues: [], complete: true };
-  // A shortDOI cannot be matched against Unpaywall's record: no answer until it is expanded.
-  if (isShortFormDoi(doi)) return { issues: [], complete: false, unavailable: { reason: 'not_indexed', detail: 'shortDOI not expanded' } };
+  if (!referenceDoi(reference)) return { issues: [], complete: true };
+  // A shortDOI is expanded through doi.org (0.6.0); one that cannot be gets no answer.
+  const { doi, unexpanded } = await doiForLookup(referenceDoi(reference), creds);
+  if (unexpanded) return { issues: [], complete: false, unavailable: unexpanded };
   const answer = await checkOpenAccessStatus(doi, creds);
   if ('unavailable' in answer) return { issues: [], complete: false, unavailable: answer.unavailable };
   return { issues: answer.issue ? [answer.issue] : [], complete: true };

@@ -4,9 +4,10 @@
  */
 
 import type { ReferenceInput } from '../types.js';
-import { isShortFormDoi, referenceDoi } from '../doi/doiShape.js';
+import { referenceDoi } from '../doi/doiShape.js';
+import { doiForLookup } from '../doi/shortDoi.js';
 import { crossrefGet } from '../http/crossref.js';
-import { cleanDoiInput, DOI_SHAPE, doiIdentityKey, noticeDay } from '../util/normalize.js';
+import { cleanDoiInput, doiIdentityKey, noticeDay } from '../util/normalize.js';
 import { sameDoi } from '../abstract/index.js';
 import { classifyRequestError, isJsonObject, readRecords, relationDoi, type Unavailable, type UnavailableReason } from '../util/unavailable.js';
 import { log } from '../util/log.js';
@@ -60,8 +61,9 @@ async function checkForReplies(doi: string): Promise<RepliesReferenceResult> {
     const data = response.data?.message;
     if (!isJsonObject(data)) return malformedReplies('Crossref 200 without a work record');
     // A record of another work, or a present field of the wrong shape, is no answer: before
-    // 0.5.0 each read as "no replies" (v0.4.0 consult, Sol B1/B4).
-    if (DOI_SHAPE.test(doi) && !sameDoi(data.DOI, doi)) {
+    // 0.5.0 each read as "no replies" (v0.4.0 consult, Sol B1/B4). A record is checked whatever the input's shape (0.6.0: before, a
+    // non-DOI-shaped input took any record).
+    if (!sameDoi(data.DOI, doi)) {
       return malformedReplies(`Crossref record is for another DOI (${String(data.DOI).slice(0, 80)})`);
     }
     // Each list is read entry by entry: an entry that is not a record with its key field
@@ -216,10 +218,10 @@ export async function checkReferenceForReplies(reference: ReferenceInput): Promi
  * signature can tell them apart. No DOI is not a failure to check: `complete` stays true.
  */
 export async function checkReferenceForRepliesDetailed(reference: ReferenceInput): Promise<RepliesReferenceResult> {
-  const doi = referenceDoi(reference);
-  if (!doi) return { issues: [], complete: true };
-  // A shortDOI cannot be matched against the record Crossref returns: no answer until expanded.
-  if (isShortFormDoi(doi)) return { issues: [], complete: false, unavailable: { reason: 'not_indexed', detail: 'shortDOI not expanded' } };
+  if (!referenceDoi(reference)) return { issues: [], complete: true };
+  // A shortDOI is expanded through doi.org (0.6.0); one that cannot be gets no answer.
+  const { doi, unexpanded } = await doiForLookup(referenceDoi(reference));
+  if (unexpanded) return { issues: [], complete: false, unavailable: unexpanded };
   return checkForReplies(doi);
 }
 

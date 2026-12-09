@@ -152,11 +152,11 @@ describe('review 12 round 2: a field is read from the reply, never defaulted', (
 interface Rec { title: string; authors: Array<[string, string]>; year: number }
 const accepts = async (reference: string, rec: Rec) => {
   axiosGetMock.mockResolvedValue({ status: 200, data: { message: { items: [{
-    DOI: '10.1/found', score: 90, title: [rec.title], subtitle: [],
+    DOI: '10.1000/found', score: 90, title: [rec.title], subtitle: [],
     author: rec.authors.map(([family, given]) => ({ family, given })),
     published: { 'date-parts': [[rec.year, 1, 1]] },
   }] } } });
-  return (await lib.findDOIFromReference(reference))?.doi === '10.1/found';
+  return (await lib.findDOIFromReference(reference))?.doi === '10.1000/found';
 };
 const SMITH: Array<[string, string]> = [['Smith', 'John']];
 

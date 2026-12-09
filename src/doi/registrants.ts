@@ -69,8 +69,11 @@ export const DOI_REGISTRANTS: ReadonlyArray<DoiRegistrant> = [
   // 0.2.x); deduplication drops the endings listed in BIORXIV_VERSION.
   { prefix: /^10\.1101\/(?:\d{4}\.\d{2}\.\d{2}\.\d+|\d{6,})/i, server: 'bioRxiv/medRxiv', version: BIORXIV_VERSION },
   // bioRxiv/medRxiv deposit new preprints under 10.64898 (openRxiv); every one of its
-  // 453,106 Crossref works is posted-content (type facet, 2026-11-18).
-  { prefix: /^10\.64898\//i, server: 'bioRxiv/medRxiv', version: BIORXIV_VERSION },
+  // 453,106 Crossref works is posted-content (type facet, 2026-11-18). Only the dated suffix
+  // form, as for 10.1101: all 90 10.64898 DOIs in four Crossref samples (2026-12-09) are
+  // "2026.10.07.757331"; before 0.6.0 any suffix matched, so 10.64898/abc1.def and
+  // 10.64898/abc1.ghi read as versions of one preprint.
+  { prefix: /^10\.64898\/\d{4}\.\d{2}\.\d{2}\.\d+/i, server: 'bioRxiv/medRxiv', version: BIORXIV_VERSION },
   { prefix: /^10\.48550\/arxiv\./i, server: 'arXiv' },
   { prefix: /^10\.20944\/preprints/i, server: 'Preprints.org', version: /\.v\d+$/i },
   { prefix: /^10\.21203\/rs\./i, server: 'Research Square', version: /\/v\d+$/i },

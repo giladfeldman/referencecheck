@@ -28,11 +28,11 @@ beforeEach(() => {
 
 const accepts = async (text: string, title: string, authors: string[]) => {
   axiosGetMock.mockResolvedValue({ status: 200, data: { message: { items: [{
-    DOI: '10.1/found', score: 90, title: [title],
+    DOI: '10.1000/found', score: 90, title: [title],
     author: authors.map((a) => ({ family: a, given: givenNameFor(text, a) })),
     published: { 'date-parts': [[2014, 1, 1]] },
   }] } } });
-  return (await lib.findDOIFromReference(text))?.doi === '10.1/found';
+  return (await lib.findDOIFromReference(text))?.doi === '10.1000/found';
 };
 const T = 'Sleep and memory in older adults';
 const tail = `${T}. J Sleep Res. 2014;1:1-9.`;
