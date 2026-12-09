@@ -9,7 +9,7 @@
  */
 
 import axios from 'axios';
-import { cleanDoiInput } from '../util/normalize.js';
+import { cleanDoiInput, doiIdentityKey } from '../util/normalize.js';
 import { DEFAULT_POLITE_EMAIL, type MetadataCredentials } from '../http/credentials.js';
 import { classifyRequestError, isJsonObject, type Unavailable } from '../util/unavailable.js';
 import { log } from '../util/log.js';
@@ -106,9 +106,9 @@ export async function getCitationCountDetailed(doi: string, creds?: MetadataCred
     const count = recordCount(data);
     return count === null ? malformed('OpenCitations 200 without a readable count') : { count, complete: true };
   } catch (error: unknown) {
-    // A 404 is OpenCitations' answer: it holds no record of this DOI.
-    const unavailable = classifyRequestError(error, 'answer');
-    if (!unavailable) return { count: null, complete: true };
+    // OpenCitations answers an unknown DOI with 200 `[{"count":"0"}]`; its 404 means the
+    // route does not exist (measured 2026-12-09), so a 404 is never an answer about the work.
+    const unavailable = classifyRequestError(error, 'route') ?? { reason: 'http_error' as const };
     if (unavailable.reason !== 'timeout') log.warn(`OpenCitations error for ${doi}:`, unavailable.reason, unavailable.detail ?? '');
     return { count: null, complete: false, unavailable };
   }
@@ -124,8 +124,9 @@ export async function getCitationCount(doi: string, creds?: MetadataCredentials)
 }
 
 /**
- * List of citing works for a DOI, with coverage. A 404 or an empty list is "none recorded"; a
- * failure, or a 200 that is not a list of records, is `complete: false`.
+ * List of citing works for a DOI, with coverage. An empty list is "none recorded"; a failure,
+ * a 404 (OpenCitations' "no such route"), or a 200 that is not a list of records citing THIS
+ * DOI, is `complete: false`.
  */
 export async function getCitingWorksDetailed(doi: string, creds?: MetadataCredentials): Promise<CitingWorksLookup> {
   try {
@@ -138,6 +139,11 @@ export async function getCitingWorksDetailed(doi: string, creds?: MetadataCreden
     const data = response.data;
     if (!Array.isArray(data) || data.some((item) => !isJsonObject(item))) {
       return { works: [], complete: false, unavailable: { reason: 'malformed_response', detail: 'OpenCitations 200 without a list of records' } };
+    }
+    // Each row must cite the DOI asked about (the live rows carry it as a bare DOI).
+    const key = doiIdentityKey(cleanDOI);
+    if (data.some((item: any) => typeof item.cited !== 'string' || doiIdentityKey(item.cited) !== key)) {
+      return { works: [], complete: false, unavailable: { reason: 'malformed_response', detail: 'OpenCitations row that does not cite this DOI' } };
     }
     return {
       works: data.map((item: any) => ({
@@ -152,8 +158,7 @@ export async function getCitingWorksDetailed(doi: string, creds?: MetadataCreden
       complete: true,
     };
   } catch (error: unknown) {
-    const unavailable = classifyRequestError(error, 'answer');
-    if (!unavailable) return { works: [], complete: true };
+    const unavailable = classifyRequestError(error, 'route') ?? { reason: 'http_error' as const };
     log.warn(`OpenCitations citing works check failed for ${doi}:`, unavailable.reason, unavailable.detail ?? '');
     return { works: [], complete: false, unavailable };
   }

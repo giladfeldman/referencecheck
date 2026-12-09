@@ -26,18 +26,43 @@ export interface Unavailable {
 /**
  * Classify a thrown request error. `on404` says what a 404 means for this source: `'answer'`
  * when the source is the authority for the question (a 404 is a definitive "no", and `null` is
- * returned), `'not_indexed'` when the 404 only says the source does not know the identifier.
+ * returned), `'not_indexed'` when the 404 only says the source does not know the identifier,
+ * `'route'` when the source answers an unknown work with a 200 and its 404 only says the
+ * route does not exist (OpenCitations: "the operation requested does not exist").
+ *
+ * `answerIf`, with `'answer'`: a 404 is the source's "no" only when its body passes this test
+ * (OpenAlex answers an unknown DOI with a JSON 404; an HTML 404 from a proxy is no answer).
  */
-export function classifyRequestError(error: unknown, on404: 'answer' | 'not_indexed'): Unavailable | null {
+export function classifyRequestError(
+  error: unknown,
+  on404: 'answer' | 'not_indexed' | 'route',
+  answerIf?: (body: unknown) => boolean,
+): Unavailable | null {
   const err = error as any;
   const status: unknown = err?.response?.status;
-  if (status === 404) return on404 === 'answer' ? null : { reason: 'not_indexed', detail: '404' };
+  if (status === 404) {
+    if (on404 === 'not_indexed') return { reason: 'not_indexed', detail: '404' };
+    if (on404 === 'route') return { reason: 'http_error', detail: '404 (no such route)' };
+    if (answerIf && !answerIf(err?.response?.data)) return { reason: 'http_error', detail: '404 that is not the source answering' };
+    return null;
+  }
   if (status === 429) return { reason: 'rate_limited', detail: '429' };
   if (typeof status === 'number' && status >= 500) return { reason: 'server_error', detail: String(status) };
   if (typeof status === 'number') return { reason: 'http_error', detail: String(status) };
   const message = typeof err?.message === 'string' ? err.message : String(error);
   if (err?.code === 'ECONNABORTED' || err?.code === 'ETIMEDOUT' || /timeout/i.test(message)) return { reason: 'timeout' };
   return { reason: 'network', detail: typeof err?.code === 'string' ? err.code : message };
+}
+
+/**
+ * Read a list field of a record (`updated-by`, `relation.has-preprint`): absent is an empty
+ * list; a list of JSON objects is read; anything else (a bare object, `[null]`, a string) is
+ * `null`, which the caller reports as `malformed_response` rather than reading as "none".
+ */
+export function readRecordList(value: unknown): Record<string, any>[] | null {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value) || value.some((entry) => !isJsonObject(entry))) return null;
+  return value as Record<string, any>[];
 }
 
 /** A body that is a JSON object (not an array, not a string of HTML). */

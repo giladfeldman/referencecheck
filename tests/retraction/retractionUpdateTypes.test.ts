@@ -235,7 +235,9 @@ describe('a Crossref 404 is not a clean bill of health', () => {
     // The API's own 404 is a JSON body; an HTML 404 from a parked host is not an answer
     // (v0.3.0 review 12, tests/parity/review12Answers.test.ts).
     const notIndexed = httpError(404);
-    notIndexed.response.data = { message: 'not found' };
+    // Revised 2026-12-09 (consult round 1): only a 404 body that answers about a work (a boolean
+    // `retracted` or a `doi`) is OpenRetractions' "not in this index"; a bare message is a gateway's.
+    notIndexed.response.data = { retracted: false };
     axiosGetMock.mockRejectedValue(notIndexed);
     crossrefGetMock.mockResolvedValue(fixture('not-retracted.json'));
 

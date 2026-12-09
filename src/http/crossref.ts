@@ -7,8 +7,10 @@ import axios, { AxiosRequestConfig, AxiosResponse } from 'axios';
 import { formatError } from '../util/formatError.js';
 import type { MetadataCredentials } from './credentials.js';
 import { DEFAULT_POLITE_EMAIL } from './credentials.js';
-import { cleanDoiInput, DOI_SHAPE, foldForMatch, formatDateParts } from '../util/normalize.js';
+import { cleanDoiInput, DOI_SHAPE, doiIdentityKey, foldForMatch, formatDateParts } from '../util/normalize.js';
 import { log } from '../util/log.js';
+import { expandShortDoi } from '../doi/shortDoi.js';
+import { isShortFormDoi } from '../doi/doiShape.js';
 import {
   NAME_PARTICLES, crossScript, looseSurnameMatch, sameSurname, scriptOf, scriptsComparable,
 } from '../util/surnames.js';
@@ -33,7 +35,6 @@ export interface CrossrefResult {
 }
 
 const CROSSREF_API = 'https://api.crossref.org/works';
-const SIMPLE_TEXT_QUERY_API = 'https://doi.crossref.org/simpleTextQuery';
 
 /** In-memory DOI validation cache (SP3). Avoids re-fetching the same DOI across re-uploads/re-processes within one worker session. */
 const doiValidationCache = new Map<string, { result: any; timestamp: number }>();
@@ -138,8 +139,21 @@ export async function validateDOI(doi: string, creds?: MetadataCredentials): Pro
     // Clean DOI (remove https://doi.org/ prefix if present)
     const cleanDOI = cleanDoiInput(doi);
 
-    // Check in-memory cache first (SP3)
-    const cacheKey = cleanDOI.toLowerCase();
+    // A shortDOI (`10/abc`) is validated by its expansion. Crossref answers 404 for it, and
+    // doi.org redirects it to doi.org/<full DOI>, which the resolver fallback below does not
+    // take as proof (it must leave doi.org): before 0.5.0 that fallback accepted any 3xx, so
+    // the shortDOI passed; in 0.5.0 as first built it was rejected (consult 2026-12-09).
+    if (isShortFormDoi(cleanDOI)) {
+      const expansion = await expandShortDoi(cleanDOI, { creds });
+      if (expansion.expanded && expansion.doi) return validateDOI(expansion.doi, creds);
+      if (expansion.reason === 'not-registered' || expansion.reason === 'malformed') {
+        return { valid: false, error: `shortDOI ${expansion.reason === 'malformed' ? 'is malformed' : 'is not registered'}` };
+      }
+      return { valid: false, error: `[DOI resolver] shortDOI not expanded (${expansion.reason}${expansion.error ? `: ${expansion.error}` : ''})` };
+    }
+
+    // Check in-memory cache first (SP3); one key per DOI (doiIdentityKey).
+    const cacheKey = doiIdentityKey(cleanDOI);
     const cached = doiValidationCache.get(cacheKey);
     if (cached && Date.now() - cached.timestamp < DOI_CACHE_TTL_MS) {
       return cached.result;
@@ -156,8 +170,7 @@ export async function validateDOI(doi: string, creds?: MetadataCredentials): Pro
         return { valid: false, error: '[Crossref API] 200 without a work record' };
       }
       // A record of another work does not make this DOI valid (v0.4.0 consult, Sol B1).
-      const doiKey = (x: unknown) => cleanDoiInput(String(x ?? '')).toLowerCase().replace(/\/{2,}/g, '/');
-      if (response.status === 200 && DOI_SHAPE.test(cleanDOI) && doiKey(message.DOI) !== doiKey(cleanDOI)) {
+      if (response.status === 200 && DOI_SHAPE.test(cleanDOI) && doiIdentityKey(String(message.DOI ?? '')) !== doiIdentityKey(cleanDOI)) {
         return { valid: false, error: `[Crossref API] 200 with the record of another DOI (${String(message.DOI).slice(0, 80)})` };
       }
       if (response.status === 200) {
@@ -1269,7 +1282,8 @@ function validateDOIMatch(rawReferenceText: string, crossrefResult: any): MatchV
 /** Why a Crossref candidate was not accepted as a reference's DOI. */
 export interface RejectedDoiCandidate {
   doi: string;
-  stage: 'simple_text_query' | 'search';
+  /** The stage that proposed the candidate: the Crossref search (the only stage since 0.5.0). */
+  stage: 'search';
   reason: string;
   /** The three checks, when the candidate was checked (absent for "DOI did not validate"). */
   authorCheck?: DoiMatchCheck;
@@ -1334,8 +1348,8 @@ function toCrossrefResult(message: any, score: number): CrossrefResult {
 }
 
 /**
- * Find DOI from reference text using Crossref Simple Text Query
- * Now with improved validation to prevent false matches.
+ * Find the DOI of a free-text reference with the Crossref search, each candidate checked
+ * against the reference (authors, year, title) to prevent false matches.
  * Returns null for every kind of miss; use {@link findDOIFromReferenceDetailed} to tell
  * "no DOI matched" from "could not search".
  */
@@ -1363,66 +1377,9 @@ export async function findDOIFromReferenceDetailed(
     return outcome;
   }
 
-  try {
-    // Try Simple Text Query API first (most accurate for full references)
-    // Note: simpleTextQuery is a different host (doi.crossref.org) and rarely
-    // returns 429 in practice, but we still send the polite-pool UA.
-    const response = await axios.post(
-      SIMPLE_TEXT_QUERY_API,
-      new URLSearchParams({ query: referenceText }),
-      {
-        headers: {
-          'Content-Type': 'application/x-www-form-urlencoded',
-          'User-Agent': getCrossrefUserAgent(creds),
-        },
-        timeout: 15000,
-      }
-    );
-
-    if (response.status === 200) {
-      // Parse pipe-delimited response format
-      // Format: DOI|Title|Authors|Year|Journal
-      const lines = String(response.data ?? '').split('\n').filter((line: string) => line.trim());
-
-      if (lines.length > 0) {
-        const parts = lines[0].split('|');
-
-        if (parts.length >= 1 && parts[0].trim().startsWith('10.')) {
-          const doi = parts[0].trim();
-          // Validate the found DOI
-          const validation = await validateDOI(doi, creds);
-          if (validation.valid && validation.data && validation.data.rawData) {
-            // Additional validation: check if the result actually matches the reference
-            const matchValidation = validateDOIMatch(referenceText, validation.data.rawData);
-            countNotComparable(outcome, matchValidation);
-            if (matchValidation.isValid) {
-              outcome.result = { ...validation.data, ...checksOf(matchValidation) };
-              outcome.status = 'found';
-              return outcome;
-            }
-            log.debug(`DOI ${doi} rejected: ${matchValidation.reason}`);
-            outcome.rejected.push({
-              doi, stage: 'simple_text_query', reason: matchValidation.reason ?? 'mismatch', ...checksOf(matchValidation),
-            });
-          } else {
-            outcome.rejected.push({
-              doi,
-              stage: 'simple_text_query',
-              reason: `DOI did not validate: ${validation.error ?? 'no Crossref metadata'}`,
-            });
-            // Crossref could not answer (a 5xx, a 429, a 200 without a work record): a stage error,
-            // not only a rejected candidate, so "no DOI found" is not read as checked (review 12).
-            if (validation.error?.startsWith('[Crossref')) outcome.errors.push(`simple_text_query: validate ${doi}: ${validation.error}`);
-          }
-        }
-      }
-    }
-  } catch (error: any) {
-    log.warn('Simple Text Query failed, trying search API:', error?.message);
-    outcome.errors.push(`simple_text_query: ${error?.message ?? String(error)}`);
-  }
-
-  // Fallback to search API with improved validation
+  // Crossref's Simple Text Query was asked first until 0.5.0. Its endpoint answers every POST
+  // with a 302 to an HTML form (measured 2026-12-09), so it never yielded a DOI: the stage is
+  // removed, not kept as a request that cannot succeed.
   await findDOIFromSearchAPI(referenceText, creds, outcome);
   return outcome;
 }

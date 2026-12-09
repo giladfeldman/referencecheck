@@ -21,7 +21,7 @@
  */
 import { describe, it, expect, jest, beforeEach } from '@jest/globals';
 import { crossrefFixture as fixture } from '../fixtures/crossrefFixture.js';
-import { DOI_SHAPE, formatDateParts } from '../../src/util/normalize.js';
+import { DOI_SHAPE, formatDateParts, formatRawDateParts } from '../../src/util/normalize.js';
 
 const crossrefGetMock = jest.fn<any>();
 const axiosGetMock = jest.fn<any>();
@@ -142,7 +142,9 @@ describe('every result says clean, flagged or could_not_check', () => {
   });
 
   it.each([
-    ['a JSON 404 (the API: not in its index)', { message: 'not found' }, 'clean'],
+    ['a JSON 404 answering about the work (not in its index)', { retracted: false }, 'clean'],
+    // A bare message is a gateway's 404, not an answer (consult 2026-12-09).
+    ['a JSON 404 with only a message', { message: 'not found' }, 'could_not_check'],
     ['a 404 with no JSON body (a parked host)', undefined, 'could_not_check'],
   ])('OpenRetractions %s plus a Crossref clean', async (_l, data, verdict) => {
     const e = httpError(404);
@@ -358,6 +360,8 @@ describe('retraction timing relative to the citing paper', () => {
     [[2020, 2, 29], true], [[2019, 2, 29], false], [[2019, 13, 1], false],
     [['2019'], false], [[], false], [[null], false],
   ])('date-parts %j: retractionDate and the citing date agree with formatDateParts', async (parts, real) => {
+    // 0.5.0: formatDateParts returns only real calendar dates; the retraction date keeps an
+    // invalid deposit visible through formatRawDateParts.
     const expected = formatDateParts(parts);
     const body = clone(fixture('retraction/retracted-rw-jama.json'));
     body.data.message['updated-by'][0].updated = { 'date-parts': [parts] };
@@ -366,7 +370,7 @@ describe('retraction timing relative to the citing paper', () => {
     delete citing.data.message.issued;
     serve({ [JAMA]: body, [CITING]: citing });
     const r = await checkRetraction(JAMA, { citing: { doi: CITING }, checkReplacement: false });
-    expect(r.retractionDate).toBe(expected);
+    expect(r.retractionDate).toBe(formatRawDateParts(parts));
     expect(r.timing.citingPublishedDate).toBe(real ? expected : undefined);
   });
 

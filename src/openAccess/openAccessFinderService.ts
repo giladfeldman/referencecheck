@@ -4,7 +4,7 @@
  */
 
 import type { ReferenceInput } from '../types.js';
-import { referenceDoi } from '../doi/doiShape.js';
+import { isShortFormDoi, referenceDoi } from '../doi/doiShape.js';
 import axios from 'axios';
 import { sameDoi } from '../abstract/index.js';
 import { DEFAULT_POLITE_EMAIL, type MetadataCredentials } from '../http/credentials.js';
@@ -63,8 +63,10 @@ async function checkOpenAccessStatus(doi: string, creds?: MetadataCredentials): 
     if (!isJsonObject(data) || typeof data.is_oa !== 'boolean') {
       return { unavailable: { reason: 'malformed_response', detail: 'Unpaywall 200 without a record' } };
     }
-    if (typeof data.doi === 'string' && !sameDoi(data.doi, doi)) {
-      return { unavailable: { reason: 'malformed_response', detail: `Unpaywall record is for another DOI (${data.doi.slice(0, 80)})` } };
+    // The record must name this DOI: a record with no DOI, or a DOI that is not a string, is
+    // not shown to be about this work (before 0.5.0 it was read; consult 2026-12-09).
+    if (typeof data.doi !== 'string' || !sameDoi(data.doi, doi)) {
+      return { unavailable: { reason: 'malformed_response', detail: `Unpaywall record is not for this DOI (${String(data.doi).slice(0, 80)})` } };
     }
 
     // Check if paper is available
@@ -128,6 +130,8 @@ export async function checkReferenceForOpenAccessDetailed(
 ): Promise<OpenAccessReferenceResult> {
   const doi = referenceDoi(reference);
   if (!doi) return { issues: [], complete: true };
+  // A shortDOI cannot be matched against Unpaywall's record: no answer until it is expanded.
+  if (isShortFormDoi(doi)) return { issues: [], complete: false, unavailable: { reason: 'not_indexed', detail: 'shortDOI not expanded' } };
   const answer = await checkOpenAccessStatus(doi, creds);
   if ('unavailable' in answer) return { issues: [], complete: false, unavailable: answer.unavailable };
   return { issues: answer.issue ? [answer.issue] : [], complete: true };

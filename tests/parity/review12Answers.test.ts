@@ -72,7 +72,9 @@ describe('review 12: a reply that is not the source\'s answer is "could not chec
   });
 
   it('OpenRetractions 404 with a JSON body: answered, not retracted (control)', async () => {
-    axiosGetMock.mockRejectedValue(httpError(404, { message: 'not found' }));
+    // Revised 2026-12-09 (consult round 1): only a 404 body that answers about a work (a boolean
+    // `retracted` or a `doi`) is OpenRetractions' "not in this index"; a bare message is a gateway's.
+    axiosGetMock.mockRejectedValue(httpError(404, { retracted: false }));
     const d = await lib.checkRetractionDetailed('10.1234/abc', { sources: ['openretractions'] });
     expect(d.retraction.checked).toBe(true);
     expect(d.retraction.isRetracted).toBe(false);
@@ -131,7 +133,8 @@ describe('review 12 round 2: a field is read from the reply, never defaulted', (
     ['gold', { is_oa: true, oa_status: 'gold', journal_is_oa: true }, 'gold'],
     ['no oa_status (not guessed)', { is_oa: true, journal_is_oa: false }, undefined],
   ])('Unpaywall %s: openAccessStatus is the reply oa_status', async (_name, body, want) => {
-    axiosGetMock.mockResolvedValue({ status: 200, data: body });
+    // The record must name the DOI asked about (0.5.0 consult round 1).
+    axiosGetMock.mockResolvedValue({ status: 200, data: { doi: '10.1234/oa', ...body } });
     const issues = await lib.checkReferenceForOpenAccess({ doi: '10.1234/oa' });
     expect(issues.length).toBe(1);
     expect(issues[0].metadata.openAccessStatus).toBe(want);
@@ -143,14 +146,6 @@ describe('review 12 round 2: a field is read from the reply, never defaulted', (
     expect(lib.getOpenAccessSummary([issue('hybrid'), issue('bronze'), issue('gold')])).toEqual({ openAccessCount: 3, goldOA: 1, hybridOA: 1, greenOA: 0, bronzeOA: 1, unknownOA: 0 });
     // An open paper with no reported type is counted, so the type counts sum to the total (review 13).
     expect(lib.getOpenAccessSummary([issue('gold'), issue(undefined)])).toEqual({ openAccessCount: 2, goldOA: 1, hybridOA: 0, greenOA: 0, bronzeOA: 0, unknownOA: 1 });
-  });
-
-  it('simple-text stage: a candidate Crossref could not validate is a stage error, not only a rejection', async () => {
-    axiosPostMock.mockResolvedValue({ status: 200, data: '10.1234/review12-st|Causal inference|Smith|2019|J Stat' });
-    axiosGetMock.mockResolvedValueOnce({ status: 200, data: HTML }).mockResolvedValue({ status: 200, data: { message: { items: [] } } });
-    const out = await lib.findDOIFromReferenceDetailed('Smith, J. (2019). Causal inference in practice. Journal of Statistics, 4, 1-10.');
-    expect(out.status).toBe('no_match');
-    expect(out.errors).toContain('simple_text_query: validate 10.1234/review12-st: [Crossref API] 200 without a work record');
   });
 });
 

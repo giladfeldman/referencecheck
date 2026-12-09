@@ -74,6 +74,12 @@ export function determineVerdict(
       confidence = Math.min(confidence + heuristicsResult.confidence * 0.1, 0.95);
       reasoning += ' Predatory indicators also detected in content.';
       sources.push('heuristics');
+    } else if (source === 'combined') {
+      // Beall's and DOAJ disagree: the heuristics are one more piece of evidence, not a
+      // verdict over both lists. Before 0.5.0 they overwrote the conflict with "predatory"
+      // and the reasoning no longer named it (consult 2026-12-09).
+      reasoning += ` Predatory indicators were also detected: ${heuristicsResult.indicators.join(', ')}.`;
+      sources.push('heuristics');
     } else {
       // No other verdict, use heuristics
       status = 'predatory';

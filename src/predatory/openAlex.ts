@@ -6,6 +6,7 @@ import { cleanDoiInput, DOI_SHAPE, foldForMatch } from '../util/normalize.js';
 import { sameDoi } from '../abstract/index.js';
 import { classifyRequestError, isJsonObject, type Unavailable } from '../util/unavailable.js';
 import { log } from '../util/log.js';
+import { isShortFormDoi } from '../doi/doiShape.js';
 
 /** OpenAlex could not answer: `found: false` then means "unknown", never "not in OpenAlex". */
 function unavailableResult(u: Unavailable): OpenAlexResult {
@@ -60,6 +61,10 @@ export async function searchOpenAlexByJournalName(journalName: string, creds?: M
     // A 200 without a result list is no answer (before 0.5.0 it read as "journal not found").
     if (!isJsonObject(response.data) || !Array.isArray(response.data.results)) {
       return unavailableResult({ reason: 'malformed_response', detail: 'OpenAlex 200 without a result list' });
+    }
+    // Every entry must be a source record with a name (before 0.5.0 `[{}]` read as "not found").
+    if (response.data.results.some((r: unknown) => !isJsonObject(r) || typeof r.display_name !== 'string')) {
+      return unavailableResult({ reason: 'malformed_response', detail: 'OpenAlex result entry without a name' });
     }
     if (response.data.results.length > 0) {
       const results = response.data.results as OpenAlexSource[];
@@ -131,6 +136,9 @@ export async function resolveOpenAlexByDOI(doi: string, creds?: MetadataCredenti
   try {
     // Clean DOI (remove https://doi.org/ prefix if present)
     const cleanDOI = cleanDoiInput(doi);
+    // A shortDOI (`10/abc`) cannot be matched against the record OpenAlex returns, so the
+    // record could be another work's: no answer until the shortDOI is expanded.
+    if (isShortFormDoi(cleanDOI)) return unavailableResult({ reason: 'not_indexed', detail: 'shortDOI not expanded' });
     const email = getOpenAlexEmail(creds);
 
     // OpenAlex works endpoint - format: https://api.openalex.org/works/DOI:10.1234/example
@@ -179,8 +187,9 @@ export async function resolveOpenAlexByDOI(doi: string, creds?: MetadataCredenti
 
     return { found: false };
   } catch (error: unknown) {
-    // A 404 is OpenAlex's answer (no such work); anything else is "could not check".
-    const u = classifyRequestError(error, 'answer');
+    // OpenAlex answers an unknown DOI with a JSON 404 (measured 2026-12-09); any other 404
+    // (an HTML page from a proxy) and every other failure is "could not check".
+    const u = classifyRequestError(error, 'answer', isJsonObject);
     if (!u) return { found: false };
     log.warn(`OpenAlex DOI resolution failed for ${doi}:`, u.reason, u.detail ?? '');
     return unavailableResult(u);

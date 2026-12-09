@@ -23,13 +23,13 @@
  */
 
 import type { ReferenceInput } from '../types.js';
-import { referenceDoi } from '../doi/doiShape.js';
+import { isShortFormDoi, referenceDoi } from '../doi/doiShape.js';
 import axios, { AxiosError } from 'axios';
 import { crossrefGet } from '../http/crossref.js';
 import { formatDateParts } from '../util/normalize.js';
 import { sameDoi } from '../abstract/index.js';
 import { DOI_SHAPE } from '../util/normalize.js';
-import { europePmcDoiQuery } from '../util/unavailable.js';
+import { europePmcDoiQuery, readRecordList } from '../util/unavailable.js';
 import { log } from '../util/log.js';
 
 export interface ExpressionOfConcernIssue {
@@ -52,6 +52,8 @@ export interface ExpressionOfConcernIssue {
 /** Why a source could not answer. Every value here means "we do not know". */
 export type EocUnavailableReason =
   | 'rate_limited' | 'timeout' | 'server_error' | 'network' | 'malformed_response'
+  /** Any other HTTP status, a search route's 404 included (a search answers "none" with an empty list). */
+  | 'http_error'
   /** Crossref has no record of this DOI (a DataCite or Zenodo DOI, or a typo): no answer about the paper. */
   | 'not_indexed';
 
@@ -92,18 +94,19 @@ export interface EocReferenceResult {
 /**
  * Classify a thrown error into a source outcome.
  *
- * The distinction that matters: a 404 is a DEFINITIVE negative — the source was
- * reached and holds no record of an expression of concern for this DOI — while a
- * 429, a 5xx or a timeout means the source never answered at all.
+ * No status is an answer here: a 429, a 5xx or a timeout means the source never answered.
+ * A Crossref 404 is about Crossref (the DOI is not registered there), not about the paper, so
+ * it is not_indexed. A search source answers "no record" with an empty result list, so its 404
+ * is no answer either (before 0.5.0 a Europe PMC 404 read as clean; consult 2026-12-09).
  */
-function classifyEocError(error: unknown, notFound: 'clean' | 'not_indexed' = 'clean'): EocSourceOutcome {
+function classifyEocError(error: unknown, on404: 'not_indexed' | 'http_error' = 'http_error'): EocSourceOutcome {
   if (axios.isAxiosError(error)) {
     const err = error as AxiosError;
     const status = err.response?.status;
-    // A Crossref 404 is about Crossref (the DOI is not registered there), not about the
-    // paper, so it is not_indexed; for a search source a 404 is an empty answer.
     if (status === 404) {
-      return notFound === 'clean' ? { status: 'clean' } : { status: 'unavailable', reason: 'not_indexed', detail: '404' };
+      return on404 === 'not_indexed'
+        ? { status: 'unavailable', reason: 'not_indexed', detail: '404' }
+        : { status: 'unavailable', reason: 'http_error', detail: '404 from a search route' };
     }
     if (status === 429) return { status: 'unavailable', reason: 'rate_limited', detail: '429' };
     if (status !== undefined && status >= 500) {
@@ -146,12 +149,10 @@ async function checkCrossrefForEOC(doi: string): Promise<EocSourceOutcome> {
     if (DOI_SHAPE.test(doi) && !sameDoi(data.DOI, doi)) {
       return malformed(`Crossref record is for another DOI (${String(data.DOI).slice(0, 80)})`);
     }
-    // A present `updated-by` that is not a list is unreadable, not "no notices" (Sol B4).
-    const rawUpdates = data['updated-by'];
-    if (rawUpdates !== undefined && rawUpdates !== null && !Array.isArray(rawUpdates)) {
-      return malformed('Crossref updated-by is not a list');
-    }
-    const updates: any[] = Array.isArray(rawUpdates) ? rawUpdates : [];
+    // A present `updated-by` that is not a list of records is unreadable, not "no notices"
+    // (Sol B4; an entry that is not a record: consult 2026-12-09).
+    const updates = readRecordList(data['updated-by']);
+    if (!updates) return malformed('Crossref updated-by is not a list of records');
     // Any case, like the correction and retraction readers (final review 2026-11-20).
   const eocs = updates.filter((u) => typeof u?.type === 'string' && u.type.toLowerCase() === 'expression_of_concern');
     if (eocs.length === 0) return { status: 'clean' };
@@ -224,9 +225,11 @@ async function checkPubmedForEOC(doi: string): Promise<EocSourceOutcome> {
     const results = response.data?.resultList?.result;
     if (!Array.isArray(results)) return malformed('Europe PMC 200 without a result list');
 
-    // Not indexed here is a definitive "this source has no EOC for that DOI".
+    // An empty list is Europe PMC's "no record of that DOI". Hits that all name another DOI
+    // are no answer about this one (before 0.5.0 they read as clean).
+    if (results.length === 0) return { status: 'clean' };
     const article = results.find((r: any) => typeof r?.doi === 'string' && sameDoi(r.doi, doi));
-    if (!article) return { status: 'clean' };
+    if (!article) return malformed('Europe PMC hits name only another DOI');
 
     const raw = article.commentCorrectionList?.commentCorrection;
     const links: any[] = Array.isArray(raw) ? raw : raw ? [raw] : [];
@@ -286,6 +289,14 @@ export async function checkReferenceForEOCDetailed(
   // partially checked; the CALLER decides whether such a reference is in scope.
   if (!doi) {
     return { issues: [], sourcesChecked: [], sourcesUnavailable: [], complete: true };
+  }
+  // A shortDOI (`10/abc`) cannot be matched against the record a source returns, so no
+  // source can answer about it until it is expanded.
+  if (isShortFormDoi(doi)) {
+    return {
+      issues: [], sourcesChecked: [], complete: false,
+      sourcesUnavailable: SOURCES.map((s) => ({ source: s.name, reason: 'not_indexed' as const, detail: 'shortDOI not expanded' })),
+    };
   }
 
   const outcomes = await Promise.all(SOURCES.map(async (s) => {

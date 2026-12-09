@@ -150,11 +150,16 @@ describe('open access (Unpaywall)', () => {
 });
 
 describe('OpenCitations', () => {
-  it('count: a 429 is could-not-check, a 404 is "no record"', async () => {
+  // Revised 2026-12-09 (consult round 1, measured live): OpenCitations answers an unknown DOI
+  // with 200 [{"count":"0"}]; its 404 is "no such route", so a 404 is could-not-check.
+  it('count: a 429 or a 404 is could-not-check; an empty list is "no record"', async () => {
     route([['opencitations', () => { throw httpError(429); }]]);
     expect(await lib.getCitationCountDetailed(DOI)).toMatchObject({ count: null, complete: false, unavailable: { reason: 'rate_limited' } });
     axiosGetMock.mockReset();
     route([]);
+    expect(await lib.getCitationCountDetailed(DOI)).toMatchObject({ count: null, complete: false, unavailable: { reason: 'http_error' } });
+    axiosGetMock.mockReset();
+    route([['opencitations', () => ok([])]]);
     expect(await lib.getCitationCountDetailed(DOI)).toEqual({ count: null, complete: true });
   });
   it('count: several records are read only when they agree', async () => {
@@ -175,7 +180,7 @@ describe('OpenCitations', () => {
     route([['opencitations', () => ok(HTML)]]);
     expect(await lib.getCitingWorksDetailed(DOI)).toMatchObject({ works: [], complete: false, unavailable: { reason: 'malformed_response' } });
     axiosGetMock.mockReset();
-    route([]);
+    route([['opencitations', () => ok([])]]);
     expect(await lib.getCitingWorksDetailed(DOI)).toEqual({ works: [], complete: true });
   });
   it('sends a library User-Agent with the caller\'s contact email, not a browser string', async () => {
@@ -199,14 +204,15 @@ describe('OpenAlex', () => {
     route([['api.openalex.org', () => ok({ results: [] })]]);
     expect(await lib.searchOpenAlexByJournalName('Journal of Things')).toEqual({ found: false });
   });
-  it('DOI: a 500 or a record of another DOI is unavailable; a 404 is a plain "not found"', async () => {
+  it('DOI: a 500 or a record of another DOI is unavailable; a JSON 404 is a plain "not found"', async () => {
     route([['api.openalex.org', () => { throw httpError(500); }]]);
     expect(await lib.resolveOpenAlexByDOI(DOI)).toMatchObject({ found: false, unavailable: true });
     axiosGetMock.mockReset();
     route([['api.openalex.org', () => ok({ doi: 'https://doi.org/10.9999/other', primary_location: { source: { display_name: 'J' } } })]]);
     expect(await lib.resolveOpenAlexByDOI(DOI)).toMatchObject({ found: false, unavailable: true });
     axiosGetMock.mockReset();
-    route([]);
+    // OpenAlex's own answer for an unknown DOI is a JSON 404 (measured 2026-12-09).
+    route([['api.openalex.org', () => { throw httpError(404, { error: 'Not Found' }); }]]);
     expect(await lib.resolveOpenAlexByDOI(DOI)).toEqual({ found: false });
   });
   it('sends the caller\'s OpenAlex email in the User-Agent too', async () => {

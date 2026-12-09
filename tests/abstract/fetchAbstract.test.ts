@@ -60,7 +60,8 @@ describe('fetchAbstract cascade', () => {
 
   it('skips Semantic Scholar by default without a key, uses it with one', async () => {
     const routes = { 'api.crossref.org': crossref(undefined), 'api.openalex.org': null,
-      'api.semanticscholar.org': { paperId: 'P1', abstract: LONG }, 'ebi.ac.uk': null };
+      // Europe PMC answers "none" with an empty list; its 404 is an error (0.5.0 consult round 1).
+      'api.semanticscholar.org': { paperId: 'P1', abstract: LONG }, 'ebi.ac.uk': { resultList: { result: [] } } };
     const noKey = fakeGet(routes);
     const r1 = await fetchAbstract(DOI, { httpGet: noKey });
     expect(r1.attempts.map((a) => a.source)).toEqual(['crossref', 'openalex', 'europepmc']);

@@ -146,22 +146,35 @@ export function doiForUrl(doi: string | null | undefined): string {
 
 /**
  * Fold text for similarity matching: Unicode-aware. Accents on Latin, Greek and Cyrillic
- * letters are removed by decomposition (Müller -> muller, й -> и); every letter, digit and
- * combining mark of every other script is kept, recomposed (が stays が, not か; the Devanagari
- * vowel sign in हिंदी stays). Before 0.5.0 every combining mark was dropped, so が matched か
- * and Indic words lost their vowels (review r3 2026-11-19). All other characters become one space.
+ * letters are removed by decomposition (Muller for M-umlaut-ller, Cyrillic short i -> i, the
+ * Turkish dotted capital I -> i); so are the optional vowel points of Hebrew and Arabic, which
+ * most writing leaves out. Every letter, digit and combining mark of every other script is
+ * kept, recomposed (Japanese voiced kana stay voiced; a Devanagari vowel sign stays). Before
+ * 0.5.0 every combining mark was dropped, so voiced and unvoiced kana matched and Indic words
+ * lost their vowels (review r3 2026-11-19). A mark with no letter before it (an emoji's
+ * variation selector, U+FE0F) and every variation selector are dropped, so a warning sign
+ * glued to "guaranteed" folds the same with or without its selector (consult 2026-12-09).
+ * All other characters become one space.
  */
 const FOLD_EXTRA: Record<string, string> = { 'ø': 'o', 'ł': 'l', 'ß': 'ss', 'đ': 'd', 'ı': 'i', 'æ': 'ae', 'œ': 'oe', 'þ': 'th' };
+/** Hebrew points and cantillation, Arabic harakat and Quranic marks: optional vocalisation. */
+const OPTIONAL_POINTS = /[\u0591-\u05C7\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED]/gu;
+const VARIATION_SELECTORS = /[\uFE00-\uFE0F\u{E0100}-\u{E01EF}]/gu;
 
 export function foldForMatch(text: string | null | undefined): string {
   if (typeof text !== 'string') return '';
   return text
     .normalize('NFKD')
+    .replace(VARIATION_SELECTORS, '')
     .replace(/([\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}])\p{M}+/gu, '$1')
+    // Only the marks among these code points (U+05BE maqaf and U+05C0 paseq are punctuation).
+    .replace(OPTIONAL_POINTS, (c) => (/\p{M}/u.test(c) ? '' : c))
     .normalize('NFC')
     .toLowerCase()
     // Letters NFKD does not decompose: Østergaard, Łukasz, Straße, Đorđević, ı.
     .replace(/[øłßđıæœþ]/g, (c) => FOLD_EXTRA[c] ?? c)
+    // A mark after no letter, digit or mark belongs to nothing.
+    .replace(/(^|[^\p{L}\p{M}\p{N}])\p{M}+/gu, '$1')
     .replace(/[^\p{L}\p{M}\p{N}\s]+/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim();
@@ -364,19 +377,57 @@ export function splitAuthorList(authors: string | readonly string[] | null | und
   return splitOne(String(authors));
 }
 
+/** Is y[-m[-d]] a real calendar date (year 1000-9999, month 1-12, day within the month)? */
+export function isCalendarDate(y: unknown, m?: unknown, d?: unknown): boolean {
+  if (!Number.isInteger(y) || (y as number) < 1000 || (y as number) > 9999) return false;
+  if (m === undefined) return d === undefined;
+  if (!Number.isInteger(m) || (m as number) < 1 || (m as number) > 12) return false;
+  if (d === undefined) return true;
+  const year = y as number;
+  const leap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+  const max = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][(m as number) - 1];
+  return Number.isInteger(d) && (d as number) >= 1 && (d as number) <= max;
+}
+
 /**
  * Crossref `date-parts` as ISO text: [2019, 3, 5] -> "2019-03-05", [2019, 3] -> "2019-03",
- * [2019] -> "2019". Undefined when there is no year.
+ * [2019] -> "2019". Undefined when there is no year, or when the parts are not a calendar date:
+ * a day without a month ([2022, null, 42]; before 0.5.0 it read as "2022"), month 13, or
+ * 30 February (before 0.5.0 written out as "2024-02-30", consult 2026-12-09). The retraction
+ * reader keeps a deposited non-date visible through its own path (`formatRawDateParts`).
  */
 export function formatDateParts(parts: unknown): string | undefined {
+  if (!Array.isArray(parts)) return undefined;
+  const [y, m, d] = parts as unknown[];
+  const mm = m === null ? undefined : m;
+  const dd = d === null ? undefined : d;
+  if (!isCalendarDate(y, mm, dd)) return undefined;
+  return formatRawDateParts([y, mm, dd]);
+}
+
+/** Pad y[-m[-d]] as written, without checking it is a calendar date. Undefined with no numeric year. */
+export function formatRawDateParts(parts: unknown): string | undefined {
   if (!Array.isArray(parts) || typeof parts[0] !== 'number') return undefined;
   const [y, m, d] = parts as number[];
-  // A day with no month ([2022, null, 42]) is not a date; before 0.5.0 it read as "2022".
   if (typeof m !== 'number' && d !== undefined && d !== null) return undefined;
   let s = String(y).padStart(4, '0');
   if (typeof m === 'number') s += `-${String(m).padStart(2, '0')}`;
   if (typeof m === 'number' && typeof d === 'number') s += `-${String(d).padStart(2, '0')}`;
   return s;
+}
+
+/**
+ * The one key two DOIs are compared by: the DOI as `cleanDoiInput` reads it (resolver, label and
+ * percent-encoding removed), ASCII letters lower-cased and nothing else (DOI Handbook 3.3: DOIs
+ * are case-insensitive for Basic Latin only; before 0.5.0 a capital and a small A-umlaut were
+ * one DOI), and a repeated slash right after the prefix read as one (real records write
+ * 10.1037//0882-7974.17.4.677 for 10.1037/0882-7974.17.4.677). A doubled slash inside the
+ * suffix is kept: 10.1234/a//b is not 10.1234/a/b (consult 2026-12-09).
+ */
+export function doiIdentityKey(doi: string | null | undefined): string {
+  return cleanDoiInput(doi)
+    .replace(/[A-Z]/g, (c) => c.toLowerCase())
+    .replace(/^(10\.[^/]+)\/{2,}/, '$1/');
 }
 
 /**

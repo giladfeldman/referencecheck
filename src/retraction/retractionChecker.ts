@@ -114,10 +114,11 @@
 import axios from 'axios';
 import { crossrefGet } from '../http/crossref.js';
 import type { MetadataCredentials } from '../http/credentials.js';
-import { cleanDoiInput, DOI_SHAPE, formatDateParts } from '../util/normalize.js';
+import { cleanDoiInput, DOI_SHAPE, doiIdentityKey, formatDateParts, formatRawDateParts } from '../util/normalize.js';
 import { isShortFormDoi } from '../doi/doiShape.js';
 import { DEFAULT_POLITE_EMAIL } from '../http/credentials.js';
 import { log } from '../util/log.js';
+import { readRecordList } from '../util/unavailable.js';
 
 export type RetractionUnavailableReason =
   | 'rate_limited'
@@ -405,11 +406,13 @@ function classifyRequestFailure(
       if (!body || typeof body !== 'object' || Array.isArray(body)) {
         return { source, reason: 'server_error', detail: '404 without a JSON body' };
       }
-      // A gateway's own JSON 404 ({"message": "Route not found"}) is about the route, not the
-      // DOI: no answer (v0.4.0 consult, Sol D1).
-      const said = [body.message, body.error].filter((x) => typeof x === 'string').join(' ');
-      if (/\b(?:route|endpoint|path|gateway|resource)\b/i.test(said)) {
-        return { source, reason: 'server_error', detail: `404 from the gateway: ${said.slice(0, 80)}` };
+      // Only a body that answers about a work is the API's "not in this index": one with a
+      // boolean `retracted` or naming a DOI. A gateway's own JSON 404 ({"message": "Route not
+      // found"}, {"statusCode": 404, "message": "Not Found"}) is about the route: no answer
+      // (v0.4.0 consult, Sol D1; generic bodies: consult 2026-12-09).
+      if (typeof body.retracted !== 'boolean' && typeof body.doi !== 'string') {
+        const said = [body.message, body.error].filter((x) => typeof x === 'string').join(' ');
+        return { source, reason: 'server_error', detail: `404 that does not answer about a work: ${said.slice(0, 80)}` };
       }
       return null;
     }
@@ -485,8 +488,14 @@ function entryUpdateType(entry: any): RetractionUpdateType | null {
 function relationDate(relation: any): string | undefined {
   const parts =
     relation?.updated?.['date-parts']?.[0] ?? relation?.date?.['date-parts']?.[0];
-  if (!Array.isArray(parts)) return undefined;
-  return datePartsToString({ 'date-parts': [parts] }) ?? formatDateParts(parts);
+  if (!Array.isArray(parts)) {
+    // A notice dated only by `date-time` is dated by its day (before 0.5.0 it had no date
+    // and was ordered after every dated notice; consult 2026-12-09).
+    const dt = relation?.updated?.['date-time'] ?? relation?.date?.['date-time'];
+    const day = typeof dt === 'string' ? parsePartialDate(dt) : null;
+    return day ? formatPartialDate(day) : undefined;
+  }
+  return datePartsToString({ 'date-parts': [parts] }) ?? formatRawDateParts(parts);
 }
 
 /**
@@ -672,7 +681,8 @@ function parsePartialDate(value: unknown): PartialDate | null {
   // The time part of a date-time is read only to be valid (00-23 hours, 00-59 minutes and
   // seconds, a real offset) and is then dropped: before 0.5.0 any digits, colons and dots
   // ("T99:99") were accepted (Sonnet D1).
-  const m = /^\s*(\d{4})(?:-(\d{1,2})(?:-(\d{1,2}))?)?(?:T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z|[+-](?:[01]\d|2[0-3]):?[0-5]\d)?)?\s*$/.exec(
+  // A time part only after a full date: '2024-03T12:30Z' is not a date (consult 2026-12-09).
+  const m = /^\s*(\d{4})(?:-(\d{1,2})(?:-(\d{1,2})(?:T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z|[+-](?:[01]\d|2[0-3]):?[0-5]\d)?)?)?)?\s*$/.exec(
     value
   );
   if (!m) return null;
@@ -930,7 +940,8 @@ const REPLACED_TITLE_MARKERS: ReadonlyArray<RegExp> = [
 const REPLACEMENT_NOTICE_TITLE =
   /^\s*(?:notice\s+of\s+)?retraction\s+(?:and|&)\s+(?:replacement|republication)\b/i;
 
-const doiKey = (x: string) => x.trim().toLowerCase().replace(/\/{2,}/g, '/');
+/** One DOI key for the whole library (`doiIdentityKey`): before 0.5.0 this was its own copy. */
+const doiKey = (x: string) => doiIdentityKey(x);
 const sameDoiLoose = (a: string, b: string) => doiKey(a) === doiKey(b);
 
 function titlesOf(message: any): string[] {
@@ -1344,6 +1355,10 @@ async function lookupRetraction(
         // body, a list, a record without a DOI) is not Crossref's answer: before,
         // `?? {}` read it as a work with no retraction, so it counted as checked-clean.
         sourcesUnavailable.push({ source: 'crossref', reason: 'server_error', detail: '200 without a work record' });
+      } else if (crossrefResponse.status === 200 && isShortFormDoi(cleanDOI)) {
+        // A shortDOI cannot be matched against the record: it could be another work's
+        // (consult 2026-12-09). No answer until the shortDOI is expanded.
+        sourcesUnavailable.push({ source: 'crossref', reason: 'not_indexed', detail: 'shortDOI not expanded' });
       } else if (crossrefResponse.status === 200 && !isWorkRecordFor(message, cleanDOI)) {
         // Another work's record says nothing about this one (Sol B1).
         sourcesUnavailable.push({ source: 'crossref', reason: 'server_error', detail: `200 with the record of another DOI (${String(message.DOI).slice(0, 80)})` });
@@ -1416,6 +1431,14 @@ async function lookupRetraction(
             source: 'crossref',
             },
           };
+        }
+        // No readable notice and no marker, but an `updated-by` entry that is not a record
+        // (`[null]`): that entry could be the retraction, so Crossref did not answer (before
+        // 0.5.0 the work read as clean; consult 2026-12-09). A readable retraction beside such
+        // an entry is still reported above.
+        if (!readRecordList(message['updated-by'])) {
+          sourcesChecked.splice(sourcesChecked.indexOf('crossref'), 1);
+          sourcesUnavailable.push({ source: 'crossref', reason: 'server_error', detail: '200 with an updated-by entry that is not a record' });
         }
       } else {
         // Unreachable while `crossrefGet` uses axios's default validateStatus,

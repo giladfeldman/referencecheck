@@ -6,3 +6,12 @@ checkout (`core.autocrlf=true`, working tree CRLF, index LF) it found zero block
 `tests/docsCoverageGate.test.ts` failed with "README quickstart has no offline js block", which reads
 as a README defect but is a line-ending defect. Fixed by normalising `\r\n` to `\n` before matching.
 Any new script that regex-parses a tracked text file must normalise line endings first.
+
+## 2026-12-09 - a 404's meaning is measured per source, never assumed (review v0.5.0)
+v0.5.0 as first built read an OpenCitations 404 as "no record" and every OpenAlex 404 as "not
+found". Measured live: OpenCitations answers an unknown DOI with a 200 (`[{"count":"0"}]`) and its
+404 means "no such route"; OpenAlex's own miss is a JSON 404, so an HTML 404 is a proxy's. The
+same round found list fields read without checking each entry is a record (`[null]` counted as one
+reply), and a shortDOI matched against no record at all. Before writing the 404 rule for a source,
+request an unknown DOI from it and record the status, content type and body in the code comment;
+read every list entry through `readRecordList`; compare DOIs only through `doiIdentityKey`.

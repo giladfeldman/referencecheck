@@ -18,7 +18,7 @@
 import axios from 'axios';
 import type { MetadataCredentials } from '../http/credentials.js';
 import { DEFAULT_POLITE_EMAIL } from '../http/credentials.js';
-import { cleanDoiInput, DOI_SHAPE } from '../util/normalize.js';
+import { DOI_SHAPE, doiIdentityKey } from '../util/normalize.js';
 import { europePmcDoiQuery } from '../util/unavailable.js';
 
 /** Shortest text accepted as an abstract; shorter is usually a title echo or a stub. */
@@ -112,21 +112,23 @@ export interface FetchAbstractOptions {
 export function normalizeAbstractDoi(doi: string): string | null {
   // The shared reader (src/util/normalize.ts). An escape it could not decode survives
   // it and is rejected here, as before.
-  const d = cleanDoiInput(doi).toLowerCase();
+  const d = doiIdentityKey(doi);
   if (/%[0-9a-f]{2}/i.test(d)) return null;
   // The shared DOI shape (review 10: this reader alone accepted `10.1/x`, a 1-digit registrant).
   return DOI_SHAPE.test(d) ? d : null;
 }
 
 /**
- * Do two DOI strings name the same work? Case-insensitive, and repeated slashes are
- * equivalent: real records write 10.1037//0882-7974.17.4.677 for 10.1037/0882-7974.17.4.677
- * (1 of 40 sampled OpenAlex works, 2026-10-14).
+ * Do two DOI strings name the same work? Compared by `doiIdentityKey`: ASCII case, the
+ * resolver or label, percent-encoding, and a repeated slash right after the prefix are
+ * ignored (real records write 10.1037//0882-7974.17.4.677 for 10.1037/0882-7974.17.4.677,
+ * 1 of 40 sampled OpenAlex works, 2026-10-14); a doubled slash inside the suffix is not.
  */
 export function sameDoi(a: string | null | undefined, b: string | null | undefined): boolean {
+  // The one DOI key (src/util/normalize.ts doiIdentityKey); both sides must be DOI-shaped.
   const key = (x: string | null | undefined) => {
-    const n = normalizeAbstractDoi(String(x ?? ''));
-    return n ? n.replace(/\/{2,}/g, '/') : null;
+    const k = doiIdentityKey(typeof x === 'string' ? x : '');
+    return DOI_SHAPE.test(k) ? k : null;
   };
   const ka = key(a);
   return ka !== null && ka === key(b);
@@ -241,13 +243,16 @@ const SOURCE_FNS: Record<AbstractSource, SourceFn> = {
   async europepmc(doi, get) {
     const q = encodeURIComponent(europePmcDoiQuery(doi));
     const d = (await get(`https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=${q}&format=json&resultType=core`, {})) as any;
-    if (d === null) return null;
+    // A search answers "no record" with an empty list; its 404 is no answer (consult 2026-12-09).
+    if (d === null) throw new Error('europepmc: 404 from the search route');
     const list = d?.resultList?.result;
     if (!Array.isArray(list)) throw new Error('europepmc: unexpected response shape');
-    // The search is by DOI, but the hit is only accepted when it names that DOI.
+    if (list.length === 0) return null;
+    // The search is by DOI, but the hit is only accepted when it names that DOI; hits that all
+    // name another DOI are no answer about this one (before 0.5.0 they read as not_found).
     const matching = list.filter((x: any) => sameDoi(x?.doi, doi));
+    if (matching.length === 0) throw new Error('europepmc: hits name only another DOI');
     const r = matching.find((x: any) => typeof x?.abstractText === 'string' && x.abstractText.trim()) ?? matching[0];
-    if (!r) return null;
     const year = parseInt(r.pubYear, 10);
     return { abstract: r.abstractText ? cleanAbstractMarkup(String(r.abstractText)) : null,
       title: r.title ?? null, year: Number.isInteger(year) ? year : null };

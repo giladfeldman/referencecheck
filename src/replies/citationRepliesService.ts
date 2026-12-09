@@ -4,11 +4,11 @@
  */
 
 import type { ReferenceInput } from '../types.js';
-import { referenceDoi } from '../doi/doiShape.js';
+import { isShortFormDoi, referenceDoi } from '../doi/doiShape.js';
 import { crossrefGet } from '../http/crossref.js';
-import { cleanDoiInput, DOI_SHAPE, formatDateParts } from '../util/normalize.js';
+import { cleanDoiInput, DOI_SHAPE, doiIdentityKey, formatDateParts } from '../util/normalize.js';
 import { sameDoi } from '../abstract/index.js';
-import { classifyRequestError, isJsonObject, type Unavailable, type UnavailableReason } from '../util/unavailable.js';
+import { classifyRequestError, isJsonObject, readRecordList, type Unavailable, type UnavailableReason } from '../util/unavailable.js';
 import { log } from '../util/log.js';
 
 export interface CitationRepliesIssue {
@@ -64,11 +64,13 @@ async function checkForReplies(doi: string): Promise<RepliesReferenceResult> {
     if (DOI_SHAPE.test(doi) && !sameDoi(data.DOI, doi)) {
       return malformedReplies(`Crossref record is for another DOI (${String(data.DOI).slice(0, 80)})`);
     }
-    if (data['updated-by'] != null && !Array.isArray(data['updated-by'])) return malformedReplies('Crossref updated-by is not a list');
+    // Each list must be a list of records: an entry that is not one (`[null]`) is unreadable,
+    // never one reply or one correction (consult 2026-12-09).
+    const updatedBy = readRecordList(data['updated-by']);
+    if (!updatedBy) return malformedReplies('Crossref updated-by is not a list of records');
     if (data.relation != null && !isJsonObject(data.relation)) return malformedReplies('Crossref relation is not an object');
     for (const key of ['has-reply', 'has-comment', 'is-reply-to']) {
-      const v = data.relation?.[key];
-      if (v != null && !Array.isArray(v)) return malformedReplies(`Crossref relation ${key} is not a list`);
+      if (!readRecordList(data.relation?.[key])) return malformedReplies(`Crossref relation ${key} is not a list of records`);
     }
 
     // Replies and comments are Crossref relations (`has-reply`, `has-comment`,
@@ -80,17 +82,17 @@ async function checkForReplies(doi: string): Promise<RepliesReferenceResult> {
 
     // Not `addendum` or `clarification`: they add material and correct nothing.
     const CORRECTION_TYPES = new Set(['correction', 'erratum', 'corrigendum']);
-    const correctedBy = (Array.isArray(data['updated-by']) ? data['updated-by'] : []).filter(
+    const correctedBy = updatedBy.filter(
       (u: any) => typeof u?.type === 'string' && CORRECTION_TYPES.has(u.type.toLowerCase()),
     );
     // One notice per DOI however it is written (case, resolver URL), and never the work
     // itself: a record listing only its own DOI as its correction has no errata (review
     // 2026-11-19). A notice with no DOI still counts, once each.
-    const ownKey = cleanDoiInput(doi).toLowerCase();
+    const ownKey = cleanDoiInput(doi) ? doiIdentityKey(doi) : '';
     const seen = new Set<string>();
     const notices: any[] = [];
     for (const u of correctedBy) {
-      const key = cleanDoiInput(u?.DOI).toLowerCase();
+      const key = cleanDoiInput(u?.DOI) ? doiIdentityKey(u.DOI) : '';
       if (key && (key === ownKey || seen.has(key))) continue;
       if (key) seen.add(key);
       notices.push(u);
@@ -204,6 +206,8 @@ export async function checkReferenceForReplies(reference: ReferenceInput): Promi
 export async function checkReferenceForRepliesDetailed(reference: ReferenceInput): Promise<RepliesReferenceResult> {
   const doi = referenceDoi(reference);
   if (!doi) return { issues: [], complete: true };
+  // A shortDOI cannot be matched against the record Crossref returns: no answer until expanded.
+  if (isShortFormDoi(doi)) return { issues: [], complete: false, unavailable: { reason: 'not_indexed', detail: 'shortDOI not expanded' } };
   return checkForReplies(doi);
 }
 

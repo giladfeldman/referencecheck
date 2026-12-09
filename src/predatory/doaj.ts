@@ -37,8 +37,12 @@ export async function checkDOAJ(issn: string, creds?: MetadataCredentials): Prom
       return { found: false, unavailable: true, reason: 'malformed_response' };
     }
     if (results.length > 0) {
-      const journal = results[0];
-      const bibjson = journal.bibjson || {};
+      // The record must be a journal record of THIS ISSN: before 0.5.0 results[0] was read
+      // whatever it was, so `[{}]` or another journal's record read as "listed in DOAJ".
+      const journal = results.find((r: unknown) => isJsonObject(r) && isJsonObject(r.bibjson)
+        && [r.bibjson.pissn, r.bibjson.eissn].some((x) => typeof x === 'string' && normalizeIssn(x) === cleanISSN));
+      if (!journal) return { found: false, unavailable: true, reason: 'malformed_response' };
+      const bibjson = journal.bibjson;
 
       return {
         found: true,

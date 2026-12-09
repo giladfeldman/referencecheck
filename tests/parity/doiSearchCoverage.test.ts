@@ -66,7 +66,7 @@ describe('findDOIFromReferenceDetailed', () => {
     axiosGetMock.mockRejectedValue(httpError(500));
     const out = await lib.findDOIFromReferenceDetailed(REF);
     expect(out.status).toBe('lookup_failed');
-    expect(out.errors.length).toBe(2); // both stages failed, both recorded
+    expect(out.errors.length).toBe(1); // the search stage failed and is recorded (the only stage since 0.5.0)
     expect(await lib.findDOIFromReference(REF)).toBeNull(); // the old signature is unchanged
   });
 
@@ -74,18 +74,6 @@ describe('findDOIFromReferenceDetailed', () => {
     const out = await lib.findDOIFromReferenceDetailed('Alder, J. (2019). A study [Doctoral dissertation, University of X].');
     expect(out.status).toBe('skipped_unpublishable');
     expect(axiosGetMock).not.toHaveBeenCalled();
-  });
-
-  it('a simple-text candidate that fails the match check is counted too', async () => {
-    axiosPostMock.mockResolvedValue({ status: 200, data: '10.1/st|Priming effects|Zhang|2019|J' });
-    axiosGetMock.mockImplementation(async (url: string, cfg: any) => {
-      if (cfg?.params) return { status: 200, data: { message: { items: [] } } }; // search: empty
-      return { status: 200, data: { message: item('10.1/st', 'Zhang', 2019, 0) } }; // validateDOI
-    });
-    const out = await lib.findDOIFromReferenceDetailed(REF);
-    expect(out.status).toBe('no_match');
-    expect(out.rejected).toEqual([{ doi: '10.1/st', stage: 'simple_text_query', reason: expect.stringMatching(/^Author mismatch/),
-      authorCheck: 'mismatched', yearCheck: 'matched', titleCheck: 'matched' }]);
   });
 });
 

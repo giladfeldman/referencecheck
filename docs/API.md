@@ -110,7 +110,9 @@ answer: an HTML page, an empty body, a record of ANOTHER work, or a field of the
 
 Returns `Promise<{ valid; data?: CrossrefResult; error?; source?: 'crossref' | 'resolver' }>`.
 Reads the DOI through `cleanDoiInput` (resolver URL, `doi:` label, whitespace and percent-encoding removed, like every other DOI reader here), asks Crossref, and on a Crossref 404 asks doi.org
-whether the DOI resolves (`source: 'resolver'`, `score: 50`, no metadata). A Crossref 200
+whether the DOI resolves (`source: 'resolver'`, `score: 50`, no metadata). A shortDOI
+(`10/abc`) is expanded through doi.org first and its full DOI validated; one that does not
+expand is `valid: false` (an error starting `[DOI resolver]` when doi.org gave no answer). A Crossref 200
 without a work record is `valid: false` with the error `[Crossref API] 200 without a work
 record` (the source could not answer), never a crash. Results are cached in memory for 30 minutes.
 
@@ -145,8 +147,7 @@ type DoiMatchCheck = 'matched' | 'mismatched' | 'not_comparable';
 
 ### `findDOIFromReference(referenceText, creds?)`
 
-Finds the DOI of a free-text reference, or `null`. Tries Crossref's Simple Text Query, then
-the bibliographic search (top 5, relevance score of at least 50). Each candidate gets three
+Finds the DOI of a free-text reference, or `null`, with Crossref's bibliographic search (top 5, relevance score of at least 50). Each candidate gets three
 checks, each `matched`, `mismatched` or `not_comparable` (`DoiMatchCheck`); a candidate is
 rejected if any check is `mismatched`, in this order:
 
@@ -213,7 +214,7 @@ interface DoiSearchOutcome {
 
 interface RejectedDoiCandidate {
   doi: string;
-  stage: 'simple_text_query' | 'search';
+  stage: 'search';                    // the only stage since 0.5.0 (Simple Text Query removed)
   reason: string;                     // "Year mismatch: ...", "Author mismatch: ...", "Title mismatch: ...", "DOI did not validate: ..."
   authorCheck?: DoiMatchCheck;        // the three checks; absent for "DOI did not validate"
   yearCheck?: DoiMatchCheck;
@@ -242,7 +243,10 @@ this release: each year reader keeps its 0.2.x rule (`tests/parity/yearRules02.t
 | `foldForMatch(text)` | lower-cased, accents removed (`Müller` → `muller`; also ø ł ß đ ı æ œ þ: `Østergaard` → `ostergaard`), letters and digits of every script kept, everything else one space |
 | `splitAuthorList(authors)` | one entry per author from a string or an array (every element split the same way); `;`, `&` and "and" always separate; a trailing `et al.` is dropped; a comma separates, except that initials join the piece before them when that piece has no comma (`Smith, J., Jones, K.` and `LI, X., WU, Y.` → 2 authors), a given part mixing full names and initials joins a bare surname (`Smith, John A.` → 1; `Smith JA, Jones KB` → 2), and a suffix (`Jr`, `Sr`, `II`–`IV`) always joins; a string with one comma and no initials on either side is one name, surname first (`Smith, John` → 1, and so is `Smith, Jones`) |
 | `parseName(name)` | `ParsedName` `{ surname, initials, given?, order, raw }`: the one reading of a name that deduplication uses. `surname` folded with `foldForMatch`, particles kept (`van der berg`); `initials` folded (`Smith, J. A.` = `Smith JA` = `J. A. Smith` → `ja`; `Lee J-H` → `jh`); `given` the full given names when written out; suffixes and `et al.` dropped. `order` is `'known'` when the name shows its surname (a comma, Vancouver initials, initials first, a folded `smith j`) and `'unknown'` for full words in no shown order (`John Smith`, `Wang Wei`), where `surname` holds the whole name and deduplication tries every reading |
-| `formatDateParts(parts)` | Crossref `date-parts` as ISO at the given precision: `[2019, 3, 5]` → `"2019-03-05"`, `[2019]` → `"2019"`, else `undefined` |
+| `formatDateParts(parts)` | Crossref `date-parts` as ISO at the given precision: `[2019, 3, 5]` → `"2019-03-05"`, `[2019]` → `"2019"`; `undefined` for anything that is not a real calendar date (`[2024, 2, 30]`, `[2024, 13]`) |
+| `formatRawDateParts(parts)` | the same padding without the calendar check: what was deposited, shown as is (`[2024, 13]` → `"2024-13"`) |
+| `isCalendarDate(y, m?, d?)` | whether year, month and day form a real date (a month 1-12, a day that month has) |
+| `doiIdentityKey(doi)` | the one key two DOIs are compared by: `cleanDoiInput`, ASCII letters lower-cased (DOI Handbook 3.3; `Ä` and `ä` stay different), and a repeated slash right after the prefix folded (`10.1037//x` = `10.1037/x`; `10.1234/a//b` is not `10.1234/a/b`) |
 | `normalizeIssn(issn)` | an ISSN as `NNNN-NNNC` with the check digit upper-cased, from any spacing, dash or `ISSN`/`eISSN` label; `null` unless it has eight ISSN characters and a correct mod-11 check digit (`1648-1655` is a page range) |
 | `journalKey(name)` | `foldForMatch(name)` with the words "and" and "the" dropped: the key both sides of a journal-name comparison use (`Journal of Personality & Social Psychology` = `Journal of Personality and Social Psychology`) |
 
@@ -862,7 +866,7 @@ under its original text with status `invalid_doi` (never dropped).
   a leading "Abstract"/"Summary" heading.
 - `invertedIndexToText(index)` — rebuilds text from an OpenAlex inverted `index`.
 - `normalizeAbstractDoi(doi)` — the DOI key used by the cache (`cleanDoiInput`, lower-cased), or `null` when it is not `DOI_SHAPE` (`10.` + 3–9 digits + `/` + suffix).
-- `sameDoi(a, b)` — whether two DOI strings name the same work: case-insensitive, and repeated slashes are equivalent (`10.1037//0882-…` is `10.1037/0882-…`). Every source's record must pass it against the requested DOI, or the attempt is an `error`.
+- `sameDoi(a, b)` — whether two DOI strings name the same work, by `doiIdentityKey`: ASCII case is ignored, and a repeated slash right after the prefix is equivalent (`10.1037//0882-…` is `10.1037/0882-…`); a doubled slash inside the suffix is another DOI. Every source's record must pass it against the requested DOI, or the attempt is an `error`.
 - `axiosJsonGet` — the default `JsonGet`.
 
 ## Issue codes

@@ -47,9 +47,47 @@ wrong shape came back as the clean answer ("not open access", "not a preprint", 
 - `loadBeallsList` throws when the bundled list cannot be read (it returned an empty list, so
   every publisher read as "not listed").
 
+### Changed after the release review (consult round 1, 2026-12-09)
+- OpenCitations: a 404 is could-not-check (`http_error`). Measured: OpenCitations answers an
+  unknown DOI with 200 (`[{"count":"0"}]`, `[]`); its 404 means "no such route". A citing-works
+  row must cite the requested DOI, else `malformed_response`.
+- OpenAlex DOI lookup: only OpenAlex's own JSON 404 is "not found"; an HTML 404 is unavailable.
+  The journal search: a result entry without a name is unavailable.
+- Europe PMC (expression of concern, abstracts): a 404 from the search, or hits that all name
+  another DOI, is no answer; an empty result list stays "no record".
+- OpenRetractions: a JSON 404 is "not in this index" only when it answers about a work (a boolean
+  `retracted` or a `doi`); a generic `{"statusCode": 404, "message": "Not Found"}` is no answer.
+- Unpaywall: a record must name the requested DOI.
+- DOAJ: the record read must be a journal record of the queried ISSN (it was `results[0]`,
+  whatever it was).
+- Crossref list fields (`updated-by`, `has-preprint`, `is-preprint-of`, `has-reply`,
+  `has-comment`, `is-reply-to`) must be lists of records: `[null]` is `malformed_response`, never
+  one reply or "no notices". Retraction: such an entry beside no readable notice makes Crossref
+  could-not-check; a readable retraction is still flagged.
+- One DOI key everywhere (`doiIdentityKey`): `sameDoi`, the retraction reader, `validateDOI`,
+  deduplication and the abstract cache. A doubled slash inside the suffix is another DOI; case is
+  folded for ASCII letters only.
+- shortDOIs: `validateDOI` expands them through doi.org and validates the full DOI (0.5.0 as first
+  built rejected them). Every other reader reports a shortDOI as `not_indexed`, "shortDOI not
+  expanded", because the record a source returns cannot be matched to it (the preprint check now
+  also reads one written in `url` or `suggested_doi`).
+- `foldForMatch` also removes Arabic and Hebrew vowel points, variation selectors, and marks with
+  no letter before them (`عَلِي` = `علي`, `⚠️` = `⚠`).
+- Deduplication: title word length is counted on the decomposed form, so two-syllable Hangul
+  words are compared.
+- Retraction dates: a notice dated only by `date-time` is dated by its day; a time part is read
+  only after a full date (`2024-03T12:30Z` is no date). `formatDateParts` returns `undefined` for
+  an impossible calendar date; `formatRawDateParts` keeps the old padding.
+- Predatory verdict: a Beall's List / DOAJ conflict stays `unknown` when heuristics also fire,
+  and the reasoning names the indicators.
+- New exports: `doiIdentityKey`, `formatRawDateParts`, `isCalendarDate`.
+
 ### Removed (type surface that nothing produced)
 - `ReferenceInput.journal_validation_checked_at`, `PluginConfig.cacheExpiry`, the open-access
   status `closed` and the reply type `correction`.
+- The Crossref Simple Text Query stage of `findDOIFromReference` and the `RejectedDoiCandidate`
+  stage `'simple_text_query'`. Measured 2026-12-09: the endpoint answers every request with a
+  redirect to an HTML form, so the stage never yielded a DOI.
 
 ## 0.4.0 — 2026-11-23
 

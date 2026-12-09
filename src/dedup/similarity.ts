@@ -1,7 +1,7 @@
 import { distance } from 'fastest-levenshtein';
 import type { ReferenceInput } from '../types.js';
 import type { DeduplicationConfig } from './types.js';
-import { cleanDoiInput, DOI_SHAPE, foldForMatch, parseName, splitAuthorList } from '../util/normalize.js';
+import { DOI_SHAPE, doiIdentityKey, foldForMatch, parseName, splitAuthorList } from '../util/normalize.js';
 import type { ParsedName } from '../util/normalize.js';
 import { doiWithoutVersion } from '../doi/doiShape.js';
 import {
@@ -376,7 +376,8 @@ export function scoreMetadataCompleteness(ref: ReferenceInput): number {
  * references into one (v0.3.0 review 3, decided).
  */
 function comparableDoi(ref: ReferenceInput): { base: string; fragment: string } | null {
-  const whole = cleanDoiInput(ref.doi).toLowerCase();
+  // The one DOI key (doiIdentityKey): ASCII case only, a repeated slash after the prefix folded.
+  const whole = doiIdentityKey(ref.doi);
   if (!DOI_SHAPE.test(whole)) return null;
   // A link's query and fragment are dropped by cleanDoiInput, for every reader. Written bare,
   // a "#..." is kept apart here: some registered DOIs hold one (10.15475/.../28#page-1 and
@@ -432,7 +433,9 @@ export type DoiRelation = 'same' | 'same-contradicted' | 'different' | null;
 export const SAME_DOI_CONTRADICTION = 0.3;
 
 function titleWordShare(t1: string, t2: string): number {
-  const words = (t: string) => new Set(foldForMatch(t).split(' ').filter((w) => [...w].length >= 3));
+  // Length is counted on the decomposed form: a two-syllable Hangul word ("과학") is five
+  // letters, as its romanisation is, not two (consult 2026-12-09).
+  const words = (t: string) => new Set(foldForMatch(t).split(' ').filter((w) => [...w.normalize('NFKD')].length >= 3));
   const a = words(t1);
   const b = words(t2);
   const [s, l] = a.size <= b.size ? [a, b] : [b, a];

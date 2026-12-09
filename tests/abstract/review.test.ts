@@ -58,11 +58,13 @@ describe('fetchAbstracts reports invalid input instead of dropping it (finding 3
 });
 
 describe('a record for a different DOI is never accepted (finding 4)', () => {
-  it('a Europe PMC hit whose DOI differs is absent', async () => {
+  // Revised 0.5.0 (consult round 1): hits that all name another DOI are no answer about this
+  // one, so the attempt is an error and the result is not not_found.
+  it('a Europe PMC hit whose DOI differs is an error, not absent', async () => {
     const get = routes({ 'api.crossref.org': null, 'api.openalex.org': null,
       'ebi.ac.uk': { resultList: { result: [{ doi: '10.9999/other', abstractText: LONG }] } } });
     const r = await fetchAbstract(DOI, { httpGet: get });
-    expect(r.status).toBe('not_found');
+    expect(r.status).toBe('error');
   });
 });
 

@@ -8,7 +8,7 @@ import { doiRegistrant, OSF_PREPRINT_SLUGS } from '../doi/registrants.js';
 import { crossrefGet } from '../http/crossref.js';
 import { cleanDoiInput, DOI_SHAPE, formatDateParts, SHORT_DOI } from '../util/normalize.js';
 import { sameDoi } from '../abstract/index.js';
-import { classifyRequestError, isJsonObject, type Unavailable } from '../util/unavailable.js';
+import { classifyRequestError, isJsonObject, readRecordList, type Unavailable } from '../util/unavailable.js';
 import { log } from '../util/log.js';
 
 export interface PreprintIssue {
@@ -116,6 +116,11 @@ async function checkPreprintStatus(doi: string): Promise<StatusAnswer> {
     if (!isJsonObject(data)) return notAnswered('malformed_response', 'Crossref 200 without a work record');
     if (!sameDoi(data.DOI, doi)) return notAnswered('malformed_response', `Crossref record is for another DOI (${String(data.DOI).slice(0, 80)})`);
     if (data.relation != null && !isJsonObject(data.relation)) return notAnswered('malformed_response', 'Crossref relation is not an object');
+    // A relation list that is not a list of records (a bare object, `[null]`) is unreadable,
+    // never "no preprint" (consult 2026-12-09).
+    for (const key of ['has-preprint', 'is-preprint-of']) {
+      if (!readRecordList(data.relation?.[key])) return notAnswered('malformed_response', `Crossref relation ${key} is not a list of records`);
+    }
 
     // Check if this is a preprint
     if (data.type === 'posted-content' || data.subtype === 'preprint') {
@@ -240,10 +245,12 @@ export async function checkReferenceForPreprintDetailed(reference: ReferenceInpu
   const text = fromText(true);
   if (text) return done(text);
   if (!suggestedDoi) {
-    // A shortDOI the author wrote cannot be read by Crossref (it answers 404 for 10%2Fabc):
-    // nothing was checked, so this is not "not a preprint".
-    const written = cleanDoiInput(typeof reference.doi === 'string' ? reference.doi : undefined);
-    return SHORT_DOI.test(written)
+    // A shortDOI written anywhere (doi, a doi.org link, suggested_doi) cannot be read by
+    // Crossref (it answers 404 for 10%2Fabc): nothing was checked, so this is not "not a
+    // preprint" (before 0.5.0 only the doi field was read; consult 2026-12-09).
+    const shortWritten = [reference.doi, (reference as any).url, (reference as any).suggested_doi]
+      .some((v) => SHORT_DOI.test(cleanDoiInput(typeof v === 'string' ? v : undefined)));
+    return shortWritten
       ? { issues: [], complete: false, unavailable: { reason: 'not_indexed', detail: 'shortDOI not expanded' } }
       : done([]);
   }
