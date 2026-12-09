@@ -158,7 +158,9 @@ async function checkPreprintStatus(doi: string): Promise<StatusAnswer> {
     // Check if this paper has a preprint version
     // An empty list is not a preprint (v0.3.0 review 3; the replies check had the same bug).
     if (hasPreprint.records.length > 0) {
-      const preprintDOI = relationDoi(hasPreprint.records);
+      // A DOI if one is given, else a web address (a Zenodo record, round 10).
+      const preprintDOI = relationDoi(hasPreprint.records)
+        ?? hasPreprint.records.map((r: any) => (typeof r?.id === 'string' ? r.id.trim() : '')).find((u: string) => /^https?:\/\/\S+$/iu.test(u));
       return { answered: true,
         ...(anyUnreadable ? { incomplete: { reason: 'malformed_response' as const, detail: 'Crossref relation has an unreadable entry' } } : {}),
         issue: {

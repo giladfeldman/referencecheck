@@ -104,7 +104,10 @@ const RELATION_DOI = /^10\.\d+(?:\.\d+)*\/\S+$/u;
  */
 export function relationDoi(records: readonly any[]): string | undefined {
   for (const r of records) {
-    if (String(r?.['id-type']).toLowerCase() !== 'doi' || typeof r?.id !== 'string') continue;
+    if (typeof r?.id !== 'string') continue;
+    // Declared a DOI, or a `uri` that is a doi.org link (round 10).
+    const type = String(r?.['id-type']).toLowerCase();
+    if (type !== 'doi' && !(type === 'uri' && /^https?:\/\/(?:dx\.)?doi\.org\//iu.test(r.id.trim()))) continue;
     const d = cleanDoiInput(r.id);
     if (RELATION_DOI.test(d)) return d;
   }

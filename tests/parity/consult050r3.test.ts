@@ -493,3 +493,16 @@ describe('round 9 (consult 2026-12-09): a reported relation DOI is a declared DO
     expect(r.replacement?.replacementDOI).toBe(want);
   });
 });
+
+describe('round 10 (consult 2026-12-09): a preprint given as a web address', () => {
+  it('has-preprint with only a URL names the URL', async () => {
+    crossref({ relation: { 'has-preprint': [{ 'id-type': 'uri', id: 'https://zenodo.org/record/10887724', 'asserted-by': 'subject' }] } });
+    const r = await lib.checkReferenceForPreprintDetailed(ref());
+    expect(r.issues[0].suggestion).toBe('Check the preprint at https://zenodo.org/record/10887724');
+  });
+  it('a uri entry that is a doi.org link is a DOI', async () => {
+    crossref({ type: 'posted-content', relation: { 'is-preprint-of': [{ 'id-type': 'uri', id: 'https://doi.org/10.1234/published' }] } });
+    const r = await lib.checkReferenceForPreprintDetailed(ref());
+    expect(r.issues[0].metadata.publishedDOI).toBe('10.1234/published');
+  });
+});

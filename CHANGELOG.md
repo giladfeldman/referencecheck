@@ -179,7 +179,8 @@ wrong shape came back as the clean answer ("not open access", "not a preprint", 
   id declared a DOI (`id-type: doi`) is reported: a padded id gave a padded link, a URL id was
   reported as a DOI, and an `other` id shaped like a DOI was taken first. The preprint check's
   `has-preprint` suggestion reads the same way. DOIs with a dotted subprefix (`10.1234.5/x`) are
-  read, including as a replacement DOI (round 9).
+  read, including as a replacement DOI (round 9). A `uri` entry that is a doi.org link counts as
+  a DOI, and a `has-preprint` given only as a web address is named in the suggestion (round 10).
 - Expression of concern (Crossref): notice DOIs are cleaned and listed once however they are
   written (round 9).
 
