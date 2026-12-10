@@ -50,3 +50,27 @@ evidence: a real Crossref record or the real resolver's behaviour, not a prefere
 
 **When `has-preprint` gives several web addresses**, the first one with a page path is named
 before a site's home page (`https://arxiv.org/abs/1706.03762` before `https://arxiv.org/`).
+
+# How a written DOI field is classified (pinned 0.6.0)
+
+Every check reads a reference's `doi`, `url` and `suggested_doi` through one reader
+(`cleanDoiInput` / `parseDoi` in `src/util/normalize.ts`). Each written value ends in exactly one
+of three classes, and each class has one result:
+
+| Class | When | Result in every check |
+|---|---|---|
+| **A DOI** | the value reads as a DOI (`10.` or `10/` after the resolver or `doi:` label is removed) and, if it is a doi.org link, the link leads to that DOI | the DOI is looked up |
+| **No DOI written** | nothing in `doi` / `suggested_doi`; a `url` that is not a doi.org link, **or a doi.org web page in `url`** (`/help`, the DOI Handbook, the bare resolver) | nothing to check: `complete: true`, no request |
+| **A DOI written that gives none** | a doi.org link in `doi` / `suggested_doi` that leads elsewhere (a `.`/`..` segment, `%2e`, a raw `\`) or to a resolver page; a link in `url` to a DOI that leads elsewhere | not checked: `complete: false` with `NO_DOI_READ` (`referenceDoiRejected`); never "checked, clean"; no request; an attached Crossref record is not used |
+
+The resolver is `doi.org`, `dx.doi.org` or `www.doi.org`, http or https, any case, with or
+without a root dot or an explicit default port (`:443`, `:80`). An encoded backslash (`%5C`) is part
+of the handle (measured 2026-12-10), not a separator.
+
+Pinned in `tests/parity/consult060r6.test.ts` (seven rejected spellings across every public
+DOI-taking check) and `tests/parity/consult060r7.test.ts` (doi.org web pages in `url`).
+
+**Evidence bar for moving a value between classes:** a real record (a Crossref, DataCite or
+OpenCitations response, or doi.org's handle API) or a measured resolver behaviour showing that the
+value names a different work than its class says. A preference, a hypothetical source output, or
+an argument from symmetry with another field is not enough.

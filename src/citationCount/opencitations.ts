@@ -25,6 +25,12 @@ function namesDoi(field: unknown, key: string): boolean {
   return fieldDois(field).some((t) => doiIdentityKey(t) === key);
 }
 
+/** The field names no DOI, and one of its identifiers is a doi.org link that gives none. */
+function namesRejectedDoiOnly(field: string): boolean {
+  if (DOI_SHAPE.test(cleanDoiInput(field.trim())) || fieldDois(field).length > 0) return false;
+  return fieldTokens(field).some((t) => parseDoi(t).elsewhere);
+}
+
 /**
  * OpenCitations' identifier schemes. A ';' or ',' separates identifiers only before one of these:
  * "10.1234/a,b:c" is one DOI (0.6.0 review round 2: any "letters:" after a comma split it).
@@ -227,9 +233,11 @@ export async function getCitingWorksDetailed(doi: string, creds?: MetadataCreden
     // Each row must cite the DOI asked about and name the citing work. The rows that do are
     // kept; any other row makes the list incomplete (review round 3: one bad row erased all).
     const key = doiIdentityKey(cleanDOI);
-    // A citing doi.org link that gives no DOI names no citing work (0.6.0 review round 6).
+    // A citing field whose only DOI is a doi.org link that gives none names no citing work
+    // (0.6.0 review round 6), read per identifier (round 7: a `coci =>` prefix hid the link, and
+    // a rejected `url:` identifier beside a readable DOI dropped the row).
     const good = data.filter((item: any) => namesDoi(item.cited, key) && typeof item.citing === 'string' && item.citing.trim() !== ''
-      && !parseDoi(item.citing).elsewhere);
+      && !namesRejectedDoiOnly(item.citing));
     const bad = data.length - good.length;
     return {
       ...(bad > 0

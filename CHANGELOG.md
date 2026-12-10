@@ -186,6 +186,16 @@ record", which several checks reported as clean.
   unreadable entry, and no preprint server is read from such a link's path.
 - `validateDOI` with a non-string input reports it invalid instead of a TypeError.
 
+### Changed after the release review (consult round 7, 2026-12-10)
+- A doi.org web page in `url` (`https://doi.org/help`, the DOI Handbook, the bare resolver) is
+  no DOI written: the checks are complete, as before round 6, which read it as rejected.
+- A doi.org link with an explicit default port (`https://doi.org:443/10...`) is read as the
+  resolver; before, its DOI was not read and the reference had no DOI.
+- OpenCitations citing works: read per identifier. A `coci =>` prefix no longer hides a link that
+  gives no DOI, and an unreadable `url:` identifier beside a readable DOI keeps the row.
+- Preprint check: no server is read from a doi.org link in the citation text that gives no DOI.
+- Retraction: a readable notice DOI is used when the earliest entry's notice DOI reads as none.
+
 ### Decided (documented, behaviour unchanged)
 - `validateDOI` answers about the DOI as written: `10.3389/x.01234/full` is not a registered DOI
   and is `valid: false`, while the lookups ask about `10.3389/x.01234`.

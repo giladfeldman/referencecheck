@@ -1468,7 +1468,8 @@ async function lookupRetraction(
           // An entry that names the work's OWN DOI (an in-place publisher retraction, every
           // Retraction Watch entry) gives no notice: linking the paper as its notice is wrong.
           const isNoticeDoi = (d: unknown): d is string =>
-            typeof d === 'string' && !!d.trim() &&
+            // A DOI that reads as none is no notice DOI, so a readable sibling is used (round 7).
+            typeof d === 'string' && !!cleanDoiInput(d) &&
             !sameDoiLoose(d, cleanDOI) && !(typeof message.DOI === 'string' && sameDoiLoose(d, message.DOI));
           // When the chosen entry names the work itself (a Retraction Watch record dated
           // earliest), another entry of the same type may still carry the publisher's notice

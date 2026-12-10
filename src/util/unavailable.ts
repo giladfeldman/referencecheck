@@ -95,7 +95,7 @@ export function europePmcDoiQuery(doi: string): string {
 }
 
 /** A doi.org (or dx. / www.doi.org) link. Rules for reading one: docs/relation-links.md. */
-export const DOI_RESOLVER_LINK = /^https?:\/\/(?:dx\.|www\.)?doi\.org\.?\//iu;
+export const DOI_RESOLVER_LINK = /^https?:\/\/(?:dx\.|www\.)?doi\.org\.?(?::(?:443|80))?\//iu;
 
 /** The DOI resolver's host, in any form a link writes it (a trailing root dot included). */
 const RESOLVER_HOST = /^(?:dx\.|www\.)?doi\.org\.?$/iu;

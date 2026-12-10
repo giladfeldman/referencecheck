@@ -264,7 +264,10 @@ export async function checkReferenceForPreprintDetailed(written: ReferenceInput)
     const doiField = typeof reference.doi === 'string' ? reference.doi : '';
     const doiFieldServer = parseDoi(doiField).elsewhere ? null : detectKnownPreprintFromText(doiField);
     if (doiFieldServer) return heuristic(doiFieldServer, '', doiField);
-    const textServer = detectKnownPreprintFromText(rawText);
+    // Not from a doi.org link in the text that gives no DOI (0.6.0 review round 7: the link
+    // repeated from `url` was read for "arxiv.org" in its discarded path).
+    const text = typeof rawText === 'string' ? rawText.replace(/\S*doi\.org\S*/giu, (m) => (parseDoi(m).elsewhere ? ' ' : m)) : rawText;
+    const textServer = detectKnownPreprintFromText(text);
     return textServer ? heuristic(textServer, '', (rawText as string).slice(0, 80)) : null;
   };
 

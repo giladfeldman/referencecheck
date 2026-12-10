@@ -56,9 +56,10 @@ export const PAGE_ENDING = /(?:\/(?:full|fulltext|pdf|epdf|abstract)|\.pdf)\/?$/
  */
 // A root-dot host ("doi.org./10...") is the resolver too (0.6.0 review: it was read by the
 // relation reader only, so a reference url written that way gave no DOI).
-const DOI_WRAPPER = /^(?:(?:https?:\/\/)?(?:dx\.|www\.)?doi\.org\.?\/|doi\s*:\s*|doi\s+(?=10[./]))/i;
+const DOI_WRAPPER = /^(?:(?:https?:\/\/)?(?:dx\.|www\.)?doi\.org\.?(?::(?:443|80))?\/|doi\s*:\s*|doi\s+(?=10[./]))/i;
 /** A resolver link (not a `doi:` label): what follows the DOI is URL syntax. */
-const DOI_LINK = /^(?:https?:\/\/)?(?:dx\.|www\.)?doi\.org\.?\//i;
+// An explicit default port ("https://doi.org:443/10...") is the same resolver (0.6.0 review round 7).
+const DOI_LINK = /^(?:https?:\/\/)?(?:dx\.|www\.)?doi\.org\.?(?::(?:443|80))?\//i;
 
 /**
  * Reduce any written form of a DOI to the DOI itself: surrounding whitespace removed,

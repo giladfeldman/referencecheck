@@ -59,7 +59,8 @@ const record = { DOI: '10.1000/other', 'container-title': ['Unrelated Journal'],
 
 describe.each(REJECTED)('a DOI written as %s: never checked clean, nothing asked', (v) => {
   beforeEach(() => route({}, [['', () => ok({ message: {} })]]));
-  it.each(['doi', 'url'])('per-reference checks, written in %s', async (field) => {
+  // A doi.org web page in `url` is a plain address, no DOI written (round 7): see consult060r7.
+  it.each(v === 'https://doi.org/help' ? ['doi'] : ['doi', 'url'])('per-reference checks, written in %s', async (field) => {
     const ref = { raw_text: 'Example reference', [field]: v };
     const results = [
       await lib.checkReferenceForOpenAccessDetailed(ref),
