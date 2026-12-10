@@ -79,7 +79,9 @@ DOI-taking check) `tests/parity/consult060r7.test.ts` (doi.org web pages in `url
 `tests/parity/consult060r9.test.ts` (ports that reach no resolver; no `doi.org` pattern outside
 the shared reader, except the two that read something other than a written DOI), and
 `tests/parity/consult060r10.test.ts` (every resolver spelling crossed with every `doi:` label form),
-and `tests/parity/consult060r11.test.ts` (links the URL parser refuses; a tab in the host).
+`tests/parity/consult060r11.test.ts` (links the URL parser refuses; a tab in the host) and
+`tests/parity/consult060r12.test.ts` (a rejected link glued to text; a tab in the scheme; every host
+spelling on a refused port).
 
 **Evidence bar for moving a value between classes:** a real record (a Crossref, DataCite or
 OpenCitations response, or doi.org's handle API) or a measured resolver behaviour showing that the

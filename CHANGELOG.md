@@ -243,6 +243,15 @@ record", which several checks reported as clean.
 - Preprint check: each word of the citation text is judged by the shared DOI reader, so a doi.org
   link with an encoded host or a `user@` prefix that gives no DOI no longer yields a server.
 
+### Changed after the release review (consult round 12, 2026-12-10)
+- Preprint check: a doi.org link that gives no DOI is cut from the citation text wherever it starts
+  in a word, so text glued before it ("Available:https://...") no longer lets its path name a
+  server. Round 11 judged whole words only.
+- A tab or line break inside the scheme ("ht<TAB>tps://") is dropped too, as a browser drops it.
+- A link whose port the URL parser refuses is recognised for every host spelling the parser reads
+  as doi.org (an ideographic full stop, fullwidth letters, a second port), not the plain ASCII host
+  alone.
+
 ### Decided (documented, behaviour unchanged)
 - `validateDOI` answers about the DOI as written: `10.3389/x.01234/full` is not a registered DOI
   and is `valid: false`, while the lookups ask about `10.3389/x.01234`.

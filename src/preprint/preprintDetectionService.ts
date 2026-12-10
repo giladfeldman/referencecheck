@@ -7,21 +7,25 @@ import type { ReferenceInput } from '../types.js';
 import { doiRegistrant, OSF_PREPRINT_SLUGS } from '../doi/registrants.js';
 import { crossrefGet } from '../http/crossref.js';
 import { cleanDoiInput, DOI_SHAPE, formatDateParts, parseDoi, SHORT_DOI } from '../util/normalize.js';
-
-/**
- * A word of citation text that is a doi.org link giving no DOI, read by the shared DOI reader
- * (0.6.0 review round 11: a pattern of its own missed an encoded host and cut a `user@` prefix).
- * Brackets and quotes before it are not part of it.
- */
-function rejectedLinkToken(word: string): string {
-  const w = word.replace(/^[(\[{'"‘“]+/u, '');
-  return /doi|%/iu.test(w) && parseDoi(w).elsewhere ? ' ' : word;
-}
 import { sameDoi } from '../abstract/index.js';
 import { classifyRequestError, isJsonObject, isWebAddress, readRecords, relationDoi, type Unavailable } from '../util/unavailable.js';
 import { log } from '../util/log.js';
 import { doiResolverLink, NO_DOI_READ, referenceForLookup } from '../doi/shortDoi.js';
 import { referenceDoiCandidates, referenceDoiRejected } from '../doi/doiShape.js';
+
+/**
+ * A word of citation text with every doi.org link in it that gives no DOI cut out, each judged by
+ * the shared DOI reader. A link may start anywhere a word may (0.6.0 review rounds 11-12: a pattern
+ * of its own missed an encoded host and cut a `user@` prefix, and whole words missed a link glued
+ * to text before it, as in "Available:https://...").
+ */
+function dropRejectedLinks(word: string): string {
+  for (let i = 0; i < word.length; i++) {
+    if (i > 0 && /[A-Za-z0-9.%-]/u.test(word[i - 1])) continue;
+    if (parseDoi(word.slice(i)).elsewhere) return word.slice(0, i) + ' ';
+  }
+  return word;
+}
 
 /** The first usable web address, a page before a site's home page (round 14). */
 function pickWebAddress(ids: readonly string[]): string | undefined {
@@ -276,7 +280,7 @@ export async function checkReferenceForPreprintDetailed(written: ReferenceInput)
     if (doiFieldServer) return heuristic(doiFieldServer, '', doiField);
     // Not from a doi.org link in the text that gives no DOI (0.6.0 review round 7: the link
     // repeated from `url` was read for "arxiv.org" in its discarded path).
-    const text = typeof rawText === 'string' ? rawText.replace(/[^\s<>"]+/gu, rejectedLinkToken) : rawText;
+    const text = typeof rawText === 'string' ? rawText.replace(/[^\s<>"]+/gu, dropRejectedLinks) : rawText;
     const textServer = detectKnownPreprintFromText(text);
     return textServer ? heuristic(textServer, '', (rawText as string).slice(0, 80)) : null;
   };

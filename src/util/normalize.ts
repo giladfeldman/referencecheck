@@ -73,11 +73,13 @@ const LINK_START = /^(?:https?:[\/\\]*)?([^\/\\?#\s]*)/iu;
  */
 function readResolverLink(written: string): { rest: string; path: string; reaches: boolean } | null {
   // A tab or line break in the scheme and host is dropped, as the parser drops it (0.6.0 review
-  // round 11: "https://d<TAB>oi.org/10..." was split at the tab). In the path it stays: whitespace
-  // inside a DOI is reported, never joined (pinned).
-  const s = /^https?:/iu.test(written)
-    ? written.replace(/^https?:[\/\\]*[^\/\\?#]*/iu, (head) => head.replace(/[\t\n\r]/gu, ''))
-    : written;
+  // rounds 11-12: "https://d<TAB>oi.org/10..." and "ht<TAB>tps://doi.org/10..." were split at the
+  // tab). In the path it stays: whitespace inside a DOI is reported, never joined (pinned).
+  const head = /^([^\/\\?#:]*:)([\/\\\t\n\r]*)([^\/\\?#]*)/u.exec(written);
+  const s =
+    head && /^https?:$/iu.test(head[1].replace(/[\t\n\r]/gu, ''))
+      ? head[0].replace(/[\t\n\r]/gu, '') + written.slice(head[0].length)
+      : written;
   const m = LINK_START.exec(s);
   if (!m || !m[1]) return null;
   const after = s.slice(m[0].length);
@@ -87,17 +89,18 @@ function readResolverLink(written: string): { rest: string; path: string; reache
   try {
     u = new URL(/^https?:/iu.test(s) ? m[0] : 'https://' + m[1]);
   } catch {
-    // The parser refused the authority (a port above 65535, an encoded ":"). On the resolver's
-    // host it is still a link, one that reaches nothing (0.6.0 review round 11: it read as no
-    // link, so a DOI written in `url` read as no DOI written).
-    const host = m[1].replace(/^.*@/u, '').replace(/:[^:]*$/u, '');
-    let decoded = host;
+    // The parser refused the port (above 65535, not a number, a second port). When the parser
+    // reads the host alone as the resolver's, it is still a link, one that reaches nothing (0.6.0
+    // review rounds 11-12: it read as no link, so a DOI written in `url` read as no DOI written;
+    // the host is read by the parser too, so every spelling it maps to doi.org counts).
+    const host = m[1].replace(/^.*@/u, '').replace(/:.*$/u, '');
+    let name: string;
     try {
-      decoded = decodeURIComponent(host);
+      name = new URL('https://' + host).hostname;
     } catch {
-      // Left as written.
+      return null;
     }
-    return RESOLVER_HOSTNAME.test(decoded) ? { rest, path, reaches: false } : null;
+    return RESOLVER_HOSTNAME.test(name) ? { rest, path, reaches: false } : null;
   }
   if (!RESOLVER_HOSTNAME.test(u.hostname)) return null;
   return { rest, path, reaches: u.port === '' };
