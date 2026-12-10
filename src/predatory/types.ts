@@ -76,11 +76,13 @@ export interface JournalMetadata {
    */
   issnTextRejected?: string[];
   /**
-   * Evidence not used, by name (0.7.0): a source that names another journal or does not confirm
-   * the one held (`"text: does not confirm the journal"`, `"openalex doi record: names another
-   * journal"`), a name-search hit passed over (`"openalex name search: another name"`, `"...: names
-   * another journal"`, `"...: another publisher"`), or a reading cap reached (`"text: over 20 ISSN
-   * labels"`, `"text: over 10 ISSNs in a list"`). Present only when something was passed over.
+   * Evidence not used, by name (0.7.0): a source that shares no ISSN with the venue held, gives
+   * another name, or does not confirm it (`"text: no ISSN in common"`, `"openalex doi record:
+   * another name"`, `"text: does not confirm the journal"`), a name-search hit passed over
+   * (`"openalex name search: another name"`, `"...: no ISSN in common"`, `"...: another
+   * publisher"`), or a reading cap reached (`"text: over 20 ISSN labels"`, `"text: over 10 ISSNs
+   * in a list"`). "No ISSN in common" is relative to the ISSNs held: a record listing only the
+   * print edition does not list the online one. Present only when something was passed over.
    */
   venuePassedOver?: string[];
   publisher?: string;

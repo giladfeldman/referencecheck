@@ -13,7 +13,7 @@ const NAMES = [
   'Proc Natl Acad Sci U S A', 'Proceedings of the National Academy of Sciences',
   'Journal of Personality & Social Psychology', 'Journal of Personality and Social Psychology',
   'Alpha Review', 'Alpha Reviews', 'Zeitschrift für Psychologie', 'Zeitschrift fur Psychologie',
-  'Harvard Data Science Review', 'Harvard data science review', 'Science & Education', 'Science',
+  'Harvard Data Science Review', 'Harvard data science review', 'The Review of Economics and Statistics', 'Review of Economics and Statistics', 'Journal of the Royal Society', 'Journal of Royal Society', 'Science & Education', 'Science',
 ];
 
 describe('journal name keys agree (v0.7.0 release review R1)', () => {
@@ -33,5 +33,10 @@ describe('journal name keys agree (v0.7.0 release review R1)', () => {
   it('the strict key keeps every word', () => {
     expect(journalNameKey('Law and Medicine')).not.toBe(journalNameKey('Law Medicine'));
     expect(journalNameKey('Law & Medicine')).toBe(journalNameKey('Law and Medicine'));
+  });
+  it('a The that opens or closes the name does not count, one inside it does (consult round 9)', () => {
+    expect(journalNameKey('The Review of Economics and Statistics')).toBe(journalNameKey('Review of Economics and Statistics'));
+    expect(journalNameKey('Lancet, The')).toBe(journalNameKey('The Lancet'));
+    expect(journalNameKey('Journal of the Royal Society')).not.toBe(journalNameKey('Journal of Royal Society'));
   });
 });

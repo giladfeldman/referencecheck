@@ -507,7 +507,13 @@ export async function extractJournalMetadata(reference: ReferenceInput, useOpenA
     const sourceName = (v: Venue) => (v === crossrefVenue ? 'crossref' : v === recordVenue ? 'openalex doi record' : 'text');
     for (const v of sources) {
       if (v === authority || !identifies(v)) continue;
-      if (contradicts(v, out)) { passOver(`${sourceName(v)}: names another journal`); continue; }
+      if (contradicts(v, out)) {
+        // Both list ISSNs and none is shared (a print and an online edition the record does not
+        // list both of, as JAMA's deposit), or, sharing none, the names differ (consult round 9).
+        const issnClash = v.issns.length > 0 && out.issns.length > 0 && !shareIssn(v, out);
+        passOver(`${sourceName(v)}: ${issnClash ? 'no ISSN in common' : 'another name'}`);
+        continue;
+      }
       if (!confirms(v, base)) { passOver(`${sourceName(v)}: does not confirm the journal`); continue; }
       out.journal ??= v.journal;
       out.publisher ??= v.publisher;
@@ -544,7 +550,7 @@ export async function extractJournalMetadata(reference: ReferenceInput, useOpenA
         const words = (s: string) => nameKey(s).split(' ').filter((w) => w.length > 2 && !PUBLISHER_FILLER.has(w));
         const samePublisher = !textOnly || (!!hit.publisher && words(hit.publisher).some((w) => words(out.publisher!).includes(w)));
         if (!hit.journal || nameKey(hit.journal) !== nameKey(out.journal)) passOver('openalex name search: another name');
-        else if (contradicts(hit, out)) passOver('openalex name search: names another journal');
+        else if (contradicts(hit, out)) passOver('openalex name search: no ISSN in common');
         else if (!samePublisher) passOver('openalex name search: another publisher');
         else {
           out.publisher ??= hit.publisher;

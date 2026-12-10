@@ -121,7 +121,9 @@ answer somewhere; a few readers kept private copies that disagreed with the shar
   one that was found and refused.
 - The OpenAlex name search takes a hit with the very same name (every word counting) before one
   its looser key equates: "Law Medicine" listed before "Law and Medicine" was taken for it and
-  then refused, losing the ISSN.
+  then refused, losing the ISSN. A "The" that opens or closes a name does not count: a citation
+  of "Review of Economics and Statistics" again gets The Review of Economics and Statistics'
+  ISSN and publisher, which v0.6.0 found and earlier 0.7.0 work had refused.
 
 ## 0.6.0 — 2026-12-10
 

@@ -976,14 +976,14 @@ describe('venue evidence passed over is named (v0.7.0 release review)', () => {
     expect(await passed({ parsed_data: { source: 'Nature' }, doi_crossref_data: { 'container-title': ['Nature'], ISSN: ['0028-0836'] } })).toBeUndefined();
   });
   it('a text name of another journal', async () => {
-    expect(await passed({ parsed_data: { source: 'Science' }, doi_crossref_data: { 'container-title': ['Nature'], ISSN: ['0028-0836'] } })).toEqual(['text: names another journal']);
+    expect(await passed({ parsed_data: { source: 'Science' }, doi_crossref_data: { 'container-title': ['Nature'], ISSN: ['0028-0836'] } })).toEqual(['text: another name']);
   });
   it('a text name that does not confirm an ISSN-only record', async () => {
     expect(await passed({ parsed_data: { source: 'Alpha Review' }, doi_crossref_data: { ISSN: ['1932-6203'] } })).toEqual(['text: does not confirm the journal']);
   });
   it('an OpenAlex DOI record of another journal', async () => {
     route([['api.openalex.org/works', work({ type: 'journal', display_name: 'Nature', issn_l: '0028-0836' })]]);
-    expect(await passed({ doi: DOI, doi_crossref_data: { DOI, ISSN: ['1932-6203'] } }, true)).toEqual(['openalex doi record: names another journal']);
+    expect(await passed({ doi: DOI, doi_crossref_data: { DOI, ISSN: ['1932-6203'] } }, true)).toEqual(['openalex doi record: no ISSN in common']);
   });
   it('a name-search hit with another name', async () => {
     sources({ display_name: 'Alpha Reviews', issn_l: '1932-6203' });
@@ -991,7 +991,7 @@ describe('venue evidence passed over is named (v0.7.0 release review)', () => {
   });
   it('a name-search hit of another journal', async () => {
     sources({ display_name: 'Alpha Review', issn_l: '0028-0836' });
-    expect(await passed({ raw_text: 'Smith, J. (2020). A work. Alpha Review. ISSN 1932-6203.', parsed_data: { source: 'Alpha Review' } }, true)).toEqual(['openalex name search: names another journal']);
+    expect(await passed({ raw_text: 'Smith, J. (2020). A work. Alpha Review. ISSN 1932-6203.', parsed_data: { source: 'Alpha Review' } }, true)).toEqual(['openalex name search: no ISSN in common']);
   });
   it('a name-search hit of another publisher', async () => {
     sources({ display_name: 'Alpha Review', issn_l: '1932-6203', host_organization_name: 'Beta Press' });
@@ -1015,5 +1015,31 @@ describe('venue evidence passed over is named (v0.7.0 release review)', () => {
     sources({ display_name: 'Law Medicine', issn_l: '0028-0836' }, { display_name: 'Law and Medicine', issn_l: '1932-6203' });
     const m = await lib.extractJournalMetadata({ id: 'r', raw_text: 'Smith, J. (2020). A work.', parsed_data: { source: 'Law and Medicine' } });
     expect(m).toMatchObject({ journal: 'Law and Medicine', issn: '1932-6203' });
+  });
+});
+
+/** Consult 2026-12-10, v0.7.0 round 9 (Sol): real journal names and records. */
+describe('a leading The, same-name ties and real location lists (consult v0.7.0 round 9)', () => {
+  const sources = (...hits: Record<string, unknown>[]) => route([['api.openalex.org/sources', () => ok({ results: hits.map((h) => ({ type: 'journal', ...h })) })]]);
+  it('a citation without the leading The keeps the journal ISSN and publisher (Behrman 2004)', async () => {
+    sources({ display_name: 'The Review of Economics and Statistics', issn_l: '0034-6535', host_organization_name: 'The MIT Press' });
+    const m = await lib.extractJournalMetadata({ id: 'behrman', raw_text: 'Behrman, J. R., & Rosenzweig, M. R. (2004). The Returns to Birthweight. Review of Economics and Statistics, 86(2), 586-601.', parsed_data: { source: 'Review of Economics and Statistics' } });
+    expect(m).toMatchObject({ journal: 'Review of Economics and Statistics', issn: '0034-6535', publisher: 'The MIT Press' });
+    expect(m.venuePassedOver).toBeUndefined();
+  });
+  it('a search with The takes the first journal of that name, as before (Annals of Internal Medicine)', async () => {
+    sources({ display_name: 'Annals of Internal Medicine', issn_l: '0003-4819', host_organization_name: 'American College of Physicians' },
+      { display_name: 'The Annals of Internal Medicine', issn_l: '3064-6650', host_organization_name: 'Directive Publications' });
+    expect(await lib.searchOpenAlexByJournalName('The Annals of Internal Medicine')).toMatchObject({ found: true, issn: '0003-4819' });
+  });
+  it('a text eISSN the print-only deposit does not list is named as no ISSN in common (JAMA)', async () => {
+    const jama = JSON.parse(readFileSync('tests/fixtures/crossref/retraction/jama-notice.json', 'utf8')).message;
+    const m = await lib.extractJournalMetadata({ id: 'jama', doi: '10.1001/jama.2019.11954', raw_text: 'Aboumatar H, Wise RA. Notice of Retraction. JAMA. 2019;322(14):1417-1418. eISSN 1538-3598.', parsed_data: { source: 'JAMA' }, doi_crossref_data: jama }, false);
+    expect(m.venuePassedOver).toEqual(['text: no ISSN in common']);
+  });
+  it('a preprint with only repository locations counts them (bioRxiv 10.1101/2020.02.07.939207)', async () => {
+    const biorxiv = { source: { type: 'repository', display_name: 'bioRxiv' } };
+    route([['api.openalex.org/works', () => ok({ doi: `https://doi.org/${DOI}`, primary_location: biorxiv, locations: [biorxiv, { source: { type: 'repository', display_name: 'PubMed Central' } }, { source: { type: 'repository', display_name: 'PubMed' } }] })]]);
+    expect(await lib.resolveOpenAlexByDOI(DOI)).toEqual({ found: false, locationsPassedOver: 3 });
   });
 });

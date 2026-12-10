@@ -15,12 +15,15 @@ function unavailableResult(u: Unavailable): OpenAlexResult {
 
 /**
  * The key for "the same journal name" (0.7.0, review R1): case, accents and punctuation aside,
- * every word counts ("Law and Medicine" is not "Law Medicine"). The one definition used both to
- * pick a name-search hit and to accept it in extractJournalMetadata.
+ * every word counts ("Law and Medicine" is not "Law Medicine"), except a "The" that opens or
+ * closes the name: citations drop it ("Review of Economics and Statistics" for "The Review of
+ * ...", "Lancet, The"; consult round 9). The one definition used both to pick a name-search hit
+ * and to accept it in extractJournalMetadata.
  */
 export function journalNameKey(name: string): string {
   return name.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
-    .replace(/&/g, ' and ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+    .replace(/&/g, ' and ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+    .replace(/^the (?=\S)/, '').replace(/(?<=\S) the$/, '');
 }
 
 /** Comparison key for a journal name: folded, with the connector words "and"/"the" dropped. */
@@ -249,6 +252,7 @@ export async function resolveOpenAlexByDOI(doi: string, creds?: MetadataCredenti
           openalexId: source.id,
         };
       }
+      if (passedOverCount > 0) return { found: false, locationsPassedOver: passedOverCount };
     }
 
     return { found: false };
