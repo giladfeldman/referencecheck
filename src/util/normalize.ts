@@ -695,7 +695,7 @@ export function doiIdentityKey(doi: string | null | undefined): string {
  */
 export function normalizeIssn(issn: string | null | undefined): string | null {
   if (typeof issn !== 'string') return null;
-  const s = issn.replace(/^\s*(?:e-?|p-?)?issn\s*:?\s*/i, '').replace(/[\s\u2010-\u2015-]/g, '').toUpperCase();
+  const s = issn.replace(/^\s*(?:e-?|p-?)?issn\s*:?\s*/i, '').replace(/[\s\u2010-\u2015\u2212-]/g, '').toUpperCase();
   if (!/^\d{7}[\dX]$/.test(s)) return null;
   // The ISSN check digit (mod 11): without it a page range "1648-1655" or a year range
   // "2019-2020" has the same shape as an ISSN.

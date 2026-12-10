@@ -48,6 +48,8 @@ export interface OpenAlexResult {
   publisher?: string;
   issn?: string;
   eissn?: string;
+  /** Every valid ISSN of the source, once each, in order (0.7.0). */
+  issns?: string[];
   url?: string;
   openalexId?: string;
 }

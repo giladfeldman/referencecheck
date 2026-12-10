@@ -113,11 +113,12 @@ async function checkOpenAccessStatus(doi: string, creds?: MetadataCredentials): 
     const body = (error as any)?.response?.data;
     // The page as a whole, title and text, served as HTML: a plain-text proxy message quoting the
     // same sentence is not it (consult 2026-12-10, v0.7.0 rounds 1 and 3). Tags are compared
-    // without regard to case. A gateway serving this exact page as HTML cannot be told apart;
-    // both outcomes carry `complete: false`.
+    // without regard to case; text inside an HTML comment is not on the page, and the media type
+    // must be text/html itself (round 4: `text/plain; profile=html` passed). A gateway serving
+    // this exact page as HTML cannot be told apart; both outcomes carry `complete: false`.
     const type = String((error as any)?.response?.headers?.['content-type'] ?? 'text/html');
-    const page = typeof body === 'string' ? body.toLowerCase().split(/\s+/).join(' ') : '';
-    const ownMiss = /html/i.test(type) && page.includes('<title>404 not found</title>')
+    const page = typeof body === 'string' ? body.replace(/<!--[\s\S]*?(?:-->|$)/g, ' ').toLowerCase().split(/\s+/).join(' ') : '';
+    const ownMiss = /^\s*text\/html\s*(?:;|$)/i.test(type) && page.includes('<title>404 not found</title>')
       && page.includes('<h1>not found</h1>')
       && page.includes('the requested url was not found on the server. if you entered the url manually please check your spelling and try again.');
     const unavailable = (ownMiss || (error as any)?.response?.status !== 404

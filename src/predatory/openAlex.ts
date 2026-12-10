@@ -33,13 +33,19 @@ export function getOpenAlexEmail(creds?: MetadataCredentials): string {
  * the first valid one of `issn_l` and the `issn` list, and another valid one as the eISSN, in
  * the one form ("1932-6203"). Before, `issn_l` or the first listed ISSN was returned as written.
  */
-function readIssns(issnL: unknown, list: unknown): { issn?: string; eissn?: string } {
+function readIssns(issnL: unknown, list: unknown): { issn?: string; eissn?: string; issns?: string[] } {
   const all = [issnL, ...(Array.isArray(list) ? list : [])]
     .map((x) => (typeof x === 'string' ? normalizeIssn(x) : null))
     .filter((x): x is string => x !== null);
   const issn = all[0];
-  return { issn, eissn: all.find((x) => x !== issn) };
+  // Every valid ISSN once, in order: a source can list more than two (consult 2026-12-10,
+  // v0.7.0 round 4: a third was lost, and a text ISSN equal to it was rejected).
+  const issns = [...new Set(all)];
+  return { issn, eissn: all.find((x) => x !== issn), ...(issns.length ? { issns } : {}) };
 }
+
+/** OpenAlex source types that are a venue a work is published in (not a copy's host). */
+const VENUE_TYPES = new Set(['journal', 'conference', 'book series']);
 
 /**
  * Search OpenAlex by journal name
@@ -189,8 +195,13 @@ export async function resolveOpenAlexByDOI(doi: string, creds?: MetadataCredenti
       return unavailableResult({ reason: 'malformed_response', detail: `OpenAlex record is for another DOI (${String(work.doi).slice(0, 80)})` });
     }
     {
-      const primaryLocation = work.primary_location;
-      const source = primaryLocation?.source;
+      // The venue: the primary location's source when it is a venue, else the first location
+      // whose source is. A repository (a preprint server, an archive) or an ebook platform is
+      // where a copy sits, not the journal (consult 2026-12-10, v0.7.0 rounds 3-4).
+      const isVenue = (s: unknown) => isJsonObject(s) && (s.type === undefined || s.type === null || VENUE_TYPES.has(String(s.type)));
+      const locations: unknown[] = [work.primary_location, ...(Array.isArray(work.locations) ? work.locations : [])];
+      const primaryLocation: any = locations.find((l) => isJsonObject(l) && isVenue(l.source)) ?? work.primary_location;
+      const source = isVenue(primaryLocation?.source) ? primaryLocation.source : undefined;
 
       // A source with nothing readable is no journal (review round 3: `{}` gave found with no
       // fields); one with an ISSN, id or publisher but no name is still read (round 4).
@@ -199,11 +210,7 @@ export async function resolveOpenAlexByDOI(doi: string, creds?: MetadataCredenti
       const issns: string[] = isJsonObject(source) && Array.isArray(source.issn)
         ? source.issn.filter((x: unknown): x is string => typeof x === 'string' && x.trim() !== '')
         : [];
-      // A repository (a preprint server, an institutional archive) is where a copy sits, not the
-      // journal: its name and host would be screened as the journal's (consult 2026-12-10,
-      // v0.7.0 round 3).
-      const repository = isJsonObject(source) && source.type === 'repository';
-      if (isJsonObject(source) && !repository && (has('display_name') || has('issn_l') || has('id') || has('host_organization_name') || issns.length > 0)) {
+      if (isJsonObject(source) && (has('display_name') || has('issn_l') || has('id') || has('host_organization_name') || issns.length > 0)) {
         return {
           found: true,
           journalTitle: source.display_name,
