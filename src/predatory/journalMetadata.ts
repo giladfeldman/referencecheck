@@ -86,6 +86,10 @@ export function isValidReference(reference: ReferenceInput): boolean {
  * Extract journal metadata from reference
  * Now includes OpenAlex API lookups for better extraction
  */
+// Words a publisher's name shares with any other (company forms, connectives), not evidence that
+// two names are one publisher.
+const PUBLISHER_FILLER = new Set(['the', 'and', 'inc', 'ltd', 'llc', 'limited', 'company', 'press', 'group', 'publishing', 'publishers', 'publisher', 'publications', 'media', 'science', 'sciences', 'business', 'international', 'verlag', 'gmbh']);
+
 export async function extractJournalMetadata(reference: ReferenceInput, useOpenAlex: boolean = true, creds?: MetadataCredentials): Promise<JournalMetadata> {
   const metadata: JournalMetadata = {};
   // Every valid ISSN Crossref listed, in order, and the Crossref journal name and publisher:
@@ -519,10 +523,15 @@ export async function extractJournalMetadata(reference: ReferenceInput, useOpenA
       if (r.unavailable) unavailableLookup(`journal: ${r.reason ?? 'unavailable'}`);
       if (r.found) {
         const hit: Venue = { journal: r.journalTitle || undefined, issns: readIssnList(r), publisher: r.publisher || undefined };
-        // Journals can share a title: with a publisher known (held, or the DOI's), the hit must
-        // give the same one (round 6: a hit with no publisher was paired with the text's).
-        const knownPublisher = out.publisher ?? crossrefVenue.publisher ?? recordVenue?.publisher;
-        const samePublisher = !knownPublisher || (!!hit.publisher && nameKey(hit.publisher) === nameKey(knownPublisher));
+        // Journals can share a title. A publisher only the text gives must share a word with the
+        // hit's (round 6: a same-title hit with no publisher was paired with the text's). A
+        // publisher from a record of this DOI is not compared: Crossref and OpenAlex spell it
+        // differently ("Informa UK Limited" against "Taylor & Francis"), and OpenAlex may give
+        // none (round 7: Harvard Data Science Review lost its ISSN).
+        const doiPublisher = [crossrefVenue.publisher, recordVenue?.publisher].filter((p): p is string => !!p);
+        const textOnly = !!out.publisher && !doiPublisher.some((p) => nameKey(p) === nameKey(out.publisher!));
+        const words = (s: string) => nameKey(s).split(' ').filter((w) => w.length > 2 && !PUBLISHER_FILLER.has(w));
+        const samePublisher = !textOnly || (!!hit.publisher && words(hit.publisher).some((w) => words(out.publisher!).includes(w)));
         if (hit.journal && nameKey(hit.journal) === nameKey(out.journal) && !contradicts(hit, out) && samePublisher) {
           out.publisher ??= hit.publisher;
           if (out.issns.length === 0) out.issns.push(...hit.issns);

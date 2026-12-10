@@ -59,9 +59,9 @@ answer somewhere; a few readers kept private copies that disagreed with the shar
     word counting) and contradicts neither it nor what was added (ISSNs with none in common,
     or, with no ISSN in common, a different name: "Proc Natl Acad Sci U S A" and the full title
     share an ISSN); confirmation is checked against that first source alone, so a chain of
-    partial matches cannot bring in a third journal. A Crossref or OpenAlex record adds its
-    other ISSNs (a deposit may list only the print edition); the text adds ISSNs only to a
-    venue with none. A Crossref or OpenAlex publisher with no journal completes the journal the
+    partial matches cannot bring in a third journal. The DOI's OpenAlex record, when asked,
+    adds its other ISSNs (a deposit may list only the print edition; with Crossref's name, ISSN
+    and publisher it is not asked); the text adds ISSNs only to a venue with none. A Crossref or OpenAlex publisher with no journal completes the journal the
     other names. Before, each field was filled on its
     own, so one journal's ISSN sat beside another journal's name or publisher, and DOAJ and
     Beall's list screened different journals. Found over five review rounds as separate cases
@@ -76,8 +76,10 @@ answer somewhere; a few readers kept private copies that disagreed with the shar
   - The DOI's OpenAlex record is asked whenever Crossref did not give all three fields.
     The name search is asked only when that record named no venue, and its hit is used only
     when it has the same name (every word counting: "Alpha Reviews" is not "Alpha Review"),
-    contradicts nothing held, and gives the publisher known (journals can share a title); it
-    adds ISSNs only when none is held. **Before, a
+    contradicts nothing held, and, when the publisher held comes only from the text, gives a
+    publisher sharing a word with it (journals can share a title); a Crossref or OpenAlex
+    publisher is not compared ("Informa UK Limited" is "Taylor & Francis"). It adds ISSNs only
+    when none is held. **Before, a
     hit whose name merely contained the journal's could supply its ISSN and publisher.**
   - Only an ISSN labelled as one (`ISSN`, `ISSNs`, `eISSN`, `ISSN-L`, `ISSN (Online):`,
     `ISSN: print`, `ISSN No.`, `ISSN =`, `ISSN19326203`, with or without the hyphen, and a

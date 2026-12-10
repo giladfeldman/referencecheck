@@ -21,6 +21,7 @@ jest.unstable_mockModule('axios', () => {
   const api = { get: axiosGetMock, head: axiosHeadMock, post: axiosPostMock, isAxiosError };
   return { default: api, ...api };
 });
+const { readFileSync } = await import('node:fs');
 const lib: any = await import('../../src/index.js');
 
 const ok = (data: unknown) => ({ status: 200, data, headers: {} });
@@ -932,5 +933,31 @@ describe('one journal, its editions and real label spacing (consult v0.7.0 round
     const t0 = Date.now();
     expect(await lib.checkReferenceForOpenAccessDetailed(ref())).toMatchObject({ complete: false, unavailable: { reason: 'http_error' } });
     expect(Date.now() - t0).toBeLessThan(400);
+  });
+});
+
+/** Consult 2026-12-10, v0.7.0 round 7 (Sonnet, Sol): the name search and real publisher spellings. */
+describe('name search and publisher spellings (consult v0.7.0 round 7)', () => {
+  const hdsr = () => JSON.parse(readFileSync('tests/fixtures/crossref/has-reply.json', 'utf8')).message;
+  const sources = (hit: Record<string, unknown>) => route([['api.openalex.org/sources', () => ok({ results: [{ type: 'journal', ...hit }] })]]);
+  it('Harvard Data Science Review keeps its ISSN when OpenAlex gives no publisher (Sol 1)', async () => {
+    sources({ display_name: 'Harvard data science review', issn_l: '2644-2353', issn: ['2644-2353'], host_organization_name: null });
+    const m = await lib.extractJournalMetadata({ id: 'kolda', raw_text: 'Kolda, Tamara. "Mathematics: The Tao of Data Science." Harvard Data Science Review (2020).', doi_crossref_data: hdsr() });
+    expect(m).toMatchObject({ journal: 'Harvard Data Science Review', issn: '2644-2353', publisher: 'MIT Press' });
+  });
+  it('a Crossref publisher spelled otherwise by OpenAlex does not veto the hit (Sonnet 1)', async () => {
+    sources({ display_name: 'Journal of Risk Research', issn_l: '1366-9877', host_organization_name: 'Taylor & Francis' });
+    const m = await lib.extractJournalMetadata({ id: 'r', raw_text: 'Smith, J. (2020). A work.', doi_crossref_data: { 'container-title': ['Journal of Risk Research'], publisher: 'Informa UK Limited' } });
+    expect(m).toMatchObject({ journal: 'Journal of Risk Research', issn: '1366-9877', publisher: 'Informa UK Limited' });
+  });
+  it('a text publisher sharing a word with the hit\u2019s accepts it', async () => {
+    sources({ display_name: 'Alpha Review', issn_l: '1932-6203', host_organization_name: 'Wiley-Blackwell' });
+    const m = await lib.extractJournalMetadata({ id: 'r', raw_text: 'Smith, J. (2020). A work. Published by Wiley.', parsed_data: { source: 'Alpha Review' } });
+    expect(m).toMatchObject({ journal: 'Alpha Review', issn: '1932-6203', publisher: 'Wiley' });
+  });
+  it('a text publisher sharing only a company word with the hit\u2019s does not', async () => {
+    sources({ display_name: 'Alpha Review', issn_l: '1932-6203', host_organization_name: 'Beta Press' });
+    const m = await lib.extractJournalMetadata({ id: 'r', raw_text: 'Smith, J. (2020). A work. Published by Alpha Press.', parsed_data: { source: 'Alpha Review' } });
+    expect(m.issn).toBeUndefined();
   });
 });
