@@ -68,7 +68,7 @@ const VENUE_TYPES = new Set(['journal', 'conference', 'book series']);
  * Search OpenAlex by journal name
  * API docs: https://docs.openalex.org/how-to-use-the-api/api-overview
  */
-export async function searchOpenAlexByJournalName(journalName: string, creds?: MetadataCredentials): Promise<OpenAlexResult> {
+export async function searchOpenAlexByJournalName(journalName: string, creds?: MetadataCredentials, issns?: string[]): Promise<OpenAlexResult> {
   if (!journalName || journalName.length < 3) {
     return { found: false };
   }
@@ -123,6 +123,21 @@ export async function searchOpenAlexByJournalName(journalName: string, creds?: M
       // 3064-6650). Two of them with no ISSN in common: the name cannot tell which was meant, so
       // neither is taken (consult round 10). One with an ISSN is taken before a record with none.
       const issnsOf = (s: OpenAlexSource) => readIssns(s.issn_l, s.issn).issns ?? [];
+      // Given ISSNs, the hit is the journal among the results that lists one of them, whatever its
+      // name, or none (0.7.0: extractJournalMetadata asks only for an ISSN it already holds).
+      const wanted = (issns ?? []).map((x) => normalizeIssn(x)).filter((x): x is string => x !== null);
+      if (issns !== undefined) {
+        const byIssn = results.find((s) => (!s.type || s.type === 'journal') && issnsOf(s).some((x) => wanted.includes(x)));
+        if (!byIssn) return { found: false };
+        return {
+          found: true,
+          journalTitle: byIssn.display_name,
+          publisher: byIssn.host_organization_name,
+          ...readIssns(byIssn.issn_l, byIssn.issn),
+          url: byIssn.homepage_url,
+          openalexId: byIssn.id,
+        };
+      }
       const withIssn = same.filter((s) => issnsOf(s).length > 0);
       if (withIssn.some((a) => withIssn.some((b) => !issnsOf(a).some((x) => issnsOf(b).includes(x))))) {
         return { found: false, ambiguous: true };

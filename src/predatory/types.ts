@@ -73,16 +73,18 @@ export interface JournalMetadata {
   /**
    * ISSN-shaped text in the reference not taken as its ISSN (0.7.0): an unlabelled number that
    * passes the check digit (it cannot be told from a page range), a labelled one failing the
-   * check digit, or a labelled ISSN that the venue (Crossref's, the DOI's OpenAlex record's, the
-   * name search's, or the text's own) does not list. An ISSN the venue lists is never listed.
+   * check digit, or a labelled ISSN not among the ISSNs retained for this extraction (the venue's:
+   * Crossref's, the DOI's OpenAlex record's, or the text's own), which need not be every ISSN the
+   * journal has (a print-only deposit does not list the online edition). An ISSN the venue lists
+   * is never listed.
    */
   issnTextRejected?: string[];
   /**
    * Evidence not used, by name (0.7.0): a source that shares no ISSN with the venue held, gives
    * another name, or does not confirm it (`"text: no ISSN in common"`, `"openalex doi record:
-   * another name"`, `"text: does not confirm the journal"`), a name-search hit passed over
-   * (`"openalex name search: another name"`, `"...: no ISSN in common"`, `"...: another
-   * publisher"`, `"...: more than one journal of that name"`), or a reading cap reached (`"text:
+   * another name"`, `"text: does not confirm the journal"`), a name search that found no journal
+   * listing the ISSNs held (`"openalex name search: no journal with these ISSNs"`), or a reading
+   * cap reached (`"text:
    * over 20 ISSN labels"`, `"text: over 10 ISSNs in a list"`). "No ISSN in common" is relative to
    * the ISSNs retained for this extraction, not every ISSN the journal has: a record listing only
    * the print edition does not list the online one. OpenAlex locations skipped are counted in

@@ -74,13 +74,17 @@ answer somewhere; a few readers kept private copies that disagreed with the shar
     record contradicts takes nothing from it.** The name read from the text is kept apart
     from Crossref's, so a text publisher of the same journal is kept.
   - The DOI's OpenAlex record is asked whenever Crossref did not give all three fields.
-    The name search is asked only when that record named no venue, and its hit is used only
-    when it has the same name (every word counting: "Alpha Reviews" is not "Alpha Review"),
-    contradicts nothing held, and, when the publisher held comes only from the text, gives a
-    publisher sharing a word with it (journals can share a title); a Crossref or OpenAlex
-    publisher is not compared ("Informa UK Limited" is "Taylor & Francis"). It adds ISSNs only
-    when none is held. **Before, a
-    hit whose name merely contained the journal's could supply its ISSN and publisher.**
+    **The OpenAlex search by journal name no longer supplies an ISSN or a name.** It is asked
+    only when the venue has an ISSN but no publisher (and the DOI's record named no venue), and
+    its hit must list one of the ISSNs held; it then gives the publisher. Journals share and
+    vary names (OpenAlex lists "Annals of Internal Medicine", American College of Physicians,
+    and another publisher's "The Annals of Internal Medicine"; one journal can sit in two
+    records; citations write "PNAS, USA" or drop a "The"), so a name alone cannot say which
+    journal was meant, and a look-alike's ISSN would reach the DOAJ and Beall's checks.
+    **Consumer impact: a reference with no DOI and no ISSN now gets no ISSN** (v0.6.0 took one
+    from the best name match), so `checkDOAJ` answers `no_issn` for it instead of checking a
+    guessed journal. Before, a hit whose name merely contained the journal's could supply its
+    ISSN and publisher.
   - Only an ISSN labelled as one (`ISSN`, `ISSNs`, `eISSN`, `ISSN-L`, `ISSN (Online):`,
     `ISSN: print`, `ISSN No.`, `ISSN =`, `ISSN19326203`, with or without the hyphen, and a
     list after the label whose items are marked as ISSNs) is read from the reference text,
@@ -115,19 +119,16 @@ answer somewhere; a few readers kept private copies that disagreed with the shar
 ### Added
 - `compareNoticeDays(a, b)` (see above).
 - `JournalMetadata.venuePassedOver` names every piece of journal evidence not used (a source naming
-  another journal or not confirming the one held, a name-search hit passed over, a reading cap
-  reached), and `OpenAlexResult.locationsPassedOver` counts the locations skipped before the
+  another journal or not confirming the one held, a name search that found no journal with the
+  ISSNs held, a reading cap reached; relative to the ISSNs retained for this extraction), and `OpenAlexResult.locationsPassedOver` counts the locations skipped before the
   journal. Before, these were dropped without a trace, so a missing ISSN could not be told from
   one that was found and refused.
-- The OpenAlex name search takes a hit with the very same name (every word counting) before one
-  its looser key equates: "Law Medicine" listed before "Law and Medicine" was taken for it and
-  then refused, losing the ISSN. A "The" that opens or closes a name does not count: a citation
-  of "Review of Economics and Statistics" again gets The Review of Economics and Statistics'
-  ISSN and publisher, which v0.6.0 found and earlier 0.7.0 work had refused. Nor does a closing
-  "USA" ("Proceedings of the National Academy of Sciences, USA"), and "&amp;" reads as "&".
-  Two journals of the very same name with no ISSN in common ("Annals of Internal Medicine" and
-  another publisher's "The Annals of Internal Medicine") give no hit: the name cannot tell which
-  was meant, so neither ISSN is taken (`OpenAlexResult.ambiguous`).
+- `searchOpenAlexByJournalName(journalName, creds?, issns?)`: given ISSNs, the hit is the journal
+  among the results that lists one of them, whatever its name, or none. Without them, a hit with
+  the very same name is taken before one the looser key equates ("Law Medicine" listed before
+  "Law and Medicine"); a "The" that opens or closes a name, a closing "USA" and an escaped
+  "&amp;" do not count; and two journals of that name with no ISSN in common give no hit
+  (`OpenAlexResult.ambiguous`).
 
 ## 0.6.0 — 2026-12-10
 

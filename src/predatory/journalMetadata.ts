@@ -88,9 +88,6 @@ export function isValidReference(reference: ReferenceInput): boolean {
  * Extract journal metadata from reference
  * Now includes OpenAlex API lookups for better extraction
  */
-// Words a publisher's name shares with any other (company forms, connectives), not evidence that
-// two names are one publisher.
-const PUBLISHER_FILLER = new Set(['the', 'and', 'inc', 'ltd', 'llc', 'limited', 'company', 'press', 'group', 'publishing', 'publishers', 'publisher', 'publications', 'media', 'science', 'sciences', 'business', 'international', 'verlag', 'gmbh']);
 
 export async function extractJournalMetadata(reference: ReferenceInput, useOpenAlex: boolean = true, creds?: MetadataCredentials): Promise<JournalMetadata> {
   const metadata: JournalMetadata = {};
@@ -530,34 +527,17 @@ export async function extractJournalMetadata(reference: ReferenceInput, useOpenA
     out.publisher = crossrefVenue.publisher ?? recordVenue?.publisher ?? textVenue.publisher;
   }
 
-  // Priority 6: OpenAlex by journal name, the weakest evidence: only when the DOI's record named no
-  // venue, and its hit is used only when it has the same name, contradicts nothing held, and
-  // gives the same publisher when both give one (consult 2026-12-10, v0.7.0 rounds 3-5: a
-  // substring hit renamed the journal to a sibling such as "... and Education").
-  if (useOpenAlex && out.journal && (out.issns.length === 0 || !out.publisher) && !identifies(recordVenue)) {
+  // Priority 6: OpenAlex by journal name fills only a missing publisher, for an ISSN the venue
+  // already holds: the hit must list one of those ISSNs. It never supplies an ISSN or a name:
+  // journals share and vary names (a look-alike "The Annals of Internal Medicine" of another
+  // publisher, one journal split across two records, "PNAS, USA"), so a name alone cannot say
+  // which journal was meant (owner decision 2026-12-11, consult v0.7.0 rounds 9-11).
+  if (useOpenAlex && out.journal && out.issns.length > 0 && !out.publisher && !identifies(recordVenue)) {
     try {
-      const r = await searchOpenAlexByJournalName(out.journal, creds);
+      const r = await searchOpenAlexByJournalName(out.journal, creds, out.issns);
       if (r.unavailable) unavailableLookup(`journal: ${r.reason ?? 'unavailable'}`);
-      if (r.ambiguous) passOver('openalex name search: more than one journal of that name');
-      if (r.found) {
-        const hit: Venue = { journal: r.journalTitle || undefined, issns: readIssnList(r), publisher: r.publisher || undefined };
-        // Journals can share a title. A publisher only the text gives must share a word with the
-        // hit's (round 6: a same-title hit with no publisher was paired with the text's). A
-        // publisher from a record of this DOI is not compared: Crossref and OpenAlex spell it
-        // differently ("Informa UK Limited" against "Taylor & Francis"), and OpenAlex may give
-        // none (round 7: Harvard Data Science Review lost its ISSN).
-        const doiPublisher = [crossrefVenue.publisher, recordVenue?.publisher].filter((p): p is string => !!p);
-        const textOnly = !!out.publisher && !doiPublisher.some((p) => nameKey(p) === nameKey(out.publisher!));
-        const words = (s: string) => nameKey(s).split(' ').filter((w) => w.length > 2 && !PUBLISHER_FILLER.has(w));
-        const samePublisher = !textOnly || (!!hit.publisher && words(hit.publisher).some((w) => words(out.publisher!).includes(w)));
-        if (!hit.journal || nameKey(hit.journal) !== nameKey(out.journal)) passOver('openalex name search: another name');
-        else if (contradicts(hit, out)) passOver('openalex name search: no ISSN in common');
-        else if (!samePublisher) passOver('openalex name search: another publisher');
-        else {
-          out.publisher ??= hit.publisher;
-          if (out.issns.length === 0) out.issns.push(...hit.issns);
-        }
-      }
+      else if (!r.found) passOver('openalex name search: no journal with these ISSNs');
+      else out.publisher = r.publisher || undefined;
       // Rate limiting: wait 200ms between OpenAlex API calls (polite pool)
       await new Promise(resolve => setTimeout(resolve, 200));
     } catch (error: any) {

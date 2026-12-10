@@ -940,20 +940,23 @@ describe('one journal, its editions and real label spacing (consult v0.7.0 round
 describe('name search and publisher spellings (consult v0.7.0 round 7)', () => {
   const hdsr = () => JSON.parse(readFileSync('tests/fixtures/crossref/has-reply.json', 'utf8')).message;
   const sources = (hit: Record<string, unknown>) => route([['api.openalex.org/sources', () => ok({ results: [{ type: 'journal', ...hit }] })]]);
-  it('Harvard Data Science Review keeps its ISSN when OpenAlex gives no publisher (Sol 1)', async () => {
+  it('Harvard Data Science Review: no ISSN held, so the name search does not supply one (owner decision 2026-12-11)', async () => {
     sources({ display_name: 'Harvard data science review', issn_l: '2644-2353', issn: ['2644-2353'], host_organization_name: null });
     const m = await lib.extractJournalMetadata({ id: 'kolda', raw_text: 'Kolda, Tamara. "Mathematics: The Tao of Data Science." Harvard Data Science Review (2020).', doi_crossref_data: hdsr() });
-    expect(m).toMatchObject({ journal: 'Harvard Data Science Review', issn: '2644-2353', publisher: 'MIT Press' });
+    expect(m).toMatchObject({ journal: 'Harvard Data Science Review', publisher: 'MIT Press' });
+    expect(m.issn).toBeUndefined();
+    expect(axiosGetMock.mock.calls.some((c: any[]) => String(c[0]).includes('/sources'))).toBe(false);
   });
-  it('a Crossref publisher spelled otherwise by OpenAlex does not veto the hit (Sonnet 1)', async () => {
+  it('a Crossref name with no ISSN gets no ISSN from the name search (Journal of Risk Research)', async () => {
     sources({ display_name: 'Journal of Risk Research', issn_l: '1366-9877', host_organization_name: 'Taylor & Francis' });
     const m = await lib.extractJournalMetadata({ id: 'r', raw_text: 'Smith, J. (2020). A work.', doi_crossref_data: { 'container-title': ['Journal of Risk Research'], publisher: 'Informa UK Limited' } });
-    expect(m).toMatchObject({ journal: 'Journal of Risk Research', issn: '1366-9877', publisher: 'Informa UK Limited' });
+    expect(m).toEqual({ journal: 'Journal of Risk Research', publisher: 'Informa UK Limited' });
   });
-  it('a text publisher sharing a word with the hit\u2019s accepts it', async () => {
+  it('a text name and publisher with no ISSN get no ISSN from the name search', async () => {
     sources({ display_name: 'Alpha Review', issn_l: '1932-6203', host_organization_name: 'Wiley-Blackwell' });
     const m = await lib.extractJournalMetadata({ id: 'r', raw_text: 'Smith, J. (2020). A work. Published by Wiley.', parsed_data: { source: 'Alpha Review' } });
-    expect(m).toMatchObject({ journal: 'Alpha Review', issn: '1932-6203', publisher: 'Wiley' });
+    expect(m.issn).toBeUndefined();
+    expect(axiosGetMock.mock.calls.some((c: any[]) => String(c[0]).includes('/sources'))).toBe(false);
   });
   it('a text publisher sharing only a company word with the hit\u2019s does not', async () => {
     sources({ display_name: 'Alpha Review', issn_l: '1932-6203', host_organization_name: 'Beta Press' });
@@ -985,17 +988,20 @@ describe('venue evidence passed over is named (v0.7.0 release review)', () => {
     route([['api.openalex.org/works', work({ type: 'journal', display_name: 'Nature', issn_l: '0028-0836' })]]);
     expect(await passed({ doi: DOI, doi_crossref_data: { DOI, ISSN: ['1932-6203'] } }, true)).toEqual(['openalex doi record: no ISSN in common']);
   });
-  it('a name-search hit with another name', async () => {
-    sources({ display_name: 'Alpha Reviews', issn_l: '1932-6203' });
-    expect(await passed({ parsed_data: { source: 'Alpha Review' } }, true)).toEqual(['openalex name search: another name']);
+  it('a held ISSN no name-search hit lists', async () => {
+    sources({ display_name: 'Alpha Review', issn_l: '0028-0836', host_organization_name: 'Beta Press' });
+    expect(await passed({ raw_text: 'Smith, J. (2020). A work. Alpha Review. ISSN 1932-6203.', parsed_data: { source: 'Alpha Review' } }, true)).toEqual(['openalex name search: no journal with these ISSNs']);
   });
-  it('a name-search hit of another journal', async () => {
-    sources({ display_name: 'Alpha Review', issn_l: '0028-0836' });
-    expect(await passed({ raw_text: 'Smith, J. (2020). A work. Alpha Review. ISSN 1932-6203.', parsed_data: { source: 'Alpha Review' } }, true)).toEqual(['openalex name search: no ISSN in common']);
+  it('a name-search hit listing the held ISSN gives the publisher, whatever its name', async () => {
+    sources({ display_name: 'Alpha Reviews (Online)', issn_l: '1932-6203', host_organization_name: 'Beta Press' });
+    const m = await lib.extractJournalMetadata({ id: 'r', raw_text: 'Smith, J. (2020). A work. Alpha Review. ISSN 1932-6203.', parsed_data: { source: 'Alpha Review' } });
+    expect(m).toEqual({ journal: 'Alpha Review', issn: '1932-6203', publisher: 'Beta Press' });
   });
-  it('a name-search hit of another publisher', async () => {
+  it('a text publisher already held: the name search is not asked', async () => {
     sources({ display_name: 'Alpha Review', issn_l: '1932-6203', host_organization_name: 'Beta Press' });
-    expect(await passed({ raw_text: 'Smith, J. (2020). A work. Published by Alpha Press.', parsed_data: { source: 'Alpha Review' } }, true)).toEqual(['openalex name search: another publisher']);
+    const m = await lib.extractJournalMetadata({ id: 'r', raw_text: 'Smith, J. (2020). A work. ISSN 1932-6203. Published by Alpha Press.', parsed_data: { source: 'Alpha Review' } });
+    expect(m.publisher).toBe('Alpha Press');
+    expect(axiosGetMock.mock.calls.some((c: any[]) => String(c[0]).includes('/sources'))).toBe(false);
   });
   it('more than 20 ISSN labels', async () => {
     expect(await passed({ raw_text: 'Smith, J. (2020). A work. ' + 'ISSN 1932-6203. '.repeat(21) })).toContain('text: over 20 ISSN labels');
@@ -1011,38 +1017,46 @@ describe('venue evidence passed over is named (v0.7.0 release review)', () => {
     route([['api.openalex.org/works', work({ type: 'journal', display_name: 'Nature', issn_l: '0028-0836' })]]);
     expect((await lib.resolveOpenAlexByDOI(DOI)).locationsPassedOver).toBeUndefined();
   });
-  it('the name search takes the hit with the very same name over an earlier one the looser key equates (R1)', async () => {
-    sources({ display_name: 'Law Medicine', issn_l: '0028-0836' }, { display_name: 'Law and Medicine', issn_l: '1932-6203' });
-    const m = await lib.extractJournalMetadata({ id: 'r', raw_text: 'Smith, J. (2020). A work.', parsed_data: { source: 'Law and Medicine' } });
-    expect(m).toMatchObject({ journal: 'Law and Medicine', issn: '1932-6203' });
+  it('the held ISSN picks the hit among journals of one name (R1, owner decision 2026-12-11)', async () => {
+    sources({ display_name: 'Law Medicine', issn_l: '0028-0836', host_organization_name: 'Wrong Press' }, { display_name: 'Law and Medicine', issn_l: '1932-6203', host_organization_name: 'Right Press' });
+    const m = await lib.extractJournalMetadata({ id: 'r', raw_text: 'Smith, J. (2020). A work. ISSN 1932-6203.', parsed_data: { source: 'Law and Medicine' } });
+    expect(m).toMatchObject({ journal: 'Law and Medicine', issn: '1932-6203', publisher: 'Right Press' });
   });
 });
 
 /** Consult 2026-12-10, v0.7.0 round 9 (Sol): real journal names and records. */
 describe('a leading The, same-name ties and real location lists (consult v0.7.0 round 9)', () => {
   const sources = (...hits: Record<string, unknown>[]) => route([['api.openalex.org/sources', () => ok({ results: hits.map((h) => ({ type: 'journal', ...h })) })]]);
-  it('a citation without the leading The keeps the journal ISSN and publisher (Behrman 2004)', async () => {
+  it('a citation with only a journal name gets no ISSN from the name search (Behrman 2004, owner decision 2026-12-11)', async () => {
     sources({ display_name: 'The Review of Economics and Statistics', issn_l: '0034-6535', host_organization_name: 'The MIT Press' });
     const m = await lib.extractJournalMetadata({ id: 'behrman', raw_text: 'Behrman, J. R., & Rosenzweig, M. R. (2004). The Returns to Birthweight. Review of Economics and Statistics, 86(2), 586-601.', parsed_data: { source: 'Review of Economics and Statistics' } });
-    expect(m).toMatchObject({ journal: 'Review of Economics and Statistics', issn: '0034-6535', publisher: 'The MIT Press' });
-    expect(m.venuePassedOver).toBeUndefined();
+    expect(m).toEqual({ journal: 'Review of Economics and Statistics' });
+    expect(axiosGetMock.mock.calls.some((c: any[]) => String(c[0]).includes('/sources'))).toBe(false);
   });
-  it('two journals of the same name with no ISSN in common give no hit (Annals of Internal Medicine, round 10)', async () => {
+  it('two journals of the same name with no ISSN in common give no hit by name alone (Annals of Internal Medicine, round 10)', async () => {
     sources({ display_name: 'Annals of Internal Medicine', issn_l: '0003-4819', host_organization_name: 'American College of Physicians' },
       { display_name: 'The Annals of Internal Medicine', issn_l: '3064-6650', host_organization_name: 'Directive Publications' });
     expect(await lib.searchOpenAlexByJournalName('The Annals of Internal Medicine')).toEqual({ found: false, ambiguous: true });
+  });
+  it('a held ISSN picks the right one of two same-name journals (Berkman 2011, round 11)', async () => {
+    sources({ display_name: 'The Annals of Internal Medicine', issn_l: '3064-6650', host_organization_name: 'Directive Publications' },
+      { display_name: 'Annals of Internal Medicine', issn_l: '0003-4819', host_organization_name: 'American College of Physicians' });
+    const m = await lib.extractJournalMetadata({ id: 'berkman', raw_text: 'Berkman, N. D., et al. (2011). Low health literacy and health outcomes. Annals of Internal Medicine, 155(2), 97-107. ISSN 0003-4819.', parsed_data: { source: 'Annals of Internal Medicine' } });
+    expect(m).toEqual({ journal: 'Annals of Internal Medicine', issn: '0003-4819', publisher: 'American College of Physicians' });
+  });
+  it('a look-alike alone in the results gives nothing to a name-only citation (round 11)', async () => {
+    sources({ display_name: 'The Annals of Internal Medicine', issn_l: '3064-6650', host_organization_name: 'Directive Publications' });
     const m = await lib.extractJournalMetadata({ id: 'berkman', raw_text: 'Berkman, N. D., et al. (2011). Low health literacy and health outcomes. Annals of Internal Medicine, 155(2), 97-107.', parsed_data: { source: 'Annals of Internal Medicine' } });
-    expect(m.issn).toBeUndefined();
-    expect(m.venuePassedOver).toEqual(['openalex name search: more than one journal of that name']);
+    expect(m).toEqual({ journal: 'Annals of Internal Medicine' });
   });
   it('control: two records of one journal sharing an ISSN are one hit, and a record with an ISSN beats a stub', async () => {
     sources({ display_name: 'Annals of Internal Medicine' }, { display_name: 'Annals of Internal Medicine', issn_l: '0003-4819' }, { display_name: 'Annals of internal medicine', issn: ['0003-4819'] });
     expect(await lib.searchOpenAlexByJournalName('Annals of Internal Medicine')).toMatchObject({ found: true, issn: '0003-4819' });
   });
-  it('a closing USA does not count (PNAS in an APA reference list, round 10)', async () => {
-    sources({ display_name: 'Proceedings of the National Academy of Sciences', issn_l: '0027-8424', host_organization_name: 'National Academy of Sciences' });
-    const m = await lib.extractJournalMetadata({ id: 'pnas', raw_text: 'Kahneman, D., & Deaton, A. (2010). High income improves evaluation of life but not emotional well-being. Proceedings of the National Academy of Sciences, USA, 107, 16489-16493.', parsed_data: { source: 'Proceedings of the National Academy of Sciences, USA' } });
-    expect(m).toMatchObject({ issn: '0027-8424', publisher: 'National Academy of Sciences' });
+  it('a journal split across two records: the held ISSN finds its record (Journal of Health, round 11)', async () => {
+    sources({ display_name: 'Journal of Health (JoH)', issn: ['2407-6376'] }, { display_name: 'Journal of Health (JoH)', issn: ['2355-8857'], host_organization_name: 'Gunabangsa' });
+    const m = await lib.extractJournalMetadata({ id: 'joh', raw_text: 'A, B. (2023). A work. Journal of Health (JoH). ISSN 2355-8857.', parsed_data: { source: 'Journal of Health (JoH)' } });
+    expect(m).toMatchObject({ issn: '2355-8857', publisher: 'Gunabangsa' });
   });
   it('a text eISSN the print-only deposit does not list is named as no ISSN in common (JAMA)', async () => {
     const jama = JSON.parse(readFileSync('tests/fixtures/crossref/retraction/jama-notice.json', 'utf8')).message;
