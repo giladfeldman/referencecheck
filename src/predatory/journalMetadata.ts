@@ -2,7 +2,7 @@ import type { ReferenceInput } from '../types.js';
 import type { JournalMetadata } from './types.js';
 import type { MetadataCredentials } from '../http/credentials.js';
 import { log } from '../util/log.js';
-import { searchOpenAlexByJournalName, resolveOpenAlexByDOI, journalKey } from './openAlex.js';
+import { searchOpenAlexByJournalName, resolveOpenAlexByDOI } from './openAlex.js';
 import { doiIdentityKey, normalizeIssn, PAGE_ENDING, parseDoi } from '../util/normalize.js';
 import { referenceDoi, referenceDoiRejected } from '../doi/doiShape.js';
 import { doiForLookup } from '../doi/shortDoi.js';
@@ -88,11 +88,10 @@ export function isValidReference(reference: ReferenceInput): boolean {
  */
 export async function extractJournalMetadata(reference: ReferenceInput, useOpenAlex: boolean = true, creds?: MetadataCredentials): Promise<JournalMetadata> {
   const metadata: JournalMetadata = {};
-  let crossrefGaveIssn = false;
   // Every valid ISSN Crossref listed, in order, and the Crossref journal name and publisher:
   // the DOI-bound evidence of the attached record (0.7.0).
   const crossrefIssns: string[] = [];
-  let crossrefJournalSet = false;
+  let crossrefJournal: string | undefined;
   let crossrefPublisher: string | undefined;
   // Every labelled ISSN read from the text, in order.
   const textIssns: string[] = [];
@@ -138,36 +137,33 @@ export async function extractJournalMetadata(reference: ReferenceInput, useOpenA
   if (reference.doi_crossref_data && !attachedIsOther) {
     const crossrefData = reference.doi_crossref_data;
 
-    // Extract journal title from container-title (can be string or array)
-    if (crossrefData['container-title']) {
-      const containerTitle = crossrefData['container-title'];
-      if (Array.isArray(containerTitle) && containerTitle.length > 0) {
-        metadata.journal = containerTitle[0];
-      } else if (typeof containerTitle === 'string') {
-        metadata.journal = containerTitle;
-      }
-    }
+    // Extract journal title from container-title (can be string or array). Kept apart from the
+    // name read from the text: the two are compared below, never merged unchecked (0.7.0).
+    const containerTitle = crossrefData['container-title'];
+    const firstTitle = Array.isArray(containerTitle) ? containerTitle[0] : containerTitle;
+    if (typeof firstTitle === 'string' && firstTitle.trim()) crossrefJournal = firstTitle;
 
     // Crossref serves the abbreviation as `short-container-title`, an array (the old
     // `container-title-short` is not a Crossref field, so this never fired).
     const shortTitle = crossrefData['short-container-title'];
-    if (!metadata.journal && Array.isArray(shortTitle) && typeof shortTitle[0] === 'string' && shortTitle[0]) {
-      metadata.journal = shortTitle[0];
+    if (!crossrefJournal && Array.isArray(shortTitle) && typeof shortTitle[0] === 'string' && shortTitle[0].trim()) {
+      crossrefJournal = shortTitle[0];
     }
+    // Trimmed of edge punctuation only: the false-positive filters below are for names guessed
+    // from the text, not for a deposited title.
+    crossrefJournal = crossrefJournal?.replace(/^[.,;:\s]+|[.,;:\s]+$/g, '') || undefined;
 
-    // The first ISSN that passes the check digit; one that fails is listed in
-    // issnRejected, not silently dropped.
+    // Every ISSN that passes the check digit; one that fails is listed in issnRejected, not
+    // silently dropped.
     const crossrefIssnList: unknown[] = Array.isArray(crossrefData.ISSN)
       ? crossrefData.ISSN
       : typeof crossrefData.ISSN === 'string' ? [crossrefData.ISSN] : [];
     for (const raw of crossrefIssnList) {
       if (typeof raw !== 'string' || !raw.trim()) continue;
-      crossrefGaveIssn = true;
       const issn = normalizeIssn(raw);
       if (issn) { if (!crossrefIssns.includes(issn)) crossrefIssns.push(issn); }
       else (metadata.issnRejected ??= []).push(raw);
     }
-    crossrefJournalSet = metadata.journal !== undefined;
 
     // Extract publisher
     if (typeof crossrefData.publisher === 'string' && crossrefData.publisher.trim()) {
@@ -175,55 +171,64 @@ export async function extractJournalMetadata(reference: ReferenceInput, useOpenA
     }
   }
 
-  // Priority 2: Extract from parsed_data
-  if (!metadata.journal && reference.parsed_data?.source) {
+  // Priority 2: Extract from parsed_data (the text's name for the venue; Crossref's is apart).
+  if (reference.parsed_data?.source) {
     metadata.journal = reference.parsed_data.source;
   }
 
-  // Priority 3: Extract ISSN from raw text (format: XXXX-XXXX or XXXX-XXXX-X)
-  // Only when Crossref listed no ISSN: a page range such as 1015-1028 can pass the check
-  // digit (about 1 in 12 do), so the text never overrides what Crossref deposited.
-  if (!crossrefGaveIssn) {
-    // Only an ISSN labelled as one is read: "ISSN 1932-6203", "eISSN: ...", "ISSN-L ...",
-    // "ISSN (Online): ...", "ISSN print ...", "ISSN No. ...", "ISSN (1932-6203)"; a labelled one
-    // may omit the hyphen ("ISSN 19326203"). A parenthetical after the label is only an edition
-    // word (print, online, electronic, e, p, web, linking): "ISSN (see pages) 1004-1028" is not a
-    // label. A number running on ("1004-1028-5") is not an ISSN. Unlabelled, the hyphen (any
-    // dash) is required, or "2019 2020" would read as one. An unlabelled number of the same shape cannot be told from a
-    // page range or an article number: about 1 in 11 page ranges ("1004-1028") passes the check
-    // digit, and two rules that judged by the numbers or by the words before them each rejected
-    // real ISSNs and accepted page ranges (0.7.0, d-5dfb65; consult 2026-12-10, v0.7.0 rounds
-    // 1-2). Every candidate passed over is listed in issnTextRejected, once; the ISSN then comes
-    // from Crossref or OpenAlex. A second labelled ISSN (print and online) is kept in textIssns:
-    // the DOI's record below decides which one is this journal's, so the order in the text does
-    // not (consult 2026-12-10, v0.7.0 round 3).
-    const labelled = new Set<string>();
-    // The label: a Unicode word boundary before it ("préISSN" is no label), `ISSN`, `ISSNs` or
-    // `ISSN-L`, an edition parenthetical, an edition word or "No.", then the value; a list after
-    // it ("ISSN 1932-6203 (print), 1932-6211 (online)", "ISSN: print ...; online ...") is read
-    // item by item (consult 2026-12-10, v0.7.0 round 4).
+  // Priority 3: ISSNs labelled as such in the reference text, always read (a text ISSN never
+  // overrides a DOI-bound one; below it only chooses among the venue's own ISSNs and is listed
+  // when not one of them). Labels: "ISSN", "ISSNs", "eISSN", "pISSN", "ISSN-L", "ISSN (Online):",
+  // "ISSN ( print )", "ISSN print", "ISSN: print", "ISSN No.", "ISSN number:", "ISSN =", "ISSN -",
+  // "ISSN (1932-6203)", "ISSN19326203"; the label is a word of its own ("préISSN", "foo_ISSN" are
+  // none); a parenthetical after it is only an edition word, so "ISSN (see pages) 1004-1028" is no
+  // label; a number running on ("1004-1028-5", any dash) is no ISSN. A list after the label is
+  // read only where each item is marked as an ISSN (an edition word, or a plural label), so a page
+  // range after an ISSN is not ("ISSN 1932-6204, 1004-1028 pp."). An unlabelled number of the
+  // same shape cannot be told from a page range or an article number: about 1 in 11 page ranges
+  // ("1004-1028") passes the check digit, and two rules that judged by the numbers or by the words
+  // before them each failed (0.7.0, d-5dfb65; consult 2026-12-10, v0.7.0 rounds 1-5); it is listed
+  // in issnTextRejected. The label is found first and the rest read with bounded patterns at that
+  // point, so no input makes this slow (round 5: a run of spaces made one pattern quadratic).
+  {
+    const DASH = '[\\-\\u2010-\\u2015\\u2212]';
+    const VALUE = `(\\d{4}${DASH}?\\d{3}[\\dxX])(?![\\p{L}\\p{N}]|${DASH}\\p{N})`;
     const EDITION = '(?:print|online|electronic|e|p|web|linking)';
-    const VALUE = '(\\d{4}[\\-\\u2010-\\u2015\\u2212]?\\d{3}[\\dxX])(?![\\p{L}\\p{N}]|[\\-\\u2010-\\u2015\\u2212]\\p{N})';
-    const labelRe = new RegExp(
-      `(?<![\\p{L}\\p{N}])(?:[ep]-?)?ISSN(?:s|-L)?(?![\\p{L}\\p{N}])(?:\\s*\\(\\s*${EDITION}\\s*\\))?(?:\\s+(?:print|online|electronic))?(?:\\s+(?:no\\.?|number|nr\\.?))?[\\s:=\\-\\u2010-\\u2015\\u2212]*(?:(?:print|online|electronic)\\s*[:=]?\\s*)?\\(?${VALUE}`,
-      'giu',
-    );
-    const nextRe = new RegExp(
-      `\\)?(?:\\s*\\(\\s*${EDITION}\\s*\\))?\\s*(?:[,;/]|and)\\s*(?:(?:print|online|electronic|[ep]-?ISSN)\\s*[:=]?\\s*)?${VALUE}`,
+    const PAREN = `\\([ \\t]?(${EDITION})[ \\t]?\\)`;
+    const labelAt = /(?<![\p{L}\p{N}_])(?:[ep]-?)?ISSN(s|-L)?(?!\p{L})/giu;
+    const headRe = new RegExp(
+      `(?:[ \\t]?${PAREN})?(?:[ \\t](?:print|online|electronic))?(?:[ \\t](?:no\\.?|number|nr\\.?))?[\\s:=]{0,3}(?:${DASH}[ \\t]?)?(?:(?:print|online|electronic)[\\s:=]{0,3})?\\(?${VALUE}`,
       'iuy',
     );
+    const nextRe = new RegExp(
+      `\\)?(?:[ \\t]?${PAREN})?[ \\t]?(?:[,;/]|(?<!\\p{L})and(?!\\p{L}))[ \\t]{0,3}(?:(print|online|electronic|[ep]-?ISSN)[\\s:=]{0,3})?${VALUE}(?:[ \\t]?${PAREN})?`,
+      'iuy',
+    );
+    const labelled = new Set<string>();
     const takeLabelled = (value: string) => {
       labelled.add(value);
       const issn = normalizeIssn(value);
       if (!issn) { rejectText(value); return; }
       if (!textIssns.includes(issn)) textIssns.push(issn);
     };
-    for (const m of reference.raw_text.matchAll(labelRe)) {
-      takeLabelled(m[1]);
-      nextRe.lastIndex = (m.index ?? 0) + m[0].length;
-      for (let n = nextRe.exec(reference.raw_text); n; n = nextRe.exec(reference.raw_text)) takeLabelled(n[1]);
+    const raw = reference.raw_text;
+    let labels = 0;
+    for (const l of raw.matchAll(labelAt)) {
+      if (++labels > 20) break;
+      headRe.lastIndex = (l.index ?? 0) + l[0].length;
+      const head = headRe.exec(raw);
+      if (!head) continue;
+      takeLabelled(head[2]);
+      const plural = (l[1] ?? '').toLowerCase() === 's';
+      nextRe.lastIndex = headRe.lastIndex;
+      for (let n = nextRe.exec(raw), items = 0; n && items < 10; n = nextRe.exec(raw), items++) {
+        // n[2]: an edition word before the item; n[4]: an edition parenthetical after it.
+        if (!plural && !n[2] && !n[4]) break;
+        takeLabelled(n[3]);
+      }
     }
-    for (const m of reference.raw_text.matchAll(/\b(\d{4}[\-\u2010-\u2015\u2212]\d{3}[\dxX])\b/gu)) {
+    const unlabelledRe = new RegExp(`(?<![\\p{L}\\p{N}]|\\p{N}${DASH})(\\d{4}${DASH}\\d{3}[\\dxX])(?![\\p{L}\\p{N}]|${DASH}\\p{N})`, 'gu');
+    for (const m of raw.matchAll(unlabelledRe)) {
       if (labelled.has(m[1]) || !normalizeIssn(m[1])) continue;
       rejectText(m[1]);
     }
@@ -431,26 +436,27 @@ export async function extractJournalMetadata(reference: ReferenceInput, useOpenA
 
   // The journal is one venue: its name, ISSN and publisher come from ONE source, the strongest
   // that identifies it (a name or an ISSN): the attached Crossref record of this DOI, then the
-  // DOI's OpenAlex record, then the reference text (a parsed or guessed name, a labelled ISSN, a
-  // publisher phrase). A weaker source fills a field only when it AGREES with that source: it
-  // shares an ISSN, or names the same journal. Before 0.7.0 each field was filled on its own, so
-  // one journal's ISSN sat beside another's name or publisher, and DOAJ and Beall's list screened
-  // different journals (consult 2026-12-10, v0.7.0 rounds 1-4).
+  // DOI's OpenAlex record, then the reference text (a parsed or guessed name, labelled ISSNs, a
+  // publisher phrase). Another source adds a missing field only when it CONFIRMS that source (an
+  // ISSN in common, or the same name) and contradicts neither it nor what was added (a different
+  // name, or ISSNs with none in common); confirmation is checked against the first source alone,
+  // so a chain of partial matches cannot bring in a third journal. So every field returned
+  // describes one journal, or is absent (consult 2026-12-10, v0.7.0 rounds 1-5). Before 0.7.0 each
+  // field was filled on its own, and DOAJ and Beall's list could screen different journals.
   type Venue = { journal?: string; issns: string[]; publisher?: string };
-  const crossrefVenue: Venue = {
-    journal: crossrefJournalSet ? metadata.journal : undefined,
-    issns: crossrefIssns,
-    publisher: crossrefPublisher,
-  };
-  const textVenue: Venue = {
-    journal: crossrefJournalSet ? undefined : metadata.journal,
-    issns: textIssns,
-    publisher: textPublisher,
-  };
+  const crossrefVenue: Venue = { journal: crossrefJournal, issns: crossrefIssns, publisher: crossrefPublisher };
+  const textVenue: Venue = { journal: metadata.journal, issns: textIssns, publisher: textPublisher };
+  // Names compare whole: case, accents and punctuation aside, every word counts ("Law and
+  // Medicine" is not "Law Medicine", "Alpha Reviews" is not "Alpha Review").
+  const nameKey = (s: string) => s.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
+    .replace(/&/g, ' and ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
   const identifies = (v: Venue | undefined): v is Venue => !!v && (!!v.journal || v.issns.length > 0);
-  const agrees = (a: Venue, b: Venue) => a.issns.some((x) => b.issns.includes(x))
-    || (!!a.journal && !!b.journal && journalKey(a.journal) === journalKey(b.journal));
-  const samePublisher = (a?: string, b?: string) => !!a && !!b && a.trim().toLowerCase() === b.trim().toLowerCase();
+  const confirms = (a: Venue, b: Venue) => a.issns.some((x) => b.issns.includes(x))
+    || (!!a.journal && !!b.journal && nameKey(a.journal) === nameKey(b.journal));
+  const contradicts = (a: Venue, b: Venue) => (!!a.journal && !!b.journal && nameKey(a.journal) !== nameKey(b.journal))
+    || (a.issns.length > 0 && b.issns.length > 0 && !a.issns.some((x) => b.issns.includes(x)));
+  const readIssnList = (r: { issns?: string[]; issn?: string; eissn?: string }) =>
+    (r.issns ?? [r.issn, r.eissn]).map((x) => (x ? normalizeIssn(x) : null)).filter((x): x is string => x !== null);
 
   // Priority 5: the DOI's OpenAlex record, unless Crossref gave the whole venue. A lookup that
   // could not be answered is recorded, so a missing field reads as "unknown", not "none".
@@ -465,10 +471,7 @@ export async function extractJournalMetadata(reference: ReferenceInput, useOpenA
     try {
       const r = await resolveOpenAlexByDOI(doi, creds);
       if (r.unavailable) unavailableLookup(`doi: ${r.reason ?? 'unavailable'}`);
-      if (r.found) {
-        const issns = (r.issns ?? [r.issn, r.eissn]).map((x) => (x ? normalizeIssn(x) : null)).filter((x): x is string => x !== null);
-        recordVenue = { journal: r.journalTitle || undefined, issns, publisher: r.publisher || undefined };
-      }
+      if (r.found) recordVenue = { journal: r.journalTitle || undefined, issns: readIssnList(r), publisher: r.publisher || undefined };
       // Rate limiting: wait 200ms between OpenAlex API calls (polite pool)
       await new Promise(resolve => setTimeout(resolve, 200));
     } catch (error: any) {
@@ -479,42 +482,37 @@ export async function extractJournalMetadata(reference: ReferenceInput, useOpenA
 
   const sources = [crossrefVenue, recordVenue, textVenue].filter((v): v is Venue => !!v);
   const authority = sources.find(identifies);
-  const out: Venue = { issns: [] };
+  let out: Venue = { issns: [] };
   if (authority) {
-    out.journal = authority.journal;
-    out.issns = [...authority.issns];
-    out.publisher = authority.publisher;
+    const base: Venue = { ...authority, issns: [...authority.issns] };
+    out = { ...authority, issns: [...authority.issns] };
     for (const v of sources) {
-      if (v === authority || !identifies(v) || !agrees(v, out)) continue;
+      if (v === authority || !identifies(v) || !confirms(v, base) || contradicts(v, out)) continue;
       out.journal ??= v.journal;
       out.publisher ??= v.publisher;
-      // A text ISSN joins only the text's own venue; a DOI-bound source's ISSNs join any.
-      if (v !== textVenue || authority === textVenue) for (const x of v.issns) if (!out.issns.includes(x)) out.issns.push(x);
+      // ISSNs only when the first source gave none: a confirming source does not add a journal's
+      // ISSN the first source does not list (a text ISSN is then passed over, not adopted).
+      if (base.issns.length === 0) for (const x of v.issns) if (!out.issns.includes(x)) out.issns.push(x);
     }
   } else {
-    // Nothing names the venue: a publisher alone is still a lead for Beall's list.
+    // Nothing names a venue: a publisher alone is still a lead for Beall's list.
     out.publisher = crossrefVenue.publisher ?? recordVenue?.publisher ?? textVenue.publisher;
   }
-  // The ISSN: the first the text gives that the venue lists (print or online), else the venue's first.
-  let issn = textIssns.find((x) => out.issns.includes(x)) ?? out.issns[0];
 
-  // Priority 6: OpenAlex by journal name, the weakest evidence: only when no DOI record named the
-  // venue, and its hit is used only when it agrees with what is held: it lists the ISSN held,
-  // or, with no ISSN held, gives the publisher held; with neither held, the name match decides.
-  if (useOpenAlex && out.journal && (!issn || !out.publisher) && !identifies(recordVenue)) {
+  // Priority 6: OpenAlex by journal name, the weakest evidence: only when the DOI's record named no
+  // venue, and its hit is used only when it has the same name, contradicts nothing held, and
+  // gives the same publisher when both give one (consult 2026-12-10, v0.7.0 rounds 3-5: a
+  // substring hit renamed the journal to a sibling such as "... and Education").
+  if (useOpenAlex && out.journal && (out.issns.length === 0 || !out.publisher) && !identifies(recordVenue)) {
     try {
       const r = await searchOpenAlexByJournalName(out.journal, creds);
       if (r.unavailable) unavailableLookup(`journal: ${r.reason ?? 'unavailable'}`);
       if (r.found) {
-        const hitIssns = (r.issns ?? [r.issn, r.eissn]).map((x) => (x ? normalizeIssn(x) : null)).filter((x): x is string => x !== null);
-        const use = issn ? hitIssns.includes(issn)
-          : out.publisher ? samePublisher(out.publisher, r.publisher)
-          : true;
-        if (use) {
-          issn ??= hitIssns[0];
-          out.publisher ??= r.publisher || undefined;
-          // Update journal name if OpenAlex has a better/canonical version
-          if (r.journalTitle && journalKey(r.journalTitle) !== journalKey(out.journal)) out.journal = r.journalTitle;
+        const hit: Venue = { journal: r.journalTitle || undefined, issns: readIssnList(r), publisher: r.publisher || undefined };
+        const samePublisher = !hit.publisher || !out.publisher || nameKey(hit.publisher) === nameKey(out.publisher);
+        if (hit.journal && nameKey(hit.journal) === nameKey(out.journal) && !contradicts(hit, out) && samePublisher) {
+          out.publisher ??= hit.publisher;
+          for (const x of hit.issns) if (!out.issns.includes(x)) out.issns.push(x);
         }
       }
       // Rate limiting: wait 200ms between OpenAlex API calls (polite pool)
@@ -525,15 +523,19 @@ export async function extractJournalMetadata(reference: ReferenceInput, useOpenA
     }
   }
 
+  // The ISSN: the first the text gives that the venue lists (print or online), else the venue's first.
+  const issn = textIssns.find((x) => out.issns.includes(x)) ?? out.issns[0];
   metadata.journal = out.journal;
   metadata.issn = issn;
   metadata.publisher = out.publisher;
   if (metadata.journal === undefined) delete metadata.journal;
   if (metadata.issn === undefined) delete metadata.issn;
   if (metadata.publisher === undefined) delete metadata.publisher;
-  // Every labelled text ISSN not taken is listed as passed over.
-  for (const x of textIssns) if (x !== issn) rejectText(x);
-  if (issn) unreject(issn);
+  // A text ISSN that is not one of the venue's ISSNs is listed as passed over.
+  for (const x of textIssns) {
+    if (out.issns.includes(x)) unreject(x);
+    else rejectText(x);
+  }
 
   return metadata;
 }

@@ -198,7 +198,13 @@ export async function resolveOpenAlexByDOI(doi: string, creds?: MetadataCredenti
       // The venue: the primary location's source when it is a venue, else the first location
       // whose source is. A repository (a preprint server, an archive) or an ebook platform is
       // where a copy sits, not the journal (consult 2026-12-10, v0.7.0 rounds 3-4).
-      const isVenue = (s: unknown) => isJsonObject(s) && (s.type === undefined || s.type === null || VENUE_TYPES.has(String(s.type)));
+      const text = (s: any, k: string) => typeof s[k] === 'string' && s[k].trim() !== '';
+      // A venue type, and something to read: an empty source `{}` does not hide a later one
+      // (consult 2026-12-10, v0.7.0 round 5).
+      const isVenue = (s: unknown) => isJsonObject(s)
+        && (s.type === undefined || s.type === null || VENUE_TYPES.has(String(s.type)))
+        && (text(s, 'display_name') || text(s, 'issn_l') || text(s, 'id') || text(s, 'host_organization_name')
+          || (Array.isArray(s.issn) && s.issn.some((x: unknown) => typeof x === 'string' && x.trim() !== '')));
       const locations: unknown[] = [work.primary_location, ...(Array.isArray(work.locations) ? work.locations : [])];
       const primaryLocation: any = locations.find((l) => isJsonObject(l) && isVenue(l.source)) ?? work.primary_location;
       const source = isVenue(primaryLocation?.source) ? primaryLocation.source : undefined;

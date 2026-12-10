@@ -54,30 +54,43 @@ answer somewhere; a few readers kept private copies that disagreed with the shar
 - Journal metadata:
   - One venue from one source. The journal name, ISSN and publisher now come from the
     strongest source that identifies the journal by a name or an ISSN: the attached Crossref
-    record, then the DOI's OpenAlex record, then the reference text. A weaker source fills a
-    field only when it agrees (shares an ISSN or names the same journal). Before, each field
-    was filled on its own, so one journal's ISSN sat beside another journal's name or
-    publisher, and DOAJ and Beall's list screened different journals. Found over four review
-    rounds as separate cases (a guessed, parsed or Crossref name beside the record's or the
-    text's ISSN and publisher; a publisher-only record; a name-search hit); fixed as one rule.
-    **A text ISSN or publisher no longer fills a Crossref or OpenAlex venue it does not
-    match, and a Crossref venue the OpenAlex record contradicts takes nothing from it.**
+    record, then the DOI's OpenAlex record, then the reference text. Another source adds a
+    missing field only when it confirms that source (an ISSN in common, or the same name, every
+    word counting) and contradicts neither it nor what was added (a different name, or ISSNs
+    with none in common); confirmation is checked against that first source alone, so a chain
+    of partial matches cannot bring in a third journal. Before, each field was filled on its
+    own, so one journal's ISSN sat beside another journal's name or publisher, and DOAJ and
+    Beall's list screened different journals. Found over five review rounds as separate cases
+    (a guessed, parsed or Crossref name beside the record's or the text's ISSN and publisher;
+    a publisher-only record; a name-search hit; a chain through a shared ISSN; "Law and
+    Medicine" taken for "Law Medicine"); fixed as one rule, and a test over every combination
+    of three journals across the three sources checks it. **A text ISSN, name or publisher no
+    longer fills a Crossref or OpenAlex venue it does not confirm, a DOI-bound publisher with
+    no journal is not attached to the text's journal, and a Crossref venue the OpenAlex
+    record contradicts takes nothing from it.** The name read from the text is kept apart
+    from Crossref's, so a text publisher of the same journal is kept.
   - The DOI's OpenAlex record is asked whenever Crossref did not give all three fields.
     The name search is asked only when that record named no venue, and its hit is used only
-    when it lists the ISSN held or, with none held, gives the publisher held.
+    when it has the same name (every word counting: "Alpha Reviews" is not "Alpha Review"),
+    contradicts nothing held, and gives the same publisher when both give one. **Before, a
+    hit whose name merely contained the journal's could supply its ISSN and publisher.**
   - Only an ISSN labelled as one (`ISSN`, `ISSNs`, `eISSN`, `ISSN-L`, `ISSN (Online):`,
-    `ISSN: print`, `ISSN No.`, `ISSN =`, with or without the hyphen, and a list after the
-    label) is read from the reference text. A parenthetical after the label is only an
-    edition word (`ISSN (see pages) 1004-1028` is no label), `préISSN` is no label, and a
-    number running on (`1004-1028-5`, any dash) is no ISSN. About 1 in 11 page ranges
+    `ISSN: print`, `ISSN No.`, `ISSN =`, `ISSN19326203`, with or without the hyphen, and a
+    list after the label whose items are marked as ISSNs) is read from the reference text,
+    now also when Crossref lists ISSNs (it picks among them; one not among them is listed). A
+    parenthetical after the label is only an edition word (`ISSN (see pages) 1004-1028` is no
+    label), `préISSN` and `foo_ISSN` are no label, a page range after an ISSN is no second
+    ISSN (`ISSN 1932-6203, 1004-1028`), and a number running on (`1004-1028-5`, any dash) is
+    no ISSN, labelled or not. Reading is linear in the text (a long run of spaces after a
+    label made it quadratic). About 1 in 11 page ranges
     (`1004-1028`) passes the ISSN check digit and was read as the journal's ISSN; no rule
     tells an unlabelled ISSN from a page range or an article number (two were tried in
     review, and each rejected real ISSNs and accepted page ranges). Unlabelled candidates, and
-    labelled ISSNs not taken, are listed in the new `issnTextRejected`. **A consumer that
+    labelled ISSNs the venue does not list, are listed in the new `issnTextRejected`. **A consumer that
     relied on an unlabelled ISSN in the text now gets none from it.**
   - `resolveOpenAlexByDOI` takes the venue among the work's locations: a repository or an
     ebook platform is where a copy sits, not the journal (before, their name and host were
-    screened); the result gains `issns`, every valid ISSN of the source (a third was lost).
+    screened), and an empty source does not hide a later one; the result gains `issns`, every valid ISSN of the source (a third was lost).
   - `checkDOAJ('')` is `{ found: false, unavailable: true, reason: 'no_issn' }`: DOAJ was not
     asked, so `determineVerdict` says it could not be checked. Before, `{ found: false }` read
     as "Not found in ... DOAJ".

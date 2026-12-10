@@ -151,7 +151,8 @@ describe('a fault in our own code is internal_error, not network (d-f499ed)', ()
  */
 describe('Unpaywall: only its own 404 is "no record" (d-ee7580)', () => {
   const OWN_404 = '<!doctype html>\n<html lang=en>\n<title>404 Not Found</title>\n<h1>Not Found</h1>\n<p>The requested URL was not found on the server. If you entered the URL manually please check your spelling and try again.</p>\n';
-  const miss = (data: unknown) => () => { throw Object.assign(new Error('404'), { isAxiosError: true, response: { status: 404, data, headers: {} } }); };
+  // Served as text/html unless a test says otherwise (round 5: a response with no media type is not Unpaywall's page).
+  const miss = (data: unknown, headers: Record<string, string> = { 'content-type': 'text/html; charset=utf-8' }) => () => { throw Object.assign(new Error('404'), { isAxiosError: true, response: { status: 404, data, headers } }); };
   it('Unpaywall\'s own 404 page is not_indexed', async () => {
     route([['api.unpaywall.org', miss(OWN_404)]]);
     expect(await lib.checkReferenceForOpenAccessDetailed(ref())).toMatchObject({ complete: false, unavailable: { reason: 'not_indexed' } });
@@ -166,6 +167,15 @@ describe('Unpaywall: only its own 404 is "no record" (d-ee7580)', () => {
   });
   it('a plain-text 404 quoting the same sentence is http_error (consult v0.7.0 round 1)', async () => {
     route([['api.unpaywall.org', miss('The requested URL was not found on the server (proxy)')]]);
+    expect(await lib.checkReferenceForOpenAccessDetailed(ref())).toMatchObject({ complete: false, unavailable: { reason: 'http_error' } });
+  });
+  it('the same page with no media type is http_error (consult v0.7.0 round 5)', async () => {
+    route([['api.unpaywall.org', miss(OWN_404, {})]]);
+    expect(await lib.checkReferenceForOpenAccessDetailed(ref())).toMatchObject({ complete: false, unavailable: { reason: 'http_error' } });
+  });
+  it('the page markers inside a script are not the page (consult v0.7.0 round 5)', async () => {
+    const page = `<!doctype html><html><head><script>var t = '<title>404 Not Found</title><h1>Not Found</h1>';</script></head><body><p>The requested URL was not found on the server. If you entered the URL manually please check your spelling and try again.</p><p>Proxy</p></body></html>`;
+    route([['api.unpaywall.org', miss(page)]]);
     expect(await lib.checkReferenceForOpenAccessDetailed(ref())).toMatchObject({ complete: false, unavailable: { reason: 'http_error' } });
   });
   it('a gateway JSON 404 is http_error', async () => {
@@ -580,11 +590,13 @@ describe('the DOI record decides the journal fields (consult v0.7.0 round 3)', (
     expect(m.issn).toBe('1476-4687');
     expect(m.issnTextRejected).toContain('0028-0836');
   });
-  it('two labelled ISSNs, no record: the first is read and the second is listed', async () => {
+  // Round 5: with no DOI-bound source, the text is the venue and both its labelled ISSNs are its
+  // editions, so the second is not passed over (round 3 listed it).
+  it('two labelled ISSNs, no record: the first is read and the second is kept as one of the venue ISSNs', async () => {
     route([]);
     const m = await lib.extractJournalMetadata({ id: 'r', raw_text: 'Smith, J. (2020). A work. Journal of Guesswork. eISSN 0028-0836; pISSN 1476-4687.' }, false);
     expect(m.issn).toBe('0028-0836');
-    expect(m.issnTextRejected).toEqual(['1476-4687']);
+    expect(m.issnTextRejected).toBeUndefined();
   });
   it('a failing labelled ISSN given twice is listed once', async () => {
     const m = await lib.extractJournalMetadata({ id: 'r', raw_text: 'Smith, J. (2020). A work. Journal of Guesswork. ISSN 1004-1029. Again ISSN 1004-1029.' }, false);
@@ -732,4 +744,123 @@ describe('one venue from one source (consult v0.7.0 round 4)', () => {
     route([['api.unpaywall.org', miss404(`<h1>Gateway routing error</h1><!--${OWN.replace('<title>', '<TITLE>')}-->`, 'text/html')]]);
     expect(await lib.checkReferenceForOpenAccessDetailed(ref())).toMatchObject({ complete: false, unavailable: { reason: 'http_error' } });
   });
+});
+
+/**
+ * Consult 2026-12-10, v0.7.0 round 5 (Sonnet, Sol): agreement was judged against a venue that
+ * grew as sources merged, so a chain of partial matches brought in a third journal; Crossref's
+ * name hid the text's; the name search renamed to a sibling; label parsing was quadratic.
+ */
+describe('every field describes one journal (consult v0.7.0 round 5)', () => {
+  const work = (source: Record<string, unknown>, extra: Record<string, unknown> = {}) => () => ok({ doi: `https://doi.org/${DOI}`, primary_location: { source }, ...extra });
+  const base = (extra: Record<string, unknown>, tail = '') => ({ id: 'r', doi: DOI, raw_text: `Smith, J. (2020). A work.${tail}`, ...extra });
+  it('a record sharing an ISSN but naming another journal adds nothing (Sol 1)', async () => {
+    route([['api.openalex.org/works', work({ type: 'journal', display_name: 'Beta Review', issn_l: '1932-6203', issn: ['1932-6203', '0028-0836'], host_organization_name: 'Beta Press' })]]);
+    const m = await lib.extractJournalMetadata(base({ doi_crossref_data: { DOI, 'container-title': ['Alpha Review'], ISSN: ['1932-6203'] } }));
+    expect(m).toMatchObject({ journal: 'Alpha Review', issn: '1932-6203' });
+    expect(m.publisher).toBeUndefined();
+  });
+  it('names that differ by a word are different journals (Sol 1)', async () => {
+    route([['api.openalex.org/works', work({ type: 'journal', display_name: 'Law Medicine', issn_l: '1932-6203', host_organization_name: 'Beta Press' })]]);
+    const m = await lib.extractJournalMetadata(base({ doi_crossref_data: { DOI, 'container-title': ['Law and Medicine'] } }));
+    expect(m.journal).toBe('Law and Medicine');
+    expect(m.issn).toBeUndefined();
+    expect(m.publisher).toBeUndefined();
+  });
+  it('the text name is read beside Crossref\'s, so the text publisher of the same journal is kept (Sol 2)', async () => {
+    const m = await lib.extractJournalMetadata(base({ doi_crossref_data: { DOI, 'container-title': ['Alpha Review'] }, parsed_data: { source: 'Alpha Review' } }, ' Published by Alpha Press.'), false);
+    expect(m).toMatchObject({ journal: 'Alpha Review', publisher: 'Alpha Press' });
+  });
+  it('a name-search hit for a sibling journal is not used (Sonnet 4, Sol 3)', async () => {
+    route([['api.openalex.org/sources', () => ok({ results: [{ type: 'journal', display_name: 'Alpha Reviews', issn_l: '0028-0836', host_organization_name: 'Beta Press' }] })]]);
+    const m = await lib.extractJournalMetadata({ id: 'r', raw_text: 'Smith, J. (2020). A work.', parsed_data: { source: 'Alpha Review' } });
+    expect(m.journal).toBe('Alpha Review');
+    expect(m.issn).toBeUndefined();
+    expect(m.publisher).toBeUndefined();
+  });
+  it('an empty primary source does not hide a later venue (Sol 4)', async () => {
+    route([['api.openalex.org/works', work({}, { locations: [{ source: {} }, { source: { type: 'journal', display_name: 'Beta Review', issn_l: '0028-0836' } }] })]]);
+    expect(await lib.resolveOpenAlexByDOI(DOI)).toMatchObject({ found: true, journalTitle: 'Beta Review', issn: '0028-0836' });
+  });
+  it('with Crossref ISSNs, the text picks among them and a foreign one is listed (Sol 5)', async () => {
+    const m = await lib.extractJournalMetadata(base({ doi_crossref_data: { DOI, 'container-title': ['Alpha Review'], ISSN: ['1932-6203', '0028-0836'] } }, ' ISSN 0028-0836. eISSN 1476-4687.'), false);
+    expect(m.issn).toBe('0028-0836');
+    expect(m.issnTextRejected).toEqual(['1476-4687']);
+  });
+  it('the venue\'s own second ISSN given in the text is not listed as passed over (Sonnet 7)', async () => {
+    route([['api.openalex.org/works', work({ type: 'journal', display_name: 'Beta Review', issn_l: '0028-0836', issn: ['0028-0836', '1932-6203'] })]]);
+    const m = await lib.extractJournalMetadata(base({}, ' ISSN 0028-0836. eISSN 1932-6203.'));
+    expect(m.issn).toBe('0028-0836');
+    expect(m.issnTextRejected).toBeUndefined();
+  });
+  const meta = (frag: string) => lib.extractJournalMetadata({ id: 'r', raw_text: `Smith, J. (2020). A work. Journal of Guesswork. ${frag}` }, false);
+  it('ISSN run into its number is read (Sol 6)', async () => {
+    expect((await meta('ISSN19326203.')).issn).toBe('1932-6203');
+  });
+  it('ISSN inside an identifier is no label (Sol 6)', async () => {
+    const m = await meta('foo_ISSN: 1932-6203.');
+    expect(m.issn).toBeUndefined();
+    expect(m.issnTextRejected).toEqual(['1932-6203']);
+  });
+  it('a page range after a labelled ISSN is not read as a second ISSN (Sonnet 8, Sol 6)', async () => {
+    const m = await meta('ISSN 1932-6203, 1004-1028 pp.');
+    expect(m.issn).toBe('1932-6203');
+    expect(m.issnTextRejected).toEqual(['1004-1028']);
+  });
+  it('a number running on is no ISSN, labelled or not (Sonnet 8)', async () => {
+    const m = await meta('Article 1932-6203-5.');
+    expect(m.issn).toBeUndefined();
+    expect(m.issnTextRejected).toBeUndefined();
+  });
+  it('a long run of spaces after a label is read quickly (Sonnet 6, Sol 7)', async () => {
+    const raw = `Smith, J. (2020). A work. ISSN:${' '.repeat(40000)}print${' '.repeat(40000)}x`;
+    const t0 = Date.now();
+    await lib.extractJournalMetadata({ id: 'r', raw_text: raw }, false);
+    expect(Date.now() - t0).toBeLessThan(400);
+  });
+
+  // Three journals; each source names one of them (or none) with any subset of its fields. Every
+  // field returned must belong to one journal.
+  it('over every combination of sources, the fields returned describe one journal', async () => {
+    const J = {
+      A: { name: 'Alpha Review', issn: '1932-6203', pub: 'Alpha Press' },
+      B: { name: 'Beta Review', issn: '0028-0836', pub: 'Beta Press' },
+      C: { name: 'Gamma Review', issn: '1476-4687', pub: 'Gamma Press' },
+    } as const;
+    type L = keyof typeof J;
+    const letterOf = (v: string | undefined) => (Object.keys(J) as L[]).find((k) => v !== undefined && Object.values(J[k]).includes(v as never));
+    const choices: Array<[L, number] | null> = [null];
+    for (const k of ['A', 'B', 'C'] as L[]) for (let mask = 1; mask < 8; mask++) choices.push([k, mask]);
+    const spy = jest.spyOn(global, 'setTimeout').mockImplementation(((fn: () => void) => { fn(); return 0; }) as any);
+    const bad: string[] = [];
+    try {
+      for (const cr of choices) for (const rec of choices) for (const tx of [null, ...choices.filter((c) => c && c[0] !== 'C')]) {
+        const has = (c: [L, number] | null, bit: number) => !!c && (c[1] & bit) !== 0;
+        const crossref: Record<string, unknown> = { DOI };
+        if (cr && has(cr, 1)) crossref['container-title'] = [J[cr[0]].name];
+        if (cr && has(cr, 2)) crossref.ISSN = [J[cr[0]].issn];
+        if (cr && has(cr, 4)) crossref.publisher = J[cr[0]].pub;
+        const source: Record<string, unknown> = { type: 'journal' };
+        if (rec && has(rec, 1)) source.display_name = J[rec[0]].name;
+        if (rec && has(rec, 2)) source.issn_l = J[rec[0]].issn;
+        if (rec && has(rec, 4)) source.host_organization_name = J[rec[0]].pub;
+        route([
+          ['api.openalex.org/works', rec ? work(source) : () => ok({ doi: `https://doi.org/${DOI}`, primary_location: null })],
+          ['api.openalex.org/sources', () => ok({ results: [] })],
+        ]);
+        let tail = '';
+        if (tx && has(tx, 2)) tail += ` ISSN ${J[tx[0]].issn}.`;
+        if (tx && has(tx, 4)) tail += ` Published by ${J[tx[0]].pub}.`;
+        const ref: Record<string, unknown> = { id: 'r', doi: DOI, raw_text: `Smith, J. (2020). A work.${tail}` };
+        if (tx && has(tx, 1)) ref.parsed_data = { source: J[tx[0]].name };
+        if (cr) ref.doi_crossref_data = crossref;
+        const m = await lib.extractJournalMetadata(ref);
+        const letters = new Set([m.journal, m.issn, m.publisher].filter((v) => v !== undefined).map((v) => letterOf(v) ?? `?${v}`));
+        if (letters.size > 1) bad.push(`${JSON.stringify([cr, rec, tx])} -> ${JSON.stringify([m.journal, m.issn, m.publisher])}`);
+      }
+    } finally {
+      spy.mockRestore();
+    }
+    expect(bad.slice(0, 5)).toEqual([]);
+  }, 120000);
 });

@@ -111,16 +111,19 @@ async function checkOpenAccessStatus(doi: string, creds?: MetadataCredentials): 
     // own 404 says that: its framework's default page, the same for every unknown DOI (measured
     // 2026-12-10). A proxy's page or a gateway's JSON 404 is no answer about the DOI (d-ee7580).
     const body = (error as any)?.response?.data;
-    // The page as a whole, title and text, served as HTML: a plain-text proxy message quoting the
-    // same sentence is not it (consult 2026-12-10, v0.7.0 rounds 1 and 3). Tags are compared
-    // without regard to case; text inside an HTML comment is not on the page, and the media type
-    // must be text/html itself (round 4: `text/plain; profile=html` passed). A gateway serving
-    // this exact page as HTML cannot be told apart; both outcomes carry `complete: false`.
-    const type = String((error as any)?.response?.headers?.['content-type'] ?? 'text/html');
-    const page = typeof body === 'string' ? body.replace(/<!--[\s\S]*?(?:-->|$)/g, ' ').toLowerCase().split(/\s+/).join(' ') : '';
-    const ownMiss = /^\s*text\/html\s*(?:;|$)/i.test(type) && page.includes('<title>404 not found</title>')
-      && page.includes('<h1>not found</h1>')
-      && page.includes('the requested url was not found on the server. if you entered the url manually please check your spelling and try again.');
+    // The page as a whole, served as HTML: its title, heading and visible text must be exactly
+    // the framework's page, so a proxy page quoting the same sentence, a plain-text message, a
+    // response with no media type, or markers inside a comment, script or style are not it
+    // (consult 2026-12-10, v0.7.0 rounds 1-5). A gateway serving this exact page as HTML cannot
+    // be told apart; both outcomes carry `complete: false`.
+    const type = String((error as any)?.response?.headers?.['content-type'] ?? '');
+    const markup = typeof body === 'string'
+      ? body.replace(/<!--[\s\S]*?(?:-->|$)/g, ' ').replace(/<(script|style)\b[\s\S]*?(?:<\/\1\s*>|$)/gi, ' ').toLowerCase().split(/\s+/).join(' ')
+      : '';
+    const visible = markup.replace(/<[^>]*>/g, ' ').split(/\s+/).join(' ').trim();
+    const ownMiss = /^\s*text\/html\s*(?:;|$)/i.test(type) && markup.includes('<title>404 not found</title>')
+      && markup.includes('<h1>not found</h1>')
+      && visible === '404 not found not found the requested url was not found on the server. if you entered the url manually please check your spelling and try again.';
     const unavailable = (ownMiss || (error as any)?.response?.status !== 404
       ? classifyRequestError(error, 'not_indexed')
       : { reason: 'http_error', detail: '404 that is not Unpaywall answering' }) as Unavailable;
