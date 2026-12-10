@@ -158,7 +158,9 @@ export function relationDoi(records: readonly any[]): string | undefined {
     if (type !== 'doi' && !isLink) continue;
     // A root-dot host ("doi.org./10...") is the resolver (round 15); cleanDoiInput reads it.
     const d = cleanDoiInput(raw);
-    if (isLink && resolverLinkLeadsElsewhere(raw)) continue;
+    // A doi.org link that leads elsewhere gives no DOI whichever id-type declares it (0.6.0
+    // review round 4: an `id-type: doi` link was read).
+    if ((isLink || DOI_RESOLVER_LINK.test(raw)) && resolverLinkLeadsElsewhere(raw)) continue;
     if (RELATION_DOI.test(d)) return d;
   }
   return undefined;

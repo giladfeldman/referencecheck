@@ -133,7 +133,9 @@ async function checkPreprintStatus(doi: string): Promise<StatusAnswer> {
     const relation = relationBad ? {} : (data.relation ?? {});
     const isPreprintOf = readRecords(relation['is-preprint-of'], 'id');
     const hasPreprint = readRecords(relation['has-preprint'], 'id');
-    const anyUnreadable = relationBad || isPreprintOf.unreadable || hasPreprint.unreadable;
+    // A declared DOI that is no DOI (a lone surrogate, junk) is unreadable too (0.6.0 review round 4).
+    const badDoiId = isPreprintOf.records.some((r: any) => String(r?.['id-type']).toLowerCase() === 'doi' && relationDoi([r]) === undefined);
+    const anyUnreadable = relationBad || isPreprintOf.unreadable || hasPreprint.unreadable || badDoiId;
 
     // Check if this is a preprint
     if (data.type === 'posted-content' || data.subtype === 'preprint') {

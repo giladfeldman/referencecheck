@@ -99,10 +99,15 @@ export async function extractJournalMetadata(reference: ReferenceInput, useOpenA
   const shorterKeys = new Set([own.base, own.base.replace(PAGE_ENDING, ''), ownDoi.replace(PAGE_ENDING, '')].map(doiIdentityKey));
   shorterKeys.delete(doiIdentityKey(ownDoi));
   const attachedKey = attachedDoi ? doiIdentityKey(attachedDoi) : '';
-  let attachedIsOther = !!attachedDoi && own.shape === 'full' && attachedKey !== doiIdentityKey(ownDoi);
+  // A malformed DOI is compared too (0.6.0 review round 4: a DOI holding a lone surrogate is no
+  // longer DOI-shaped, and an unrelated record was then trusted); only a shortDOI is not.
+  let attachedIsOther = !!attachedDoi && (own.shape === 'full' || own.shape === 'malformed') && attachedKey !== doiIdentityKey(ownDoi);
+  let attachedUnresolved = '';
   if (attachedIsOther && shorterKeys.has(attachedKey)) {
     const looked = await doiForLookup(ownDoi, creds);
     attachedIsOther = !!looked.unexpanded || doiIdentityKey(looked.doi) !== attachedKey;
+    // Not known to be this work's record: said, so a missing journal reads as unknown (round 4).
+    if (looked.unexpanded) attachedUnresolved = `attached Crossref record (${attachedDoi.slice(0, 80)}): ${looked.unexpanded.detail}`;
   }
   if (attachedIsOther) log.warn(`Attached Crossref record is for ${attachedDoi.slice(0, 80)}, not ${ownDoi}; ignored`);
   if (reference.doi_crossref_data && !attachedIsOther) {
@@ -363,6 +368,7 @@ export async function extractJournalMetadata(reference: ReferenceInput, useOpenA
   const unavailableLookup = (what: string) => {
     (metadata.lookupsUnavailable ??= []).push(what);
   };
+  if (attachedUnresolved) unavailableLookup(attachedUnresolved);
   if (useOpenAlex) {
     // If we have a DOI but no journal/ISSN/publisher, try OpenAlex DOI lookup
     // The same DOI choice as every per-reference service: a junk `doi` does not hide a

@@ -70,7 +70,8 @@ export function referenceDoiCandidates(
 ): Array<{ field: 'doi' | 'url' | 'suggested_doi'; doi: string }> {
   // A doi.org link that leads elsewhere ("https://doi.org/10.1/%2e%2e/help") gives no DOI, in
   // whichever field it is written (0.6.0 review; round 2: in `doi` it was read as 10.1/../help).
-  const isLink = (v: unknown): v is string => typeof v === 'string' && RESOLVER_URL.test(v.trim());
+  // A link inside a `doi:` label is a link too (0.6.0 review round 4: the label hid it).
+  const isLink = (v: unknown): v is string => typeof v === 'string' && (RESOLVER_URL.test(v.trim()) || parseDoi(v).link);
   const read = (v: unknown) => (isLink(v) && resolverLinkLeadsElsewhere(v) ? undefined : v);
   const url = isLink(reference?.url) ? reference.url : undefined;
   return ([['doi', reference?.doi], ['url', url], ['suggested_doi', reference?.suggested_doi]] as const)

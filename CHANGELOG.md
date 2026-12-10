@@ -144,6 +144,17 @@ record", which several checks reported as clean.
   joins the newer request instead of asking again. A definite doi.org registration answer is
   renewed after 24 hours, as a shortDOI expansion is.
 
+### Changed after the release review (consult round 4, 2026-12-10)
+- Journal screening compares an attached Crossref record with a malformed DOI too (one holding a
+  lone surrogate): a record of another DOI is ignored. When doi.org gives no answer about whether
+  the record is this work's, it is not used and `lookupsUnavailable` says so.
+- Preprint check: a published-version relation declared a DOI whose id is no DOI keeps the
+  `IS_PREPRINT` finding but is `complete: false` (`malformed_response`).
+- A doi.org link that leads elsewhere gives no DOI when it is written inside a `doi:` label, in
+  deduplication's DOI comparison, and in a relation entry declared `id-type: doi`.
+- A shortDOI redirect target holding a lone surrogate is not an expansion
+  (`unexpanded-target`): the URL parser replaced it, and another DOI was looked up.
+
 ### Decided (documented, behaviour unchanged)
 - `validateDOI` answers about the DOI as written: `10.3389/x.01234/full` is not a registered DOI
   and is `valid: false`, while the lookups ask about `10.3389/x.01234`.

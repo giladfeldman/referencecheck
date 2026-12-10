@@ -158,6 +158,10 @@ export function readExpansionTarget(
     return { reason: 'no-redirect' };
   }
 
+  // A lone surrogate would be replaced by U+FFFD in the URL parser, giving another DOI (0.6.0
+  // review round 4).
+  if (/\p{Cs}/u.test(location)) return { reason: 'unexpanded-target' };
+
   let url: URL;
   try {
     url = new URL(location, DOI_RESOLVER);

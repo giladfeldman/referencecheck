@@ -1,7 +1,8 @@
 import { distance } from 'fastest-levenshtein';
 import type { ReferenceInput } from '../types.js';
 import type { DeduplicationConfig } from './types.js';
-import { DOI_SHAPE, PAGE_ENDING, SHORT_DOI, doiIdentityKey, splitDoiFragment, foldForMatch, parseName, splitAuthorList } from '../util/normalize.js';
+import { DOI_SHAPE, PAGE_ENDING, SHORT_DOI, doiIdentityKey, splitDoiFragment, foldForMatch, parseName, parseDoi, splitAuthorList } from '../util/normalize.js';
+import { resolverLinkLeadsElsewhere } from '../util/unavailable.js';
 import type { ParsedName } from '../util/normalize.js';
 import { doiWithoutVersion } from '../doi/doiShape.js';
 import {
@@ -377,6 +378,8 @@ export function scoreMetadataCompleteness(ref: ReferenceInput): number {
  */
 function comparableDoi(ref: ReferenceInput): { base: string; fragment: string; short?: true } | null {
   // The one DOI key (doiIdentityKey): ASCII case only, a repeated slash after the prefix folded.
+  // A doi.org link that leads elsewhere gives no DOI, as for every reader (0.6.0 review round 4).
+  if (typeof ref.doi === 'string' && parseDoi(ref.doi).link && resolverLinkLeadsElsewhere(ref.doi)) return null;
   const whole = doiIdentityKey(ref.doi);
   // A shortDOI is an alias of one full DOI that is not known here (expanding it needs doi.org):
   // compared only with the same shortDOI (0.6.0, d-b3c4eb; before, two references with one
