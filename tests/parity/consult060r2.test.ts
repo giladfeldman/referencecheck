@@ -133,6 +133,9 @@ describe('a doi.org link that leads elsewhere gives no DOI in any field', () => 
 describe('journal screening keeps a record of the DOI the lookup would use', () => {
   const record = { DOI: '10.3389/fpsyg.2017.01234', 'container-title': ['Fixture Journal'], ISSN: ['1932-6203'], publisher: 'Fixture Publisher' };
   it.each(['/full', '#sec2', '/full#sec2'])('the written DOI ends %s', async (tail) => {
+    // doi.org: the DOI as written is not registered, the bare one is (round 3: the record of the
+    // shorter DOI counts only when the lookup uses it).
+    route({ [`10.3389/fpsyg.2017.01234${tail}`]: 'no', '10.3389/fpsyg.2017.01234': 'yes' });
     const m = await lib.extractJournalMetadata({ raw_text: '', doi: `10.3389/fpsyg.2017.01234${tail}`, doi_crossref_data: record }, false);
     expect(m.journal).toBe('Fixture Journal');
     expect(m.publisher).toBe('Fixture Publisher');

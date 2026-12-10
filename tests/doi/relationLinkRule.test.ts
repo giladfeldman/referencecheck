@@ -33,9 +33,9 @@ const TABLE: Array<[number, string, string | undefined, boolean]> = [
   [25, 'https://www.doi.org/10.1/%2e%2e/help', undefined, false],
   [26, `https://doi.org/${APA}#section/../notes`, APA, false],
   [27, 'https://doi.org./10.48550/arXiv.1706.03762', '10.48550/arXiv.1706.03762', false],
-  [28, 'https://doi.org/10.1/..%5Chelp', undefined, false],
+  [28, 'https://doi.org/10.1000/..%5Chelp', '10.1000/..\\help', false],
   [29, 'https://doi.org./10.48550/arXiv.hep-th\\9901001', undefined, false],
-  [30, 'https://doi.org/10.48550/arXiv.hep-th%5C9901001', undefined, false],
+  [30, 'https://doi.org/10.48550/arXiv.hep-th%5C9901001', '10.48550/arXiv.hep-th\\9901001', false],
 ];
 
 describe('doi.org relation link rule (docs/relation-links.md)', () => {

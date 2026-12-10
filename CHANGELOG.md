@@ -117,6 +117,33 @@ record", which several checks reported as clean.
   published-version suggestion for a DOI holding `#` linked to the DOI before the `#`.
 - `referenceForLookup` also returns `unexpandedFields`, the fields left as written.
 
+### Changed after the release review (consult round 3, 2026-12-10)
+- Retraction check: OpenRetractions is not asked about a DOI doi.org gave no answer about (a page
+  ending or fragment); it is reported unavailable, as Crossref already was. Before, its answer
+  about the spelling as written could make the result `checked`.
+- OpenCitations reads a field one way: an untagged `;` list (`10.1/a;10.1/b`) is a list when
+  reporting the citing DOI too. Before, the whole field was reported as one DOI.
+- Journal screening uses an attached Crossref record of the shorter DOI (without a page ending or
+  fragment) only when doi.org says the DOI as written is not registered and the shorter one is.
+  When the written DOI is registered, or doi.org gives no answer, the record is another work's
+  and is ignored. This asks doi.org once in that case.
+- A DOI holding a lone surrogate (half of an emoji, from a broken record) is not DOI-shaped
+  (`DOI_SHAPE`). Before, a preprint whose published-version relation held one lost its
+  `IS_PREPRINT` finding to a "URI malformed" error reported as a network failure.
+- Preprint check: each DOI field keeps its own "could not check" reason
+  (`referenceForLookup` returns `unexpandedReasons`), and a `suggested_doi` doi.org could not
+  resolve is not looked up on Crossref (`complete: false`). Before, its answer about the
+  spelling as written read as clean.
+- `referenceForLookup` leaves a doi.org link that leads elsewhere unchanged in every field. Before,
+  one in `doi` or `suggested_doi` was rewritten to the DOI read from it.
+- An encoded backslash (`%5C`) in a doi.org link stays in the DOI (`https://doi.org/10.1000/a%5Cb`
+  reads `10.1000/a\b`). Measured 2026-12-10: a browser keeps `%5C`, and doi.org's handle API
+  names the handle with the backslash. A raw backslash still gives no DOI. Rows 28 and 30 of
+  docs/relation-links.md changed.
+- shortDOI cache: a finished request removes only its own in-flight entry, so a third caller
+  joins the newer request instead of asking again. A definite doi.org registration answer is
+  renewed after 24 hours, as a shortDOI expansion is.
+
 ### Decided (documented, behaviour unchanged)
 - `validateDOI` answers about the DOI as written: `10.3389/x.01234/full` is not a registered DOI
   and is `valid: false`, while the lookups ask about `10.3389/x.01234`.

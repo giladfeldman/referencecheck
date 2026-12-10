@@ -1328,8 +1328,9 @@ async function lookupRetraction(
 
   // OpenRetractions — only when the caller asked for it (see the file header). A shortDOI's
   // answer cannot be bound to a work (the record would name the full DOI, or none): no answer
-  // until it is expanded, as for every other source (review round 3).
-  if (sources.includes('openretractions') && isShortFormDoi(cleanDOI)) {
+  // until it is expanded, as for every other source (review round 3). Nor a DOI doi.org gave no
+  // answer about (0.6.0 review round 3: OpenRetractions was asked about the spelling as written).
+  if (sources.includes('openretractions') && (looked.unexpanded || isShortFormDoi(cleanDOI))) {
     sourcesUnavailable.push({ source: 'openretractions', ...shortUnavailable });
   } else if (sources.includes('openretractions')) {
     try {

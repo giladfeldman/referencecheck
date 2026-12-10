@@ -29,7 +29,6 @@ function namesDoi(field: unknown, key: string): boolean {
  * OpenCitations' identifier schemes. A ';' or ',' separates identifiers only before one of these:
  * "10.1234/a,b:c" is one DOI (0.6.0 review round 2: any "letters:" after a comma split it).
  */
-const LIST_MARK = /\s|[;,](?=\s*(?:doi|omid|pmid|pmcid|issn|isbn|wikidata|openalex|arxiv|jid|url):)/iu;
 const BEFORE_TAG = /[;,](?=\s*(?:doi|omid|pmid|pmcid|issn|isbn|wikidata|openalex|arxiv|jid|url):)/iu;
 const BEFORE_TAG_OR_DOI = /[;,](?=\s*(?:10\.|(?:doi|omid|pmid|pmcid|issn|isbn|wikidata|openalex|arxiv|jid|url):))/iu;
 
@@ -38,7 +37,19 @@ const BEFORE_TAG_OR_DOI = /[;,](?=\s*(?:10\.|(?:doi|omid|pmid|pmcid|issn|isbn|wi
  * review). "=>" counts only between spaces ("coci => 10.1/a"); "10.1000/a=>b" is one DOI (round 2).
  */
 function holdsList(field: string): boolean {
-  return LIST_MARK.test(field.trim());
+  // The same split as fieldDois (0.6.0 review round 3: "10.1/a;10.1/b" was two DOIs there and
+  // one DOI here, so the whole field was reported as the citing DOI).
+  return fieldTokens(field).length > 1;
+}
+
+/** The identifiers a field names, as written: fieldDois' split, before cleaning. */
+function fieldTokens(field: string): string[] {
+  return field.trim().split(/\s+/u)
+    // A `doi:`-tagged token names one DOI, which may hold ';' ("doi:10.1/a;10.5/b" is one DOI,
+    // round 5): it is split only before another tag.
+    .flatMap((t) => t.split(/^doi:/iu.test(t) ? BEFORE_TAG : BEFORE_TAG_OR_DOI))
+    .map((t) => t.replace(/[;,]+$/u, ''))
+    .filter((t) => t !== '');
 }
 
 /**
@@ -49,12 +60,7 @@ function holdsList(field: string): boolean {
  * neither and stays (round 4). A list separator at a token's end is removed.
  */
 function fieldDois(field: string): string[] {
-  return field.split(/\s+/u)
-    // A `doi:`-tagged token names one DOI, which may hold ';' ("doi:10.1/a;10.5/b" is one DOI,
-    // round 5): it is split only before another tag.
-    .flatMap((t) => t.split(/^doi:/iu.test(t) ? BEFORE_TAG : BEFORE_TAG_OR_DOI))
-    .map((t) => cleanDoiInput(t.replace(/[;,]+$/u, '')))
-    .filter((t) => DOI_SHAPE.test(t));
+  return fieldTokens(field).map((t) => cleanDoiInput(t)).filter((t) => DOI_SHAPE.test(t));
 }
 
 /**

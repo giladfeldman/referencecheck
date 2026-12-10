@@ -22,8 +22,11 @@ import { isParticle } from './surnames.js';
  * A registrant code may be subdivided (`10.5555.1/x`: the 10.5555.1 prefix is registered at
  * the handle server, checked 2026-12-10); before 0.6.0 this shape rejected one while the
  * relation, search and replacement readers each accepted it with a pattern of their own.
+ * A lone surrogate (half of an emoji, from a broken record) is no DOI: no link or request can be
+ * built from it (0.6.0 review round 3: a relation id holding one threw, and the preprint finding
+ * was lost).
  */
-export const DOI_SHAPE = /^10\.\d{3,9}(?:\.\d+)*\/\S+$/;
+export const DOI_SHAPE = /^10\.\d{3,9}(?:\.\d+)*\/(?!.*\p{Cs})\S+$/u;
 /** The start of a DOI: `10.<registrant>/`. */
 export const DOI_START = /^10\.\d{3,9}(?:\.\d+)*\//;
 /**

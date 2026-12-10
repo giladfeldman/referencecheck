@@ -228,7 +228,11 @@ export async function expandShortDoi(
       expansionCache.set(cacheKey, { result, timestamp: Date.now() });
     }
     return result;
-  }).finally(() => expansionInFlight.delete(cacheKey));
+  }).finally(() => {
+    // Only this request's own entry: one started before clearShortDoiCache(), or a noCache one,
+    // removed a newer request's entry and a third caller asked again (0.6.0 review round 3).
+    if (expansionInFlight.get(cacheKey) === run) expansionInFlight.delete(cacheKey);
+  });
   if (!options.noCache) expansionInFlight.set(cacheKey, run);
   return run;
 }
@@ -337,8 +341,10 @@ function isRegistered(doi: string, creds?: MetadataCredentials): Promise<boolean
   // is not the other's.
   const key = cleanDoiInput(doi).replace(/[A-Z]/gu, (c) => c.toLowerCase());
   const hit = registeredCache.get(key);
-  // Shared while in progress; a definite answer kept, "no answer" for a minute.
-  if (hit && (hit.definite !== false || Date.now() - hit.at < NO_ANSWER_TTL_MS)) return hit.answer;
+  // Shared while in progress; a definite answer kept as long as an expansion (CACHE_TTL_MS: a
+  // DOI registered later is seen, 0.6.0 review round 3), "no answer" for a minute.
+  const ttl = hit?.definite === false ? NO_ANSWER_TTL_MS : CACHE_TTL_MS;
+  if (hit && (hit.definite === undefined || Date.now() - hit.at < ttl)) return hit.answer;
   const entry: { answer: Promise<boolean | undefined>; at: number; definite?: boolean } = { answer: Promise.resolve(undefined), at: Date.now() };
   entry.answer = askHandleApi(doi, creds).then((a) => {
     entry.at = Date.now();
@@ -414,8 +420,15 @@ interface DoiFields { doi?: string | null; suggested_doi?: string | null; url?: 
 export async function referenceForLookup<T extends DoiFields>(
   reference: T,
   creds?: MetadataCredentials,
-): Promise<{ reference: T; unexpanded?: UnexpandedShortDoi; unexpandedFields: Array<'doi' | 'suggested_doi' | 'url'> }> {
+): Promise<{
+  reference: T;
+  unexpanded?: UnexpandedShortDoi;
+  unexpandedFields: Array<'doi' | 'suggested_doi' | 'url'>;
+  unexpandedReasons: Partial<Record<'doi' | 'suggested_doi' | 'url', UnexpandedShortDoi>>;
+}> {
   let unexpanded: UnexpandedShortDoi | undefined;
+  // Each field's own reason (0.6.0 review round 3: a field was given another field's reason).
+  const unexpandedReasons: Partial<Record<'doi' | 'suggested_doi' | 'url', UnexpandedShortDoi>> = {};
   // Every field left as written because doi.org could not say which DOI it is (0.6.0 review
   // round 2: the preprint check could not tell whether its DOI was one of them).
   const unexpandedFields: Array<'doi' | 'suggested_doi' | 'url'> = [];
@@ -426,13 +439,15 @@ export async function referenceForLookup<T extends DoiFields>(
     // A url is replaced only when it is a doi.org link, never a web page.
     // The same links referenceDoiCandidates reads (0.6.0 review: "doi.org/10/abc" with no
     // scheme was read there and not expanded here).
-    if (field === 'url' && referenceDoiCandidates({ url: value }).length === 0) continue;
+    // A doi.org link that leads elsewhere gives no DOI in any field (0.6.0 review round 3: in
+    // `doi` it was rewritten to the bare DOI read from it and looked up).
+    if (!referenceDoiCandidates({ [field]: value }).some((c) => c.field === field)) continue;
     // The same reading as doiForLookup: a shortDOI expanded, a page ending doi.org does not
     // know dropped.
     const looked = await doiForLookup(value, creds);
-    if (looked.unexpanded) { unexpanded ??= looked.unexpanded; unexpandedFields.push(field); }
+    if (looked.unexpanded) { unexpanded ??= looked.unexpanded; unexpandedFields.push(field); unexpandedReasons[field] = looked.unexpanded; }
     // A DOI put back in a link is encoded, so its own '#', '?' or '%' stays part of it (0.6.0 review).
     else if (looked.doi !== value) out[field] = field === 'url' ? doiResolverLink(looked.doi) : looked.doi;
   }
-  return { reference: out as T, unexpanded, unexpandedFields };
+  return { reference: out as T, unexpanded, unexpandedFields, unexpandedReasons };
 }

@@ -5,6 +5,7 @@ import { log } from '../util/log.js';
 import { searchOpenAlexByJournalName, resolveOpenAlexByDOI, journalKey } from './openAlex.js';
 import { doiIdentityKey, normalizeIssn, PAGE_ENDING, parseDoi } from '../util/normalize.js';
 import { referenceDoi } from '../doi/doiShape.js';
+import { doiForLookup } from '../doi/shortDoi.js';
 
 /**
  * Validate if a reference looks like an actual reference entry
@@ -92,8 +93,17 @@ export async function extractJournalMetadata(reference: ReferenceInput, useOpenA
   // The DOI as written, or the DOI without its fragment or page ending (the one the lookup
   // uses when doi.org does not know the written one; 0.6.0 review round 2).
   const own = parseDoi(ownDoi);
-  const ownKeys = new Set([ownDoi, own.base, own.base.replace(PAGE_ENDING, ''), ownDoi.replace(PAGE_ENDING, '')].map(doiIdentityKey));
-  const attachedIsOther = !!attachedDoi && own.shape === 'full' && !ownKeys.has(doiIdentityKey(attachedDoi));
+  // A record of the shorter DOI counts only when the lookup uses that DOI: doi.org says the DOI as
+  // written is not registered and the shorter one is (0.6.0 review round 3: when the written DOI
+  // is registered, the shorter DOI's record is another work's).
+  const shorterKeys = new Set([own.base, own.base.replace(PAGE_ENDING, ''), ownDoi.replace(PAGE_ENDING, '')].map(doiIdentityKey));
+  shorterKeys.delete(doiIdentityKey(ownDoi));
+  const attachedKey = attachedDoi ? doiIdentityKey(attachedDoi) : '';
+  let attachedIsOther = !!attachedDoi && own.shape === 'full' && attachedKey !== doiIdentityKey(ownDoi);
+  if (attachedIsOther && shorterKeys.has(attachedKey)) {
+    const looked = await doiForLookup(ownDoi, creds);
+    attachedIsOther = !!looked.unexpanded || doiIdentityKey(looked.doi) !== attachedKey;
+  }
   if (attachedIsOther) log.warn(`Attached Crossref record is for ${attachedDoi.slice(0, 80)}, not ${ownDoi}; ignored`);
   if (reference.doi_crossref_data && !attachedIsOther) {
     const crossrefData = reference.doi_crossref_data;

@@ -44,9 +44,9 @@ evidence: a real Crossref record or the real resolver's behaviour, not a prefere
 | 25 | `https://www.doi.org/10.1/%2e%2e/help` | none | no | Rows 12 and 21 together. |
 | 26 | `https://doi.org/10.1037/0003-066X.59.1.29#section/../notes` | `10.1037/0003-066X.59.1.29` | no | Dots after a `#` or `?` are not in the path; the resolver redirects to the work. |
 | 27 | `https://doi.org./10.48550/arXiv.1706.03762` | `10.48550/arXiv.1706.03762` | no | A root-dot host is the resolver, so the DOI is read from it. |
-| 28 | `https://doi.org/10.1/..%5Chelp` | none | no | A browser reads `\` (raw or `%5C`) as `/`, so `..` is a dot segment. |
+| 28 | `https://doi.org/10.1000/..%5Chelp` | `10.1000/..\help` | no | An encoded `%5C` is not a separator: a browser keeps it, and doi.org reads it as part of the handle (measured 2026-12-10, 0.6.0 review round 3; before, it was read as `/`). |
 | 29 | `https://doi.org./10.48550/arXiv.hep-th\9901001` | none | no | A backslash makes the link lead to a different path than the DOI as written; a plain DOI listed after it is used instead. |
-| 30 | `https://doi.org/10.48550/arXiv.hep-th%5C9901001` | none | no | The same, encoded. |
+| 30 | `https://doi.org/10.48550/arXiv.hep-th%5C9901001` | `10.48550/arXiv.hep-th\9901001` | no | Encoded, the backslash stays in the DOI and the link leads to it (see row 28). |
 
 **When `has-preprint` gives several web addresses**, the first one with a page path is named
 before a site's home page (`https://arxiv.org/abs/1706.03762` before `https://arxiv.org/`).

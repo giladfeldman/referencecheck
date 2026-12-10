@@ -220,7 +220,7 @@ export async function checkReferenceForPreprint(reference: ReferenceInput): Prom
 export async function checkReferenceForPreprintDetailed(written: ReferenceInput): Promise<PreprintReferenceResult> {
   // Every shortDOI the reference holds (doi, suggested_doi, a doi.org url) is expanded through
   // doi.org first (0.6.0); before, a shortDOI was never looked up.
-  const { reference, unexpanded, unexpandedFields } = await referenceForLookup(written);
+  const { reference, unexpanded, unexpandedReasons } = await referenceForLookup(written);
   const rawText = (reference as any).raw_text as string | undefined;
   const url = (reference as any).url as string | undefined;
   const { authorDoi, suggestedDoi } = preprintDois(reference);
@@ -264,7 +264,8 @@ export async function checkReferenceForPreprintDetailed(written: ReferenceInput)
     // about), the prefix still names the server, but the DOI was not checked, and Crossref is
     // not asked about the spelling as written (0.6.0 review round 2).
     const authorField = referenceDoiCandidates(reference).find((c) => c.field !== 'suggested_doi' && DOI_SHAPE.test(c.doi))?.field;
-    const authorUnresolved = authorField !== undefined && unexpandedFields.includes(authorField) ? unexpanded : undefined;
+    // That field's own reason (0.6.0 review round 3: the first field's reason was given).
+    const authorUnresolved = authorField !== undefined ? unexpandedReasons[authorField] : undefined;
     const server = detectKnownPreprintFromDoi(authorDoi);
     if (authorUnresolved) {
       const found = server ? heuristic(server, authorDoi, authorDoi) : fromText(false) ?? [];
@@ -292,6 +293,11 @@ export async function checkReferenceForPreprintDetailed(written: ReferenceInput)
       : done([]);
   }
   const server = detectKnownPreprintFromDoi(suggestedDoi);
+  // A suggested DOI doi.org could not resolve is not checked either (0.6.0 review round 3: Crossref
+  // was asked about the spelling as written, and its answer read as clean).
+  if (unexpandedReasons.suggested_doi) {
+    return { issues: server ? heuristic(server, suggestedDoi, suggestedDoi) : [], complete: false, unavailable: unexpandedReasons.suggested_doi };
+  }
   if (server) return done(heuristic(server, suggestedDoi, suggestedDoi));
   const status = await checkPreprintStatus(suggestedDoi);
   return status.answered ? fromStatus(status) : { issues: [], complete: false, unavailable: status.unavailable };
