@@ -73,6 +73,21 @@ that gives no DOI (measured 2026-12-10 with curl and the WHATWG URL parser; Node
 backslash (`%5C`) is part of the handle (measured 2026-12-10), not a separator. In a link an
 empty final `#` is the link's own, except after a SICI check slot (`...CO;2-#`).
 
+## Where a rejected doi.org link ends in citation text (pinned 0.6.0, round 14)
+
+The preprint check reads servers from the citation text, so a doi.org link that gives no DOI is cut
+out of the text first; its path or query is not evidence. Rounds 12 to 14 moved this boundary three
+times, so it is pinned here. To change a row, show what the WHATWG URL parser reads for the exact
+text, or a real citation (a DOI or a published reference list) where the row gives the wrong server.
+
+| # | Citation text | Cut | Kept | Reason |
+|---|---|---|---|---|
+| T1 | `Available:https://doi.org:8443/10.1/x?from=arxiv.org` | the link | `Available:` | A link starts at its scheme whatever comes before it (round 12). |
+| T2 | `https://doi.org:8443/10.1/x?from=x,https://arxiv.org/abs/1` | all of it | nothing | The URL parser reads a comma, semicolon or bracket as part of the link; the query is the rejected link's own (round 14). |
+| T3 | `(Available:https://doi.org/help)https://arxiv.org/abs/1` | the link up to `)` | `(Available:`, `)https://arxiv.org/abs/1` | The bracket that closes one opened before the link ends it (round 13). |
+| T4 | `(https://doi.org:8443/10.1002/(SICI)x?from=arxiv.org)` | the link | `(`, `)` | Brackets inside the link nest, so a SICI DOI's own `(SICI)` does not end it. |
+| T5 | `https://doi.org/help https://arxiv.org/abs/1` | the first link | the arXiv link | Whitespace, `<`, `>` and `"` always end a link. |
+
 Pinned in `tests/parity/consult060r6.test.ts` (seven rejected spellings across every public
 DOI-taking check) `tests/parity/consult060r7.test.ts` (doi.org web pages in `url`) and
 `tests/parity/consult060r8.test.ts` (every resolver spelling read the same from `doi` and `url`), and

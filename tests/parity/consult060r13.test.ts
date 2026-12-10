@@ -49,8 +49,9 @@ afterEach(() => lib.setLogger(undefined));
 const DOI = '10.48550/arXiv.1706.03762';
 
 describe('preprint text: a separate link after a rejected one is kept (Sol 1, round-12 regression)', () => {
-  // '"' already ends a word, so that case is a control.
-  it.each([')', ',', ';', ']', '"'])('%s between them', async (sep) => {
+  // '"' already ends a word, so that case is a control. A ',' ';' or ']' with no matching opener is
+  // part of the link, as the URL parser reads it (round 14, pinned table T2 in docs/relation-links.md).
+  it.each([')', '"'])('%s between them', async (sep) => {
     const r = await lib.checkReferenceForPreprintDetailed({ raw_text: `(Available:https://doi.org/help${sep}https://arxiv.org/abs/1706.03762` });
     expect(r.issues[0]?.metadata?.preprintServer).toBe('arXiv');
   });

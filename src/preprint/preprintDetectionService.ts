@@ -18,19 +18,40 @@ import { referenceDoiCandidates, referenceDoiRejected } from '../doi/doiShape.js
  * the shared DOI reader. A link may start anywhere a word may (0.6.0 review rounds 11-12: a pattern
  * of its own missed an encoded host and cut a `user@` prefix, and whole words missed a link glued
  * to text before it, as in "Available:https://..."). A scheme starts a link whatever comes before
- * it. A rejected link ends where a new link starts after a closing bracket, quote or separator, as
- * in "(https://doi.org/help)https://arxiv.org/..." (round 13: the arXiv link was cut with it); a
- * link inside the rejected link's own path or query stays part of it, so it is cut too.
+ * it. A rejected link runs to the end of the word, as the URL parser reads it (a comma, semicolon
+ * or bracket is part of a link: round 14 found a comma in the query read as the link's end), except
+ * that it ends at the bracket closing one opened before it in the same word, as in
+ * "(https://doi.org/help)https://arxiv.org/..." (round 13: the arXiv link was cut with it).
+ * Pinned in docs/relation-links.md.
  */
 function dropRejectedLinks(word: string): string {
   for (let i = 0; i < word.length; i++) {
     const scheme = /^https?:/iu.test(word.slice(i, i + 6));
     if (i > 0 && !scheme && /[A-Za-z0-9.%-]/u.test(word[i - 1])) continue;
     if (!parseDoi(word.slice(i)).elsewhere) continue;
-    const next = word.slice(i + 1).search(/[)\]}>,;'"‘’“”](?=https?:)/iu);
-    return word.slice(0, i) + ' ' + (next < 0 ? '' : dropRejectedLinks(word.slice(i + next + 2)));
+    const end = closingBracket(word, i);
+    return word.slice(0, i) + ' ' + (end < 0 ? '' : dropRejectedLinks(word.slice(end)));
   }
   return word;
+}
+
+const CLOSES: Record<string, string> = { '(': ')', '[': ']', '{': '}' };
+
+/** Where the bracket left open before `start` in `word` closes, counting nesting; -1 if none. */
+function closingBracket(word: string, start: number): number {
+  const open: string[] = [];
+  for (const c of word.slice(0, start)) {
+    if (c in CLOSES) open.push(c);
+    else if (open.length && c === CLOSES[open[open.length - 1]]) open.pop();
+  }
+  const opener = open[open.length - 1];
+  if (!opener) return -1;
+  let depth = 1;
+  for (let j = start; j < word.length; j++) {
+    if (word[j] === opener) depth++;
+    else if (word[j] === CLOSES[opener] && --depth === 0) return j;
+  }
+  return -1;
 }
 
 /** The first usable web address, a page before a site's home page (round 14). */

@@ -257,6 +257,12 @@ record", which several checks reported as clean.
   link glued after it behind a closing bracket, quote or separator ("(https://doi.org/help)https://arxiv.org/...");
   round 12 cut the rest of the word. A link inside the rejected link's own query is still cut with it.
 
+### Changed after the release review (consult round 14, 2026-12-10)
+- Preprint check: where a rejected doi.org link ends in citation text is now one pinned rule
+  (docs/relation-links.md): it runs to the end of the word, as the URL parser reads it, so a comma,
+  semicolon or unmatched bracket in its query no longer ends it early (round 13 did, so the rest of
+  its query named a server); it ends at the bracket closing one opened before it.
+
 ### Decided (documented, behaviour unchanged)
 - `validateDOI` answers about the DOI as written: `10.3389/x.01234/full` is not a registered DOI
   and is `valid: false`, while the lookups ask about `10.3389/x.01234`.
