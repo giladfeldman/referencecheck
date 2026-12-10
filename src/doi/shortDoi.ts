@@ -373,6 +373,9 @@ async function askHandleApi(doi: string, creds?: MetadataCredentials): Promise<b
   }
 }
 
+/** No DOI could be read from the input (a doi.org link that leads elsewhere, 0.6.0 review round 5): the source was not asked. */
+export const NO_DOI_READ: Unavailable = { reason: 'not_indexed', detail: 'no DOI read from the input' };
+
 /**
  * The DOI every check looks up. A shortDOI (`10/abc`) is expanded through doi.org; every
  * DOI-keyed check calls this first (0.6.0): before, only `validateDOI` expanded a shortDOI,

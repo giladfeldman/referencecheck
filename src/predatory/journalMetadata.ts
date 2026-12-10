@@ -102,6 +102,11 @@ export async function extractJournalMetadata(reference: ReferenceInput, useOpenA
   // A malformed DOI is compared too (0.6.0 review round 4: a DOI holding a lone surrogate is no
   // longer DOI-shaped, and an unrelated record was then trusted); only a shortDOI is not.
   let attachedIsOther = !!attachedDoi && (own.shape === 'full' || own.shape === 'malformed') && attachedKey !== doiIdentityKey(ownDoi);
+  // A DOI written as a doi.org link that leads elsewhere was rejected, not absent: nothing then
+  // binds an attached record to this work (0.6.0 review round 5: the record was trusted).
+  const writtenRejected = !ownDoi && (['doi', 'url', 'suggested_doi'] as const)
+    .some((f) => typeof reference[f] === 'string' && parseDoi(reference[f]).elsewhere);
+  if (writtenRejected && reference.doi_crossref_data) attachedIsOther = true;
   let attachedUnresolved = '';
   if (attachedIsOther && shorterKeys.has(attachedKey)) {
     const looked = await doiForLookup(ownDoi, creds);

@@ -1,4 +1,4 @@
-import { cleanDoiInput, DOI_SHAPE } from './normalize.js';
+import { cleanDoiInput, DOI_SHAPE, resolverLinkLeadsElsewhere } from './normalize.js';
 /**
  * "Could not check" as a value of its own.
  *
@@ -125,20 +125,10 @@ const RELATION_DOI = DOI_SHAPE;
  * A doi.org link that does not lead to the DOI read from it. Dot segments are checked on the
  * DOI read and on the link's own path (cleanDoiInput trims a trailing "/../", round 14), up to
  * its query or fragment (round 15), `%2e` read as '.'; a raw backslash separates segments as a
- * browser reads it (rounds 15-16; an encoded one does not, 0.6.0 review round 3). One rule for relation links and a reference's `url` (0.6.0
- * review: "https://doi.org/10.5555.1/%2e%2e/help" in a url was read as a DOI).
+ * browser reads it (rounds 15-16; an encoded one does not, 0.6.0 review round 3). Defined in
+ * the shared DOI reader since 0.6.0 review round 5, so `cleanDoiInput` gives no DOI for such a link.
  */
-export function resolverLinkLeadsElsewhere(raw: string): boolean {
-  const link = raw.trim();
-  const path = link.replace(/^(?:https?:\/\/)?(?:dx\.|www\.)?doi\.org\.?\//iu, '').split(/[?#]/u)[0]
-    .replace(/%2e/giu, '.');
-  // A raw backslash only: a browser reads it as '/', so the link leads to another path. An
-  // encoded one (%5C) is kept by the browser and doi.org reads it as part of the handle
-  // (measured 2026-12-10: the WHATWG URL parser keeps "/10.1/..%5Chelp"; doi.org's handle API
-  // names the handle "10.1/..\help"), so it leads to the DOI read (0.6.0 review round 3).
-  if (/\\/u.test(path)) return true;
-  return [cleanDoiInput(link), path].some((x) => x.split('/').some((seg) => seg === '.' || seg === '..'));
-}
+export { resolverLinkLeadsElsewhere };
 
 /**
  * The first relation entry declared a DOI (`id-type: doi`) whose cleaned id is DOI-shaped, as

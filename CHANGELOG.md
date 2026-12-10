@@ -155,6 +155,21 @@ record", which several checks reported as clean.
 - A shortDOI redirect target holding a lone surrogate is not an expansion
   (`unexpanded-target`): the URL parser replaced it, and another DOI was looked up.
 
+### Changed after the release review (consult round 5, 2026-12-10)
+- One reader decides whether a doi.org link leads elsewhere: `cleanDoiInput` gives `''` for one
+  (`parseDoi` says `elsewhere: true`, shape `malformed`). Before, each reader had its own check:
+  a relation entry declared `doi` read the link inside a `doi:` label, a retraction's
+  `is-replaced-by` link was reported as the replacement, and `getCitationCountDetailed`,
+  `getCitingWorksDetailed`, `resolveOpenAlexByDOI` and `validateDOI` asked about the DOI read.
+  Those lookups now ask nothing and report `NO_DOI_READ`; a replacement link that leads
+  elsewhere makes the replacement `unknown` (`malformed_response`).
+- Journal screening does not trust an attached Crossref record when the reference's DOI was a
+  doi.org link that leads elsewhere: a rejected DOI is not an absent one.
+- A doi.org link in `url` to a page that is no DOI (`https://doi.org/help`) gives no DOI.
+- Preprint check: a `has-preprint` entry declared `doi` that is no DOI makes the answer
+  `complete: false`, as an `is-preprint-of` entry does; a shortDOI link in either is not called
+  malformed (it is not expanded).
+
 ### Decided (documented, behaviour unchanged)
 - `validateDOI` answers about the DOI as written: `10.3389/x.01234/full` is not a registered DOI
   and is `valid: false`, while the lookups ask about `10.3389/x.01234`.

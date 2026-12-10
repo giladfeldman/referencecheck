@@ -1145,6 +1145,11 @@ async function findReplacement(
     const ids = new Map<string, string>();
     for (const r of rel) {
       const id = typeof r?.id === 'string' ? cleanDoiInput(r.id) : '';
+      // A doi.org link that leads elsewhere reads as no DOI (0.6.0 review round 5: it was the
+      // replacement): unreadable, not absent.
+      if (String(r?.['id-type']).toLowerCase() === 'doi' && !id && typeof r?.id === 'string' && r.id.trim()) {
+        failures.push({ ok: false, reason: 'malformed_response', detail: 'is-replaced-by: id is not a DOI' });
+      }
       if (String(r?.['id-type']).toLowerCase() === 'doi' && id && !sameDoiLoose(id, ownDOI)) {
         // A placeholder ("unavailable") is not a DOI: never bound as replacementDOI.
         // The shared DOI_SHAPE: dotted subprefixes (10.1234.5/x) are DOIs too (review round 9).

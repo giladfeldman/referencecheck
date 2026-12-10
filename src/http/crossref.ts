@@ -138,6 +138,8 @@ export async function validateDOI(doi: string, creds?: MetadataCredentials): Pro
   try {
     // Clean DOI (remove https://doi.org/ prefix if present)
     const cleanDOI = cleanDoiInput(doi);
+    // A doi.org link that leads elsewhere gives no DOI (0.6.0 review round 5): nothing to ask.
+    if (!cleanDOI && doi.trim()) return { valid: false, error: 'no DOI read: the doi.org link leads to another page' };
 
     // A shortDOI (`10/abc`) is validated by its expansion. Crossref answers 404 for it, and
     // doi.org redirects it to doi.org/<full DOI>, which the resolver fallback below does not

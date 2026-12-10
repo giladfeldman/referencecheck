@@ -6,7 +6,7 @@ import { cleanDoiInput, doiIdentityKey, foldForMatch } from '../util/normalize.j
 import { sameDoi } from '../abstract/index.js';
 import { classifyRequestError, isJsonObject, type Unavailable } from '../util/unavailable.js';
 import { log } from '../util/log.js';
-import { doiForLookup } from '../doi/shortDoi.js';
+import { doiForLookup, NO_DOI_READ } from '../doi/shortDoi.js';
 
 /** OpenAlex could not answer: `found: false` then means "unknown", never "not in OpenAlex". */
 function unavailableResult(u: Unavailable): OpenAlexResult {
@@ -143,6 +143,8 @@ export async function resolveOpenAlexByDOI(doi: string, creds?: MetadataCredenti
     // Clean DOI (remove https://doi.org/ prefix if present)
     // A shortDOI (`10/abc`) is expanded through doi.org first (0.6.0): OpenAlex's record could
     // otherwise be another work's. One that cannot be expanded gets no answer.
+    // No DOI read (a doi.org link that leads elsewhere): nothing asked (0.6.0 review round 5).
+    if (!askedDoi) return unavailableResult(NO_DOI_READ);
     const { doi: cleanDOI, unexpanded } = await doiForLookup(cleanDoiInput(doi), creds);
     if (unexpanded) return unavailableResult(unexpanded);
     askedDoi = cleanDOI;

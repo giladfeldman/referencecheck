@@ -8,7 +8,7 @@
  * works". The `...Detailed` functions say which it was; the plain ones keep their signatures.
  */
 
-import { doiForLookup } from '../doi/shortDoi.js';
+import { doiForLookup, NO_DOI_READ } from '../doi/shortDoi.js';
 import axios from 'axios';
 import { cleanDoiInput, DOI_SHAPE, doiIdentityKey } from '../util/normalize.js';
 
@@ -157,6 +157,8 @@ export async function getCitationCountDetailed(doi: string, creds?: MetadataCred
   try {
     // A shortDOI is expanded first (0.6.0): OpenCitations has no record of one, and its empty
     // answer read as "no citations", complete.
+    // No DOI read (a doi.org link that leads elsewhere): nothing asked, no answer (round 5).
+    if (!cleanDoiInput(doi)) return { count: null, complete: false, unavailable: NO_DOI_READ };
     const { doi: cleanDOI, unexpanded } = await doiForLookup(cleanDoiInput(doi), creds);
     if (unexpanded) return { count: null, complete: false, unavailable: unexpanded };
     const url = `${OPENCITATIONS_API}/citation-count/${encodeURIComponent(cleanDOI)}`;
@@ -208,6 +210,8 @@ export async function getCitationCount(doi: string, creds?: MetadataCredentials)
  */
 export async function getCitingWorksDetailed(doi: string, creds?: MetadataCredentials): Promise<CitingWorksLookup> {
   try {
+    // No DOI read (a doi.org link that leads elsewhere): nothing asked, no answer (round 5).
+    if (!cleanDoiInput(doi)) return { works: [], complete: false, unavailable: NO_DOI_READ };
     const { doi: cleanDOI, unexpanded } = await doiForLookup(cleanDoiInput(doi), creds);
     if (unexpanded) return { works: [], complete: false, unavailable: unexpanded };
     const response = await axios.get(`${OPENCITATIONS_API}/citations/${encodeURIComponent(cleanDOI)}`, {

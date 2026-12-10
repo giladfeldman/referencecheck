@@ -76,7 +76,9 @@ export function referenceDoiCandidates(
   const url = isLink(reference?.url) ? reference.url : undefined;
   return ([['doi', reference?.doi], ['url', url], ['suggested_doi', reference?.suggested_doi]] as const)
     .map(([field, v]) => ({ field, doi: cleanDoiInput(read(v) as string | null | undefined) }))
-    .filter((c) => c.doi);
+    // A doi.org link in `url` to a page that is no DOI ("https://doi.org/help", also inside a
+    // `doi:` label) gives none (0.6.0 review round 5: its page name was looked up as a DOI).
+    .filter((c) => c.doi && (c.field !== 'url' || /^10[./]/u.test(c.doi)));
 }
 
 /**

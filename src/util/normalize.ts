@@ -71,6 +71,24 @@ export function cleanDoiInput(doi: string | null | undefined): string {
   return readDoi(doi).doi;
 }
 
+/**
+ * A doi.org link that does not lead to the DOI read from it: a `.` or `..` path segment (also
+ * `%2e`, which a browser reads as a dot), in the link or in the DOI it decodes to, or a raw
+ * backslash (a browser reads it as `/`). An encoded backslash (`%5C`) is kept by the browser
+ * and doi.org reads it as part of the handle (measured 2026-12-10: the WHATWG URL parser keeps
+ * "/10.1/..%5Chelp"; doi.org's handle API names the handle "10.1/..\help"), so it does not.
+ */
+export function resolverLinkLeadsElsewhere(raw: string): boolean {
+  const link = raw.trim();
+  return linkLeadsElsewhere(link, readDoiAsWritten(link).doi);
+}
+
+function linkLeadsElsewhere(link: string, read: string): boolean {
+  const path = link.replace(DOI_LINK, '').split(/[?#]/u)[0].replace(/%2e/giu, '.');
+  if (path.includes(String.fromCharCode(92))) return true;
+  return [read, path].some((x) => x.split('/').some((seg) => seg === '.' || seg === '..'));
+}
+
 /** A DOI as every reader reads it (0.6.0, d-7023fe): one parse, so no reader splits it its own way. */
 export interface ParsedDoi {
   /** `cleanDoiInput`'s reading. */
@@ -81,6 +99,8 @@ export interface ParsedDoi {
   fragment: string;
   /** Written as a doi.org link (also inside a `doi:` label). */
   link: boolean;
+  /** A doi.org link that leads to another page than the DOI read from it (`resolverLinkLeadsElsewhere`): `doi` is then '' and `shape` is `malformed`. */
+  elsewhere: boolean;
   /** `full`: `DOI_SHAPE`; `short`: a shortDOI (`SHORT_DOI`); `malformed`: anything else written; `empty`: nothing. */
   shape: 'full' | 'short' | 'malformed' | 'empty';
 }
@@ -91,10 +111,10 @@ export interface ParsedDoi {
  * `doiForLookup` all read it from here.
  */
 export function parseDoi(input: string | null | undefined): ParsedDoi {
-  const { doi, link } = readDoi(input);
+  const { doi, link, elsewhere } = readDoi(input);
   const { base, fragment } = splitDoiFragment(doi);
-  const shape = !doi ? 'empty' : DOI_SHAPE.test(doi) ? 'full' : SHORT_DOI.test(doi) ? 'short' : 'malformed';
-  return { doi, base, fragment, link, shape };
+  const shape = elsewhere ? 'malformed' : !doi ? 'empty' : DOI_SHAPE.test(doi) ? 'full' : SHORT_DOI.test(doi) ? 'short' : 'malformed';
+  return { doi, base, fragment, link, elsewhere, shape };
 }
 
 /**
@@ -108,7 +128,18 @@ export function splitDoiFragment(doi: string): { base: string; fragment: string 
   return at >= 0 ? { base: doi.slice(0, at), fragment: doi.slice(at) } : { base: doi, fragment: '' };
 }
 
-function readDoi(doi: string | null | undefined): { doi: string; link: boolean } {
+/**
+ * The one reading of a written DOI. A doi.org link that leads elsewhere gives no DOI (''), for
+ * every reader at once (0.6.0 review round 5: the relation, replacement and direct-input
+ * readers each had their own check, and three of them missed a `doi:` label or had none).
+ */
+function readDoi(doi: string | null | undefined): { doi: string; link: boolean; elsewhere: boolean } {
+  const read = readDoiAsWritten(doi);
+  const elsewhere = read.link && linkLeadsElsewhere((doi as string).trim(), read.doi);
+  return { doi: elsewhere ? '' : read.doi, link: read.link, elsewhere };
+}
+
+function readDoiAsWritten(doi: string | null | undefined): { doi: string; link: boolean } {
   if (typeof doi !== 'string') return { doi: '', link: false };
   let d = doi.trim();
   // Twice: "https://doi.org/doi:10.x/y" and "doi: https://doi.org/10.x/y" occur in
