@@ -17,12 +17,18 @@ import { referenceDoiCandidates, referenceDoiRejected } from '../doi/doiShape.js
  * A word of citation text with every doi.org link in it that gives no DOI cut out, each judged by
  * the shared DOI reader. A link may start anywhere a word may (0.6.0 review rounds 11-12: a pattern
  * of its own missed an encoded host and cut a `user@` prefix, and whole words missed a link glued
- * to text before it, as in "Available:https://...").
+ * to text before it, as in "Available:https://..."). A scheme starts a link whatever comes before
+ * it. A rejected link ends where a new link starts after a closing bracket, quote or separator, as
+ * in "(https://doi.org/help)https://arxiv.org/..." (round 13: the arXiv link was cut with it); a
+ * link inside the rejected link's own path or query stays part of it, so it is cut too.
  */
 function dropRejectedLinks(word: string): string {
   for (let i = 0; i < word.length; i++) {
-    if (i > 0 && /[A-Za-z0-9.%-]/u.test(word[i - 1])) continue;
-    if (parseDoi(word.slice(i)).elsewhere) return word.slice(0, i) + ' ';
+    const scheme = /^https?:/iu.test(word.slice(i, i + 6));
+    if (i > 0 && !scheme && /[A-Za-z0-9.%-]/u.test(word[i - 1])) continue;
+    if (!parseDoi(word.slice(i)).elsewhere) continue;
+    const next = word.slice(i + 1).search(/[)\]}>,;'"‘’“”](?=https?:)/iu);
+    return word.slice(0, i) + ' ' + (next < 0 ? '' : dropRejectedLinks(word.slice(i + next + 2)));
   }
   return word;
 }

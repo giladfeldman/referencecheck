@@ -252,6 +252,11 @@ record", which several checks reported as clean.
   as doi.org (an ideographic full stop, fullwidth letters, a second port), not the plain ASCII host
   alone.
 
+### Changed after the release review (consult round 13, 2026-12-10)
+- Preprint check: cutting a rejected doi.org link from the citation text no longer cuts a separate
+  link glued after it behind a closing bracket, quote or separator ("(https://doi.org/help)https://arxiv.org/...");
+  round 12 cut the rest of the word. A link inside the rejected link's own query is still cut with it.
+
 ### Decided (documented, behaviour unchanged)
 - `validateDOI` answers about the DOI as written: `10.3389/x.01234/full` is not a registered DOI
   and is `valid: false`, while the lookups ask about `10.3389/x.01234`.

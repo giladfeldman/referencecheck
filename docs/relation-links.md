@@ -81,7 +81,8 @@ the shared reader, except the two that read something other than a written DOI),
 `tests/parity/consult060r10.test.ts` (every resolver spelling crossed with every `doi:` label form),
 `tests/parity/consult060r11.test.ts` (links the URL parser refuses; a tab in the host) and
 `tests/parity/consult060r12.test.ts` (a rejected link glued to text; a tab in the scheme; every host
-spelling on a refused port).
+spelling on a refused port) and `tests/parity/consult060r13.test.ts` (only the rejected link is
+cut from citation text).
 
 **Evidence bar for moving a value between classes:** a real record (a Crossref, DataCite or
 OpenCitations response, or doi.org's handle API) or a measured resolver behaviour showing that the
