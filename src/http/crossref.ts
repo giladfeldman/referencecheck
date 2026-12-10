@@ -118,11 +118,15 @@ export async function crossrefGet<T = any>(
   throw lastError;
 }
 
-/** A resolver redirect target that is not doi.org itself (an absolute http(s) URL elsewhere). */
+/**
+ * A resolver redirect target that is not doi.org itself (an absolute http(s) URL elsewhere). Reads
+ * the resolver's own Location header, not a written DOI, so any doi.org subdomain and port count
+ * (a root-dot host too: 0.6.0 review round 9).
+ */
 function isOffResolver(location: unknown): boolean {
   if (typeof location !== 'string') return false;
   const m = /^https?:\/\/([^/?#]+)/i.exec(location.trim());
-  return !!m && !/^(?:[a-z0-9-]+\.)*doi\.org(?::\d+)?$/i.test(m[1]);
+  return !!m && !/^(?:[a-z0-9-]+\.)*doi\.org\.?(?::\d*)?$/i.test(m[1]);
 }
 
 /**

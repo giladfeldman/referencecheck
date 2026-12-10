@@ -64,12 +64,33 @@ export const PAGE_ENDING = /(?:\/(?:full|fulltext|pdf|epdf|abstract)|\.pdf)\/?$/
 /** The DOI resolver's host as a link writes it (a trailing root dot included). */
 export const RESOLVER_HOST_SRC = String.raw`(?:dx\.|www\.)?doi\.org\.?`;
 /** A doi.org link's scheme, host and port (scheme required). */
-export const RESOLVER_ORIGIN_SRC = String.raw`(?:https:\/\/${RESOLVER_HOST_SRC}(?::0*443)?|http:\/\/${RESOLVER_HOST_SRC}(?::0*80)?)`;
+export const RESOLVER_ORIGIN_SRC = String.raw`(?:https:\/\/${RESOLVER_HOST_SRC}(?::0*443|:)?|http:\/\/${RESOLVER_HOST_SRC}(?::0*80|:)?)`;
 /** The same, with the scheme optional ("doi.org/10.x/y"). */
-export const RESOLVER_PREFIX_SRC = String.raw`(?:${RESOLVER_ORIGIN_SRC}|${RESOLVER_HOST_SRC}(?::0*(?:443|80))?)`;
-const DOI_WRAPPER = new RegExp(String.raw`^(?:${RESOLVER_PREFIX_SRC}(?:\/|$)|doi\s*:\s*|doi\s+(?=10[./]))`, 'i');
+export const RESOLVER_PREFIX_SRC = String.raw`(?:${RESOLVER_ORIGIN_SRC}|${RESOLVER_HOST_SRC}(?::0*(?:443|80)|:)?)`;
+const DOI_WRAPPER = new RegExp(String.raw`^(?:${RESOLVER_PREFIX_SRC}(?:\/|$|(?=[?#]))|doi\s*:\s*|doi\s+(?=10[./]))`, 'i');
 /** A resolver link (not a `doi:` label): what follows the DOI is URL syntax. */
-const DOI_LINK = new RegExp(String.raw`^${RESOLVER_PREFIX_SRC}(?:\/|$)`, 'i');
+const DOI_LINK = new RegExp(String.raw`^${RESOLVER_PREFIX_SRC}(?:\/|$|(?=[?#]))`, 'i');
+/**
+ * A doi.org link on any other port: it reaches no resolver (0.6.0 review round 9: it was not
+ * read as a link at all, so the whole URL was looked up as the DOI).
+ */
+const DOI_ORG_OTHER_PORT = new RegExp(String.raw`^(?:https?:\/\/)?${RESOLVER_HOST_SRC}:\d*(?=\/|$|[?#])`, 'i');
+
+/**
+ * A resolver host written percent-encoded ("https://%64oi.org/10..."): a browser and doi.org read
+ * it as doi.org (measured 2026-12-10, 0.6.0 review round 9). Decoded before any reader looks at it;
+ * any other host is left as written.
+ */
+function decodeResolverHost(link: string): string {
+  return link.replace(/^((?:https?:\/\/)?)([^\/?#]*%[^\/?#]*)/iu, (m, scheme: string, host: string) => {
+    try {
+      const decoded = decodeURIComponent(host);
+      return new RegExp(String.raw`^${RESOLVER_HOST_SRC}(?::\d*)?$`, 'iu').test(decoded) ? scheme + decoded : m;
+    } catch {
+      return m;
+    }
+  });
+}
 
 /**
  * Reduce any written form of a DOI to the DOI itself: surrounding whitespace removed,
@@ -102,11 +123,11 @@ export function resolverLinkLeadsElsewhere(raw: string): boolean {
 export function resolverLinkWritesDoiGivingNone(raw: string): boolean {
   const link = raw.trim();
   const read = readDoiAsWritten(link);
-  return read.link && /^10[./]/u.test(read.doi) && linkLeadsElsewhere(link, read.doi);
+  return read.link && /^10[./]/u.test(read.doi) && (read.nowhere || linkLeadsElsewhere(link, read.doi));
 }
 
 function linkLeadsElsewhere(link: string, read: string): boolean {
-  const path = link.replace(DOI_LINK, '').split(/[?#]/u)[0].replace(/%2e/giu, '.');
+  const path = decodeResolverHost(link).replace(DOI_LINK, '').split(/[?#]/u)[0].replace(/%2e/giu, '.');
   if (path.includes(String.fromCharCode(92))) return true;
   return [read, path].some((x) => x.split('/').some((seg) => seg === '.' || seg === '..'));
 }
@@ -159,13 +180,16 @@ function readDoi(doi: string | null | undefined): { doi: string; link: boolean; 
   const read = readDoiAsWritten(doi);
   // Also a resolver page that is no DOI ("https://doi.org/help", the bare resolver): the link
   // gives no DOI either (0.6.0 review round 6: its page name was looked up as one).
-  const elsewhere = read.link && (!/^10[./]/u.test(read.doi) || linkLeadsElsewhere((doi as string).trim(), read.doi));
+  const elsewhere = read.link && (read.nowhere || !/^10[./]/u.test(read.doi) || linkLeadsElsewhere((doi as string).trim(), read.doi));
   return { doi: elsewhere ? '' : read.doi, link: read.link, elsewhere };
 }
 
-function readDoiAsWritten(doi: string | null | undefined): { doi: string; link: boolean } {
+function readDoiAsWritten(doi: string | null | undefined): { doi: string; link: boolean; nowhere?: boolean } {
   if (typeof doi !== 'string') return { doi: '', link: false };
-  let d = doi.trim();
+  let d = decodeResolverHost(doi.trim());
+  // A doi.org link on a port that reaches no resolver: a link, and it gives no DOI. The path is
+  // kept so a `url` written as a DOI there still reads as a DOI written (round 9).
+  if (DOI_ORG_OTHER_PORT.test(d) && !DOI_LINK.test(d)) return { doi: d.replace(DOI_ORG_OTHER_PORT, '').replace(/^\//u, ''), link: true, nowhere: true };
   // Twice: "https://doi.org/doi:10.x/y" and "doi: https://doi.org/10.x/y" occur in
   // hand-built links. A link inside a label is still a link (v0.3.0 review 9).
   let isLink = false;

@@ -213,6 +213,14 @@ record", which several checks reported as clean.
 - OpenCitations citing works: a tagged identifier (`url:https://doi.org/...`) is read without its
   tag when deciding whether the field names a DOI that gives none.
 
+### Changed after the release review (consult round 9, 2026-12-10)
+- A doi.org link on a port that reaches no resolver (`http://doi.org:443/10...`) gives no DOI and
+  is not checked; round 8 had stopped reading it as a link, so the whole URL was looked up as the
+  DOI. An empty port (`doi.org:/10...`) and a percent-encoded host (`%64oi.org`) are the
+  resolver (measured: both reach the record).
+- The bare resolver with a query or fragment (`https://doi.org?utm_source=x`) gives no DOI.
+- A test fails if a source file outside the shared reader writes its own `doi.org` pattern.
+
 ### Decided (documented, behaviour unchanged)
 - `validateDOI` answers about the DOI as written: `10.3389/x.01234/full` is not a registered DOI
   and is `valid: false`, while the lookups ask about `10.3389/x.01234`.

@@ -64,16 +64,19 @@ of three classes, and each class has one result:
 | **A DOI written that gives none** | a doi.org link in `doi` / `suggested_doi` that leads elsewhere (a `.`/`..` segment, `%2e`, a raw `\`) or to a resolver page; a link in `url` to a DOI that leads elsewhere | not checked: `complete: false` with `NO_DOI_READ` (`referenceDoiRejected`); never "checked, clean"; no request; an attached Crossref record is not used |
 
 The resolver is `doi.org`, `dx.doi.org` or `www.doi.org`, http or https, any case, with or
-without a root dot, with or without its final `/`, and with or without the scheme's own default
-port (`https` `:443`, `http` `:80`, zero-padded too). A port that does not match the scheme
-(`http://doi.org:443/`, `https://doi.org:80/`) or any other port reaches no resolver (measured
-2026-12-10 with curl). Every reader takes this from one pattern (`RESOLVER_PREFIX_SRC`). An encoded
+without a root dot, with or without its final `/`, its host percent-encoded or not (`%64oi.org`),
+and with no port, an empty port (`doi.org:/`) or the scheme's own default port (`https` `:443`,
+`http` `:80`, zero-padded too). A doi.org link on any other port, a port that does not match the
+scheme (`http://doi.org:443/`, `https://doi.org:80/`) included, reaches no resolver: it is a link
+that gives no DOI (measured 2026-12-10 with curl and the WHATWG URL parser; Node's). Every reader takes this from one pattern (`RESOLVER_PREFIX_SRC`). An encoded
 backslash (`%5C`) is part of the handle (measured 2026-12-10), not a separator. In a link an
 empty final `#` is the link's own, except after a SICI check slot (`...CO;2-#`).
 
 Pinned in `tests/parity/consult060r6.test.ts` (seven rejected spellings across every public
 DOI-taking check) `tests/parity/consult060r7.test.ts` (doi.org web pages in `url`) and
-`tests/parity/consult060r8.test.ts` (every resolver spelling read the same from `doi` and `url`).
+`tests/parity/consult060r8.test.ts` (every resolver spelling read the same from `doi` and `url`), and
+`tests/parity/consult060r9.test.ts` (ports that reach no resolver; no `doi.org` pattern outside
+the shared reader, except the two that read something other than a written DOI).
 
 **Evidence bar for moving a value between classes:** a real record (a Crossref, DataCite or
 OpenCitations response, or doi.org's handle API) or a measured resolver behaviour showing that the
