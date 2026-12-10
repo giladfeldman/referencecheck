@@ -24,17 +24,30 @@ import { referenceDoiCandidates, referenceDoiRejected } from '../doi/doiShape.js
  * "(https://doi.org/help)https://arxiv.org/..." (round 13: the arXiv link was cut with it).
  * Pinned in docs/relation-links.md.
  */
-function dropRejectedLinks(word: string, from = 0): string {
-  // Indices stay in the whole word, so a bracket opened before an earlier cut link still ends a
-  // later one (round 15: "((https://doi.org/help)https://doi.org/help)https://arxiv.org/...").
-  for (let i = from; i < word.length; i++) {
+function dropRejectedLinks(word: string): string {
+  // One pass. Only brackets in the text kept count: one opened before a cut link still ends a
+  // later one (round 15: "((https://doi.org/help)https://doi.org/help)https://arxiv.org/..."), and
+  // one inside a cut link is gone with it (round 16: a "[" in a cut link's query ended the next).
+  const open: string[] = [];
+  let out = '';
+  let i = 0;
+  while (i < word.length) {
     const scheme = /^https?:/iu.test(word.slice(i, i + 6));
-    if (i > from && !scheme && /[A-Za-z0-9.%-]/u.test(word[i - 1])) continue;
-    if (!parseDoi(word.slice(i)).elsewhere) continue;
-    const end = closingBracket(word, i);
-    return word.slice(from, i) + ' ' + (end < 0 ? '' : dropRejectedLinks(word, end));
+    const mayStart = i === 0 || scheme || !/[A-Za-z0-9.%-]/u.test(word[i - 1]);
+    if (mayStart && parseDoi(word.slice(i)).elsewhere) {
+      out += ' ';
+      const end = closingBracket(word, i, open[open.length - 1]);
+      if (end < 0) return out;
+      i = end;
+      continue;
+    }
+    const c = word[i];
+    if (c in CLOSES) open.push(c);
+    else if (open.length && c === CLOSES[open[open.length - 1]]) open.pop();
+    out += c;
+    i++;
   }
-  return word.slice(from);
+  return out;
 }
 
 /** Citation text with every doi.org link that gives no DOI cut out (see dropRejectedLinks). */
@@ -44,14 +57,8 @@ function withoutRejectedLinks(text: string): string {
 
 const CLOSES: Record<string, string> = { '(': ')', '[': ']', '{': '}' };
 
-/** Where the bracket left open before `start` in `word` closes, counting nesting; -1 if none. */
-function closingBracket(word: string, start: number): number {
-  const open: string[] = [];
-  for (const c of word.slice(0, start)) {
-    if (c in CLOSES) open.push(c);
-    else if (open.length && c === CLOSES[open[open.length - 1]]) open.pop();
-  }
-  const opener = open[open.length - 1];
+/** Where `opener`, left open in the kept text before `start`, closes, counting nesting; -1 if none. */
+function closingBracket(word: string, start: number, opener: string | undefined): number {
   if (!opener) return -1;
   let depth = 1;
   for (let j = start; j < word.length; j++) {

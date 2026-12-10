@@ -269,6 +269,10 @@ record", which several checks reported as clean.
 - `detectKnownPreprintFromText` cuts doi.org links that give no DOI before it reads a server, as the
   detailed check does; before, it read a server from such a link's query.
 
+### Changed after the release review (consult round 16, 2026-12-10)
+- Preprint check: a bracket inside a rejected link that was cut no longer ends the next rejected link
+  (round 15 counted it, so the rest of that link named a server).
+
 ### Decided (documented, behaviour unchanged)
 - `validateDOI` answers about the DOI as written: `10.3389/x.01234/full` is not a registered DOI
   and is `valid: false`, while the lookups ask about `10.3389/x.01234`.

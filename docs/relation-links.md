@@ -87,6 +87,7 @@ text, or a real citation (a DOI or a published reference list) where the row giv
 | T3 | `(Available:https://doi.org/help)https://arxiv.org/abs/1` | the link up to `)` | `(Available:`, `)https://arxiv.org/abs/1` | The bracket that closes one opened before the link ends it (round 13). |
 | T4 | `(https://doi.org:8443/10.1002/(SICI)x?from=arxiv.org)` | the link | `(`, `)` | Brackets inside the link nest, so a SICI DOI's own `(SICI)` does not end it. |
 | T5 | `https://doi.org/help https://arxiv.org/abs/1` | the first link | the arXiv link | Whitespace, `<`, `>` and `"` always end a link. |
+| T6 | `(https://doi.org/help?x=[)https://doi.org/help?x=]https://arxiv.org/abs/1` | both links | `(`, `)` | Only brackets in the text kept count: the `[` went with the first link, so `]` ends nothing (round 16). |
 
 Every reader of citation text applies this table, `detectKnownPreprintFromText` included (round 15).
 
