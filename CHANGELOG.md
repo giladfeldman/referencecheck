@@ -196,6 +196,23 @@ record", which several checks reported as clean.
 - Preprint check: no server is read from a doi.org link in the citation text that gives no DOI.
 - Retraction: a readable notice DOI is used when the earliest entry's notice DOI reads as none.
 
+### Changed after the release review (consult round 8, 2026-12-10)
+- Every reader takes the DOI resolver from one pattern (`RESOLVER_PREFIX_SRC`). A zero-padded
+  default port (`https://doi.org:0443/10...`) is read as the resolver; a port that does not match
+  the scheme (`http://doi.org:443/...`) is not, as at doi.org (measured: no answer).
+- The bare resolver without its final slash (`https://doi.org` in `doi`) gives no DOI and is not
+  checked; before, it was sent to Unpaywall as a DOI.
+- A doi.org web page in `url` with a dot segment (`https://doi.org/./`) is no DOI written, like
+  `/help`; only a link written as a DOI that leads elsewhere is a DOI written that gives none
+  (`resolverLinkWritesDoiGivingNone`).
+- An empty final `#` on a resolver link is cut (`https://doi.org/10.48550/arXiv.1706.03762#`
+  was looked up with its `#`), except after a SICI check slot (`CO;2-#`).
+- Preprint check: a doi.org link in the citation text is read from its own start to its own end,
+  so a bracket before it no longer hides it and a separate arXiv link after it is still read (a
+  round-7 regression). A bare shortDOI in `url` is no DOI written, as in the other checks.
+- OpenCitations citing works: a tagged identifier (`url:https://doi.org/...`) is read without its
+  tag when deciding whether the field names a DOI that gives none.
+
 ### Decided (documented, behaviour unchanged)
 - `validateDOI` answers about the DOI as written: `10.3389/x.01234/full` is not a registered DOI
   and is `valid: false`, while the lookups ask about `10.3389/x.01234`.

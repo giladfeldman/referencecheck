@@ -60,15 +60,20 @@ of three classes, and each class has one result:
 | Class | When | Result in every check |
 |---|---|---|
 | **A DOI** | the value reads as a DOI (`10.` or `10/` after the resolver or `doi:` label is removed) and, if it is a doi.org link, the link leads to that DOI | the DOI is looked up |
-| **No DOI written** | nothing in `doi` / `suggested_doi`; a `url` that is not a doi.org link, **or a doi.org web page in `url`** (`/help`, the DOI Handbook, the bare resolver) | nothing to check: `complete: true`, no request |
+| **No DOI written** | nothing in `doi` / `suggested_doi`; a `url` that is not a doi.org link (a bare `10/abc` there included), **or a doi.org web page in `url`** (`/help`, `/./`, the DOI Handbook, the bare resolver): a path not written as a DOI | nothing to check: `complete: true`, no request |
 | **A DOI written that gives none** | a doi.org link in `doi` / `suggested_doi` that leads elsewhere (a `.`/`..` segment, `%2e`, a raw `\`) or to a resolver page; a link in `url` to a DOI that leads elsewhere | not checked: `complete: false` with `NO_DOI_READ` (`referenceDoiRejected`); never "checked, clean"; no request; an attached Crossref record is not used |
 
 The resolver is `doi.org`, `dx.doi.org` or `www.doi.org`, http or https, any case, with or
-without a root dot or an explicit default port (`:443`, `:80`). An encoded backslash (`%5C`) is part
-of the handle (measured 2026-12-10), not a separator.
+without a root dot, with or without its final `/`, and with or without the scheme's own default
+port (`https` `:443`, `http` `:80`, zero-padded too). A port that does not match the scheme
+(`http://doi.org:443/`, `https://doi.org:80/`) or any other port reaches no resolver (measured
+2026-12-10 with curl). Every reader takes this from one pattern (`RESOLVER_PREFIX_SRC`). An encoded
+backslash (`%5C`) is part of the handle (measured 2026-12-10), not a separator. In a link an
+empty final `#` is the link's own, except after a SICI check slot (`...CO;2-#`).
 
 Pinned in `tests/parity/consult060r6.test.ts` (seven rejected spellings across every public
-DOI-taking check) and `tests/parity/consult060r7.test.ts` (doi.org web pages in `url`).
+DOI-taking check) `tests/parity/consult060r7.test.ts` (doi.org web pages in `url`) and
+`tests/parity/consult060r8.test.ts` (every resolver spelling read the same from `doi` and `url`).
 
 **Evidence bar for moving a value between classes:** a real record (a Crossref, DataCite or
 OpenCitations response, or doi.org's handle API) or a measured resolver behaviour showing that the

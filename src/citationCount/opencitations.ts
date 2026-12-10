@@ -28,13 +28,16 @@ function namesDoi(field: unknown, key: string): boolean {
 /** The field names no DOI, and one of its identifiers is a doi.org link that gives none. */
 function namesRejectedDoiOnly(field: string): boolean {
   if (DOI_SHAPE.test(cleanDoiInput(field.trim())) || fieldDois(field).length > 0) return false;
-  return fieldTokens(field).some((t) => parseDoi(t).elsewhere);
+  // A tagged identifier is read without its tag ("url:https://doi.org/...", 0.6.0 review round 8).
+  return fieldTokens(field).some((t) => parseDoi(t.replace(ID_TAG, '')).elsewhere);
 }
 
 /**
  * OpenCitations' identifier schemes. A ';' or ',' separates identifiers only before one of these:
  * "10.1234/a,b:c" is one DOI (0.6.0 review round 2: any "letters:" after a comma split it).
  */
+/** An OpenCitations identifier tag other than `doi:` (which the DOI reader reads itself). */
+const ID_TAG = /^(?:omid|pmid|pmcid|issn|isbn|wikidata|openalex|arxiv|jid|url):/iu;
 const BEFORE_TAG = /[;,](?=\s*(?:doi|omid|pmid|pmcid|issn|isbn|wikidata|openalex|arxiv|jid|url):)/iu;
 const BEFORE_TAG_OR_DOI = /[;,](?=\s*(?:10\.|(?:doi|omid|pmid|pmcid|issn|isbn|wikidata|openalex|arxiv|jid|url):))/iu;
 

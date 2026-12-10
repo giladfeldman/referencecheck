@@ -6,7 +6,14 @@
 import type { ReferenceInput } from '../types.js';
 import { doiRegistrant, OSF_PREPRINT_SLUGS } from '../doi/registrants.js';
 import { crossrefGet } from '../http/crossref.js';
-import { cleanDoiInput, DOI_SHAPE, formatDateParts, parseDoi, SHORT_DOI } from '../util/normalize.js';
+import { cleanDoiInput, DOI_SHAPE, formatDateParts, parseDoi, RESOLVER_PREFIX_SRC, SHORT_DOI } from '../util/normalize.js';
+
+/**
+ * A doi.org link in citation text: from its scheme or host to the next space, angle bracket or
+ * quote. Not from the text before it: a bracket glued to the link hid it from the DOI reader, and
+ * a run of links read as one swallowed the next (0.6.0 review round 8).
+ */
+const DOI_LINK_IN_TEXT = new RegExp(String.raw`(?<![A-Za-z0-9.-])${RESOLVER_PREFIX_SRC}(?:\/[^\s<>"]*)?`, 'giu');
 import { sameDoi } from '../abstract/index.js';
 import { classifyRequestError, isJsonObject, isWebAddress, readRecords, relationDoi, type Unavailable } from '../util/unavailable.js';
 import { log } from '../util/log.js';
@@ -266,7 +273,7 @@ export async function checkReferenceForPreprintDetailed(written: ReferenceInput)
     if (doiFieldServer) return heuristic(doiFieldServer, '', doiField);
     // Not from a doi.org link in the text that gives no DOI (0.6.0 review round 7: the link
     // repeated from `url` was read for "arxiv.org" in its discarded path).
-    const text = typeof rawText === 'string' ? rawText.replace(/\S*doi\.org\S*/giu, (m) => (parseDoi(m).elsewhere ? ' ' : m)) : rawText;
+    const text = typeof rawText === 'string' ? rawText.replace(DOI_LINK_IN_TEXT, (m) => (parseDoi(m).elsewhere ? ' ' : m)) : rawText;
     const textServer = detectKnownPreprintFromText(text);
     return textServer ? heuristic(textServer, '', (rawText as string).slice(0, 80)) : null;
   };
@@ -301,7 +308,9 @@ export async function checkReferenceForPreprintDetailed(written: ReferenceInput)
     // A shortDOI written anywhere (doi, a doi.org link, suggested_doi) cannot be read by
     // Crossref (it answers 404 for 10%2Fabc): nothing was checked, so this is not "not a
     // preprint" (before 0.5.0 only the doi field was read; consult 2026-12-09).
-    const shortWritten = [reference.doi, (reference as any).url, (reference as any).suggested_doi]
+    // In `url` only a doi.org link: a bare "10/abc" there is no DOI written (0.6.0 review round 8).
+    const url = (reference as any).url;
+    const shortWritten = [reference.doi, typeof url === 'string' && parseDoi(url).link ? url : undefined, (reference as any).suggested_doi]
       .some((v) => SHORT_DOI.test(cleanDoiInput(typeof v === 'string' ? v : undefined)));
     if (shortWritten) return { issues: [], complete: false, unavailable: unexpanded ?? { reason: 'not_indexed', detail: 'shortDOI not expanded' } };
     // A DOI written as a doi.org link that gives none was not checked (0.6.0 review round 6).

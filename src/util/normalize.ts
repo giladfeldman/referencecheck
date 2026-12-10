@@ -56,10 +56,20 @@ export const PAGE_ENDING = /(?:\/(?:full|fulltext|pdf|epdf|abstract)|\.pdf)\/?$/
  */
 // A root-dot host ("doi.org./10...") is the resolver too (0.6.0 review: it was read by the
 // relation reader only, so a reference url written that way gave no DOI).
-const DOI_WRAPPER = /^(?:(?:https?:\/\/)?(?:dx\.|www\.)?doi\.org\.?(?::(?:443|80))?\/|doi\s*:\s*|doi\s+(?=10[./]))/i;
+// The resolver, written once for every reader (0.6.0 review round 8: four copies each needed the
+// round-7 port fix). An explicit default port is the same resolver, zero-padded too; a port that
+// does not match the scheme reaches nothing (measured 2026-12-10: "https://doi.org:0443/10..."
+// and "http://doi.org:080/10..." resolve, "http://doi.org:443/..." and "https://doi.org:80/..."
+// get no answer). The bare resolver ("https://doi.org", no slash) is the resolver's home page.
+/** The DOI resolver's host as a link writes it (a trailing root dot included). */
+export const RESOLVER_HOST_SRC = String.raw`(?:dx\.|www\.)?doi\.org\.?`;
+/** A doi.org link's scheme, host and port (scheme required). */
+export const RESOLVER_ORIGIN_SRC = String.raw`(?:https:\/\/${RESOLVER_HOST_SRC}(?::0*443)?|http:\/\/${RESOLVER_HOST_SRC}(?::0*80)?)`;
+/** The same, with the scheme optional ("doi.org/10.x/y"). */
+export const RESOLVER_PREFIX_SRC = String.raw`(?:${RESOLVER_ORIGIN_SRC}|${RESOLVER_HOST_SRC}(?::0*(?:443|80))?)`;
+const DOI_WRAPPER = new RegExp(String.raw`^(?:${RESOLVER_PREFIX_SRC}(?:\/|$)|doi\s*:\s*|doi\s+(?=10[./]))`, 'i');
 /** A resolver link (not a `doi:` label): what follows the DOI is URL syntax. */
-// An explicit default port ("https://doi.org:443/10...") is the same resolver (0.6.0 review round 7).
-const DOI_LINK = /^(?:https?:\/\/)?(?:dx\.|www\.)?doi\.org\.?(?::(?:443|80))?\//i;
+const DOI_LINK = new RegExp(String.raw`^${RESOLVER_PREFIX_SRC}(?:\/|$)`, 'i');
 
 /**
  * Reduce any written form of a DOI to the DOI itself: surrounding whitespace removed,
@@ -82,6 +92,17 @@ export function cleanDoiInput(doi: string | null | undefined): string {
 export function resolverLinkLeadsElsewhere(raw: string): boolean {
   const link = raw.trim();
   return linkLeadsElsewhere(link, readDoiAsWritten(link).doi);
+}
+
+/**
+ * A doi.org link whose path is written as a DOI (`10.` or `10/`) but leads elsewhere. In a
+ * reference's `url` only this is a DOI written that gives none; a doi.org web page there
+ * ("/help", "/./", "/help/../x") is a plain address, no DOI written (0.6.0 review round 8).
+ */
+export function resolverLinkWritesDoiGivingNone(raw: string): boolean {
+  const link = raw.trim();
+  const read = readDoiAsWritten(link);
+  return read.link && /^10[./]/u.test(read.doi) && linkLeadsElsewhere(link, read.doi);
 }
 
 function linkLeadsElsewhere(link: string, read: string): boolean {
@@ -158,7 +179,10 @@ function readDoiAsWritten(doi: string | null | undefined): { doi: string; link: 
   // end in "CO;2-#".
   if (isLink) {
     const cut = d.search(/[?#]/);
-    if (cut >= 0) d = /^#(?:\?.*)?$/.test(d.slice(cut)) ? d.slice(0, cut + 1) : d.slice(0, cut);
+    // Only after a SICI check slot ("...CO;2-#"): an empty fragment after any other DOI is the
+    // link's own (0.6.0 review round 8: "https://doi.org/10.48550/arXiv.1706.03762#" was looked up
+    // with its "#"; measured 2026-12-10, the link reaches the same record as without it).
+    if (cut >= 0) d = /^#(?:\?.*)?$/.test(d.slice(cut)) && d.slice(0, cut).endsWith('-') ? d.slice(0, cut + 1) : d.slice(0, cut);
   }
   // Only a "?" written as such starts a query; one decoded from %3F is part of the DOI.
   const rawQuery = d.includes('?');

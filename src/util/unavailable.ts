@@ -1,4 +1,4 @@
-import { cleanDoiInput, DOI_SHAPE, resolverLinkLeadsElsewhere } from './normalize.js';
+import { cleanDoiInput, DOI_SHAPE, RESOLVER_HOST_SRC, RESOLVER_ORIGIN_SRC, resolverLinkLeadsElsewhere } from './normalize.js';
 /**
  * "Could not check" as a value of its own.
  *
@@ -95,10 +95,10 @@ export function europePmcDoiQuery(doi: string): string {
 }
 
 /** A doi.org (or dx. / www.doi.org) link. Rules for reading one: docs/relation-links.md. */
-export const DOI_RESOLVER_LINK = /^https?:\/\/(?:dx\.|www\.)?doi\.org\.?(?::(?:443|80))?\//iu;
+export const DOI_RESOLVER_LINK = new RegExp(String.raw`^${RESOLVER_ORIGIN_SRC}(?:\/|$)`, 'iu');
 
 /** The DOI resolver's host, in any form a link writes it (a trailing root dot included). */
-const RESOLVER_HOST = /^(?:dx\.|www\.)?doi\.org\.?$/iu;
+const RESOLVER_HOST = new RegExp(String.raw`^${RESOLVER_HOST_SRC}$`, 'iu');
 
 /**
  * A web address usable as a pointer to a preprint: one the URL parser accepts, http(s). On the
@@ -116,7 +116,8 @@ export function isWebAddress(link: string): boolean {
   if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
   // Judged on the link as written: the parser's normalized path ("/10/a/../x" -> "/10/x") is
   // not where the DOI reader looked (0.6.0 review round 6).
-  if (RESOLVER_HOST.test(u.hostname)) return /^\/10\/[A-Za-z0-9]+$/u.test(u.pathname) && !u.search && !u.hash && !resolverLinkLeadsElsewhere(link);
+  // A port that is not the scheme's default reaches no resolver (0.6.0 review round 8).
+  if (RESOLVER_HOST.test(u.hostname)) return !u.port && /^\/10\/[A-Za-z0-9]+$/u.test(u.pathname) && !u.search && !u.hash && !resolverLinkLeadsElsewhere(link);
   return true;
 }
 

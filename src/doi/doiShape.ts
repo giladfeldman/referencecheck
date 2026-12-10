@@ -8,7 +8,7 @@
  * while `validateDOI` accepted it — one input, two readings.
  */
 import type { ReferenceInput } from '../types.js';
-import { cleanDoiInput, DOI_SHAPE, parseDoi } from '../util/normalize.js';
+import { cleanDoiInput, DOI_SHAPE, parseDoi, RESOLVER_PREFIX_SRC, resolverLinkWritesDoiGivingNone } from '../util/normalize.js';
 import { doiRegistrant } from './registrants.js';
 import { resolverLinkLeadsElsewhere } from '../util/unavailable.js';
 
@@ -55,7 +55,7 @@ export function doiWithoutVersion(doi: string): string {
 }
 
 /** A doi.org resolver link (any scheme, `dx.`/`www.`, a root-dot host): the only `url` a DOI is read from. */
-const RESOLVER_URL = /^(?:https?:\/\/)?(?:dx\.|www\.)?doi\.org\.?(?::(?:443|80))?\//iu;
+const RESOLVER_URL = new RegExp(String.raw`^${RESOLVER_PREFIX_SRC}(?:\/|$)`, 'iu');
 
 /**
  * The DOIs a reference carries, in the order every check reads them (0.6.0, d-cc5613): the
@@ -89,11 +89,11 @@ export function referenceDoiCandidates(
  */
 export function referenceDoiRejected(reference: Pick<ReferenceInput, 'doi' | 'suggested_doi' | 'url'>): boolean {
   if (referenceDoi(reference)) return false;
-  // In `url` only a link to a DOI that leads elsewhere: a doi.org web page there ("/help", the
-  // DOI Handbook) is a plain address, no DOI written (0.6.0 review round 7: it read as rejected).
+  // In `url` only a link written as a DOI that leads elsewhere: a doi.org web page there ("/help",
+  // "/./", the DOI Handbook) is a plain address, no DOI written (0.6.0 review rounds 7 and 8).
   const url = reference?.url;
   return [reference?.doi, reference?.suggested_doi].some((v) => typeof v === 'string' && parseDoi(v).elsewhere)
-    || (typeof url === 'string' && parseDoi(url).link && resolverLinkLeadsElsewhere(url));
+    || (typeof url === 'string' && resolverLinkWritesDoiGivingNone(url));
 }
 
 /**
