@@ -160,6 +160,10 @@ describe('Unpaywall: only its own 404 is "no record" (d-ee7580)', () => {
     route([['api.unpaywall.org', miss('<!DOCTYPE html><html><body>Please sign in to the network</body></html>')]]);
     expect(await lib.checkReferenceForOpenAccessDetailed(ref())).toMatchObject({ complete: false, unavailable: { reason: 'http_error' } });
   });
+  it('a proxy HTML 404 with the same title and sentence is http_error (consult v0.7.0 round 2)', async () => {
+    route([['api.unpaywall.org', miss('<!doctype html><html><head><title>404 Not Found</title></head><body><h1>Proxy route missing</h1><p>The requested URL was not found on the server. Contact your proxy administrator.</p></body></html>')]]);
+    expect(await lib.checkReferenceForOpenAccessDetailed(ref())).toMatchObject({ complete: false, unavailable: { reason: 'http_error' } });
+  });
   it('a plain-text 404 quoting the same sentence is http_error (consult v0.7.0 round 1)', async () => {
     route([['api.unpaywall.org', miss('The requested URL was not found on the server (proxy)')]]);
     expect(await lib.checkReferenceForOpenAccessDetailed(ref())).toMatchObject({ complete: false, unavailable: { reason: 'http_error' } });
@@ -353,8 +357,16 @@ describe('notice dates: earliest at the precision both carry (d-afd1d7)', () => 
     expect(lib.noticeDay(upd([2020], '2020-03-05T10:00:00Z'))).toBe('2020-03-05');
     expect(lib.noticeDay(upd([2020, 3], '2020-03-05T10:00:00Z'))).toBe('2020-03-05');
   });
-  it('compareNoticeDays orders years before 100 as years (consult v0.7.0 round 1)', () => {
-    expect(['1951', '0050', '1900'].sort(lib.compareNoticeDays)).toEqual(['0050', '1900', '1951']);
+  it('compareNoticeDays: a year before 1000 or a date not on the calendar sorts last (consult v0.7.0 rounds 1-2)', () => {
+    // Date.UTC read 0050 as 1950; isCalendarDate (the shared rule) reads years 1000-9999 only.
+    expect(['1951', '0050', '1900'].sort(lib.compareNoticeDays)).toEqual(['1900', '1951', '0050']);
+    expect(['2020-12-32', '2020'].sort(lib.compareNoticeDays)).toEqual(['2020', '2020-12-32']);
+  });
+  it('replies: a repeated correction DOI keeps its dated copy (consult v0.7.0 round 2)', async () => {
+    const c = (doi: string, parts?: any[]) => ({ type: 'correction', source: 'publisher', DOI: doi, ...(parts ? { updated: upd(parts) } : {}) });
+    route([['api.crossref.org', () => ok({ message: { DOI, relation: {}, 'updated-by': [c('10.1234/a'), c('10.1234/a', [2020, 1, 1]), c('10.1234/b', [2021, 1, 1])] } })]]);
+    const r = await lib.checkReferenceForRepliesDetailed(ref());
+    expect(r.issues.find((i: any) => i.code === 'HAS_ERRATA')?.metadata).toMatchObject({ replyCount: 2, replyDOI: '10.1234/a', replyDate: '2020-01-01' });
   });
   it('control: a date-time outside the parts\' period does not replace them', () => {
     expect(lib.noticeDay(upd([2020], '2021-03-05T10:00:00Z'))).toBe('2020');
@@ -401,25 +413,26 @@ describe('ISSN from reference text (d-5dfb65)', () => {
   it('a labelled ISSN after a page range is read', async () => {
     expect((await meta('Smith, J. (2020). A work. Journal of Things, 3, 1004-1028. ISSN 0028-0836.')).issn).toBe('0028-0836');
   });
-  it('control: an unlabelled ISSN that is no page range is still read', async () => {
-    expect((await meta('Smith, J. (2020). A work. PLoS ONE 1932-6203, 3, e1.')).issn).toBe('1932-6203');
-  });
-  // consult v0.7.0 round 1: a numeric range rule rejected real ISSNs; where it stands decides.
+  // consult v0.7.0 rounds 1-2: no rule tells an unlabelled ISSN from a page range or an article
+  // number, so only a labelled ISSN is read; every unlabelled candidate is listed as passed over.
   it.each([
-    ['Smith, J. (2010). A work. Am Nat 175:1-10. 0003-0147', '0003-0147'],
-    ['Smith, J. (2010). A work. Nature Neuroscience, 1546-1726', '1546-1726'],
-    ['Smith, J. (2020). A work. Experimental Animals 1341-1357.', '1341-1357'],
-  ])('a real unlabelled ISSN is read: %s', async (raw, issn) => {
+    ['Smith, J. (2020). A work. PLoS ONE. ISSN 1932-6203.', '1932-6203'],
+    ['Smith, J. (2020). A work. PLoS ONE. eISSN: 1932-6203.', '1932-6203'],
+    ['Smith, J. (2020). A work. PLoS ONE. ISSN (Online) 1932-6203.', '1932-6203'],
+    ['Smith, J. (2020). A work. Journal of Guesswork ISSN (1932-6203).', '1932-6203'],
+  ])('a labelled ISSN is read: %s', async (raw, issn) => {
     expect((await meta(raw)).issn).toBe(issn);
   });
   it.each([
-    'Smith, J. (2020). A work. Journal of Things, 3, pp. 1000-1301.',
-    'Smith, J. (2020). A work. Journal of Things, 3(2), 1004-1028.',
-    'Smith, J. (2020). A work. Journal of Things 3:1004-1028.',
-  ])('a page range is no ISSN: %s', async (raw) => {
+    ['Smith, J. (2010). A work. Am Nat 175:1-10. 0003-0147', '0003-0147'],
+    ['Smith, J. (2020). A work. Journal of Things, 3, pp. 1000-1301.', '1000-1301'],
+    ['Smith, J. (2020). A work. Journal of Guesswork, 1004-1028 pp.', '1004-1028'],
+    ['Smith, J. (2020). A work. Journal of Guesswork, article 1004-1028.', '1004-1028'],
+    ['Smith, J. (2020). A work. Journal of Guesswork, 2019, 1932-6203.', '1932-6203'],
+  ])('an unlabelled ISSN-shaped number is not read, and is listed: %s', async (raw, n) => {
     const m = await meta(raw);
     expect(m.issn).toBeUndefined();
-    expect(m.issnTextRejected?.length).toBe(1);
+    expect(m.issnTextRejected).toContain(n);
   });
   it('DOAJ: an invalid ISSN is could-not-check with its reason (pinned)', async () => {
     expect(await lib.checkDOAJ('1004-1029')).toMatchObject({ found: false, unavailable: true, reason: 'invalid_issn' });
@@ -458,9 +471,29 @@ describe('journal metadata binds fields of one journal (d-afd63b)', () => {
     const m = await lib.extractJournalMetadata({ id: 'r', raw_text: 'Smith, J. (2020). A work. Journal of Guesswork, 3, 1-2.', doi: DOI });
     expect(m).toMatchObject({ journal: 'Real Journal of Things', issn: '0028-0836', publisher: 'Real Publisher' });
   });
+  const source = (s: Record<string, unknown>) => () => ok({ doi: `https://doi.org/${DOI}`, primary_location: { source: s } });
   it("the record ISSN replaces one read from the text when the record names the journal (consult v0.7.0 round 1)", async () => {
-    route([['api.openalex.org', () => ok({ doi: `https://doi.org/${DOI}`, primary_location: { source: { display_name: 'Nature', issn_l: '0028-0836', host_organization_name: 'Nature Publisher' } } })]]);
-    const m = await lib.extractJournalMetadata({ id: 'r', raw_text: 'Smith, J. (2020). A work. Journal of Guesswork, 3, 1932-6203.', doi: DOI });
+    route([['api.openalex.org', source({ display_name: 'Nature', issn_l: '0028-0836', host_organization_name: 'Nature Publisher' })]]);
+    const m = await lib.extractJournalMetadata({ id: 'r', raw_text: 'Smith, J. (2020). A work. Journal of Guesswork, ISSN 1932-6203.', doi: DOI });
+    expect(m).toMatchObject({ journal: 'Nature', issn: '0028-0836', publisher: 'Nature Publisher' });
+    expect(m.issnTextRejected).toContain('1932-6203');
+  });
+  it("a record naming the journal with no ISSN drops the text ISSN (consult v0.7.0 round 2)", async () => {
+    route([['api.openalex.org', source({ display_name: 'Nature', host_organization_name: 'Nature Publisher' })]]);
+    const m = await lib.extractJournalMetadata({ id: 'r', raw_text: 'Smith, J. (2020). A work. Journal of Guesswork, ISSN 1932-6203.', doi: DOI });
+    expect(m.journal).toBe('Nature');
+    expect(m.issn).toBeUndefined();
+    expect(m.issnTextRejected).toContain('1932-6203');
+  });
+  it("a record naming the journal with no publisher drops the text publisher (consult v0.7.0 round 2)", async () => {
+    route([['api.openalex.org', source({ display_name: 'Nature', issn_l: '0028-0836' })]]);
+    const m = await lib.extractJournalMetadata({ id: 'r', raw_text: 'Smith, J. (2020). A work. Journal of Guesswork. Published by Guesswork Press.', doi: DOI });
+    expect(m).toMatchObject({ journal: 'Nature', issn: '0028-0836' });
+    expect(m.publisher).toBeUndefined();
+  });
+  it("all three fields from the text: the DOI record is still asked (consult v0.7.0 round 2)", async () => {
+    route([['api.openalex.org', source({ display_name: 'Nature', issn_l: '0028-0836', host_organization_name: 'Nature Publisher' })]]);
+    const m = await lib.extractJournalMetadata({ id: 'r', raw_text: 'Smith, J. (2020). A work. Journal of Guesswork, ISSN 0028-0836. Published by Guesswork Press.', doi: DOI });
     expect(m).toMatchObject({ journal: 'Nature', issn: '0028-0836', publisher: 'Nature Publisher' });
   });
 });

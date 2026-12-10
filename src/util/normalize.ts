@@ -629,7 +629,8 @@ function noticeDateTimeDay(dt: unknown): string | undefined {
 export function compareNoticeDays(a: string | null | undefined, b: string | null | undefined): number {
   const key = (s: string | null | undefined): [number, number] => {
     const m = typeof s === 'string' ? /^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$/.exec(s) : null;
-    if (!m) return [Infinity, 3];
+    // Not a calendar date ("2020-12-32", month 13) sorts last, like an unreadable one.
+    if (!m || !isCalendarDate(Number(m[1]), m[2] ? Number(m[2]) : undefined, m[3] ? Number(m[3]) : undefined)) return [Infinity, 3];
     // A plain number per period end (yyyymmdd, 99 past a month's or year's last day): Date.UTC
     // reads years 0-99 as 1900-1999 (consult 2026-12-10, v0.7.0 round 1).
     const y = Number(m[1]) * 10000;

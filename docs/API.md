@@ -100,7 +100,8 @@ From 0.7.0:
 
 - Only a 200 is a whole answer. A 206 (partial content), 203 or 204 is `http_error` with the
   status as `detail`. Every source applies this (before, any 2xx was read as the answer). DOAJ
-  and OpenAlex name the status in their `reason` string as they name every status (`http_206`);
+  and OpenAlex name the status in their `reason` string as they name every status (DOAJ
+  `http_206`, OpenAlex `http_error: 206`);
   an abstract source's attempt is `outcome: 'error'` with `detail: 'HTTP 206'`.
 - `internal_error` is a fault in this library or its setup, not the network: a `TypeError`,
   `ReferenceError`, `RangeError` or `SyntaxError` that is not a request error, with
@@ -549,9 +550,10 @@ record's first request.
 ### `checkReferenceForReplies(reference, creds?)`
 
 `Promise<CitationRepliesIssue[]>` from one Crossref record: `updated-by` entries of type
-`correction`, `erratum` or `corrigendum` (`HAS_ERRATA`; not `addendum`; `replyDOI` is the first
-notice, `replyCount` the distinct notices other than the work's own DOI, none of them meaning no `HAS_ERRATA`, `replyDate` the earliest notice date as ISO
-`YYYY-MM-DD`; from 0.7.0 `replyDOI` and `replyDate` are the same notice's: the earliest by `compareNoticeDays`), and the relations `has-reply` (`HAS_AUTHOR_REPLY`), `has-comment`
+`correction`, `erratum` or `corrigendum` (`HAS_ERRATA`; not `addendum`; `replyCount` the distinct notices other than the work's own DOI, none of them meaning no `HAS_ERRATA`, `replyDate` the earliest notice date as ISO
+`YYYY-MM-DD`, and `replyDOI` that same notice's DOI (from 0.7.0 both name the earliest notice by
+`compareNoticeDays`, undated ones last; before, `replyDOI` was the first listed); a DOI listed
+twice counts once, with its earliest date), and the relations `has-reply` (`HAS_AUTHOR_REPLY`), `has-comment`
 (`HAS_COMMENTS`) and `is-reply-to` (`IS_RESPONSE`). Before 0.3.0 `HAS_ERRATA` and
 `IS_RESPONSE` read relation types Crossref does not serve and never fired. `[]` for no DOI
 and on a network failure: an empty list does not distinguish "none" from "could not check".
@@ -729,7 +731,7 @@ if (isValidReference(reference)) {
 | Export | Does |
 |---|---|
 | `isValidReference(reference)` | `false` for text that is not a reference: under 20 characters, main-text openings (`In Study`, `Table 1`, `See`, `e.g.` …), fewer than 2 of {authors, year, title, source}, or over 500 characters with neither year nor source. Authors are read with a capital inside a surname (`McDonald`, `O'Brien`) or a lower-case particle (`van Dijk`, `de la Cruz`), and the year also as `(2019, March 3)`, `(in press)` or `(forthcoming)` (0.7.0) |
-| `extractJournalMetadata(reference, useOpenAlex?, creds?)` | `JournalMetadata` from, in order: `doi_crossref_data` (the first Crossref ISSN that passes the check digit; failing ones go to `issnRejected`), `parsed_data.source`, an ISSN in `raw_text` (only when Crossref listed none: one labelled `ISSN` first, else the first unlabelled one that passes the check digit and is no page or year range such as `1004-1028`; candidates passed over go to `issnTextRejected`), publisher phrases in `raw_text`, then (when `useOpenAlex`, default `true`) OpenAlex by DOI (its journal replaces a name guessed from the text; from 0.7.0) and by journal name, pausing 200 ms after each OpenAlex call |
+| `extractJournalMetadata(reference, useOpenAlex?, creds?)` | `JournalMetadata` from, in order: `doi_crossref_data` (the first Crossref ISSN that passes the check digit; failing ones go to `issnRejected`), `parsed_data.source`, an ISSN in `raw_text` (only when Crossref listed none, and from 0.7.0 only one labelled `ISSN`, `eISSN` or `ISSN (Online)`: an unlabelled number of that shape cannot be told from a page range such as `1004-1028` and goes to `issnTextRejected`), publisher phrases in `raw_text`, then (when `useOpenAlex`, default `true`) OpenAlex by DOI (from 0.7.0 asked also when a field came from the text; when its record names the journal, it replaces a name guessed from the text, and an ISSN or publisher from the text stays only if the record gives the same) and by journal name, pausing 200 ms after each OpenAlex call |
 | `loadBeallsList()` | the bundled `BeallsList` (cached after the first read) |
 | `checkBeallsList(publisher)` | `true` when the publisher name matches a listed publisher (word-sequence match, not raw substring; a single generic word does not match) |
 | `isKnownLegitimate(publisher)` | `true` for a publisher on the bundled legitimate list |

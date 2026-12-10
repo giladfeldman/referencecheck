@@ -114,7 +114,8 @@ async function checkOpenAccessStatus(doi: string, creds?: MetadataCredentials): 
     // The page as a whole, title and text: a plain-text proxy message quoting the same sentence
     // is not it (consult 2026-12-10, v0.7.0 round 1).
     const ownMiss = typeof body === 'string' && body.includes('<title>404 Not Found</title>')
-      && body.includes('The requested URL was not found on the server');
+      && body.includes('<h1>Not Found</h1>')
+      && body.includes('The requested URL was not found on the server. If you entered the URL manually please check your spelling and try again.');
     const unavailable = (ownMiss || (error as any)?.response?.status !== 404
       ? classifyRequestError(error, 'not_indexed')
       : { reason: 'http_error', detail: '404 that is not Unpaywall answering' }) as Unavailable;

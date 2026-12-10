@@ -100,12 +100,19 @@ async function checkForReplies(doi: string, creds?: MetadataCredentials): Promis
     // itself: a record listing only its own DOI as its correction has no errata (review
     // 2026-11-19). A notice with no DOI still counts, once each.
     const ownKey = cleanDoiInput(doi) ? doiIdentityKey(doi) : '';
-    const seen = new Set<string>();
+    // One entry per DOI, its earliest-dated copy (consult 2026-12-10, v0.7.0 round 2: the first
+    // copy won, so an undated one hid the date of a dated one).
+    const seen = new Map<string, number>();
     const notices: any[] = [];
     for (const u of correctedBy) {
       const key = cleanDoiInput(u?.DOI) ? doiIdentityKey(u.DOI) : '';
-      if (key && (key === ownKey || seen.has(key))) continue;
-      if (key) seen.add(key);
+      if (key && key === ownKey) continue;
+      const at = key ? seen.get(key) : undefined;
+      if (at !== undefined) {
+        if (compareNoticeDays(noticeDay(u?.updated), noticeDay(notices[at]?.updated)) < 0) notices[at] = u;
+        continue;
+      }
+      if (key) seen.set(key, notices.length);
       notices.push(u);
     }
     // Check for errata

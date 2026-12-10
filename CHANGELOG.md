@@ -19,7 +19,7 @@ answer somewhere; a few readers kept private copies that disagreed with the shar
   network failure) stays `network`.
 - Unpaywall: only Unpaywall's own 404 page means "no record" (`not_indexed`). Measured
   2026-12-10, Unpaywall answers every unknown DOI with its web framework's default "Not Found"
-  HTML page; the page's title and text are both required. Any other 404 (a proxy's page, a
+  HTML page; its title, heading and full sentence are all required. Any other 404 (a proxy's page, a
   gateway's JSON) is `http_error`. Before, every 404 was `not_indexed`.
 - Retraction: a reply that is not the source's answer is named as every other check names it.
   A 200 that is not the answer (no work record, a record of another DOI, an `updated-by` that is
@@ -43,20 +43,24 @@ answer somewhere; a few readers kept private copies that disagreed with the shar
   `compareNoticeDays`, which orders by the last day of the period each date names, then the
   finer date first. Before, a text sort put a year-only `2020` before `2020-03-05`, though it
   may be later. Neither order can tell which of two overlapping dates came first; the new one
-  is stable. The replies check's `replyDOI` and `replyDate` now name the same notice, the
-  earliest; before, the first listed DOI was paired with the earliest date.
+  is stable; a date not on the calendar sorts last. The replies check's `replyDOI` and
+  `replyDate` now name the same notice, the earliest; before, the first listed DOI was paired
+  with the earliest date. A correction DOI listed twice keeps its dated copy.
 - `formatDateParts` and `formatRawDateParts` read a date part written as digit text
   (`["2019", "3", "5"]`) as the number; any other text stays no date. The retraction date
   reader now uses them (it kept its own copy).
 - Journal metadata:
-  - An ISSN labelled `ISSN` in the reference text wins. An unlabelled candidate counts only when
-    it passes the check digit and does not stand where pages or years stand (after `pp.`, a
-    volume such as `3, ` or `3(2), ` or `3:`, or an opening bracket): about 1 in 11 page ranges
-    (`1004-1028`) passes the check digit and was read as the journal's ISSN. Candidates passed
-    over are listed in the new `issnTextRejected`.
-  - The DOI's journal record replaces a journal name guessed from the text, and when it names
-    the journal its ISSN and publisher replace ones read from the text, so the three describe
-    one journal (the text ISSN moves to `issnTextRejected`).
+  - Only an ISSN labelled as one (`ISSN 1932-6203`, `eISSN:`, `ISSN (Online)`) is read from
+    the reference text. About 1 in 11 page ranges (`1004-1028`) passes the ISSN check digit and
+    was read as the journal's ISSN; no rule tells an unlabelled ISSN from a page range or an
+    article number (two were tried in review, and each rejected real ISSNs and accepted page
+    ranges). Unlabelled candidates are listed in the new `issnTextRejected`; the ISSN then comes
+    from Crossref or OpenAlex. **A consumer that relied on an unlabelled ISSN in the text now
+    gets none from it.**
+  - The DOI's journal record is asked whenever a field came from the text. When it names the
+    journal, it replaces a name guessed from the text, and an ISSN or publisher read from the
+    text stays only if the record gives the same, so the three describe one journal (a dropped
+    ISSN moves to `issnTextRejected`).
   - The copyright pattern (`(c) 2019 Elsevier Ltd.`) gives the publisher, not the year.
   - OpenAlex ISSNs go through `normalizeIssn`: the first valid ISSN of `issn_l` and the `issn`
     list, in the one form. Before, `issn_l` or the first listed ISSN was returned as written.
