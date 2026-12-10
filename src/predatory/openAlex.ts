@@ -203,8 +203,9 @@ export async function resolveOpenAlexByDOI(doi: string, creds?: MetadataCredenti
       // (consult 2026-12-10, v0.7.0 round 5).
       const isVenue = (s: unknown) => isJsonObject(s)
         && (s.type === undefined || s.type === null || VENUE_TYPES.has(String(s.type)))
-        && (text(s, 'display_name') || text(s, 'issn_l') || text(s, 'id') || text(s, 'host_organization_name')
-          || (Array.isArray(s.issn) && s.issn.some((x: unknown) => typeof x === 'string' && x.trim() !== '')));
+        && (text(s, 'display_name') || text(s, 'id') || text(s, 'host_organization_name')
+          || (typeof s.issn_l === 'string' && normalizeIssn(s.issn_l) !== null)
+          || (Array.isArray(s.issn) && s.issn.some((x: unknown) => typeof x === 'string' && normalizeIssn(x) !== null)));
       const locations: unknown[] = [work.primary_location, ...(Array.isArray(work.locations) ? work.locations : [])];
       const primaryLocation: any = locations.find((l) => isJsonObject(l) && isVenue(l.source)) ?? work.primary_location;
       const source = isVenue(primaryLocation?.source) ? primaryLocation.source : undefined;

@@ -754,11 +754,12 @@ describe('one venue from one source (consult v0.7.0 round 4)', () => {
 describe('every field describes one journal (consult v0.7.0 round 5)', () => {
   const work = (source: Record<string, unknown>, extra: Record<string, unknown> = {}) => () => ok({ doi: `https://doi.org/${DOI}`, primary_location: { source }, ...extra });
   const base = (extra: Record<string, unknown>, tail = '') => ({ id: 'r', doi: DOI, raw_text: `Smith, J. (2020). A work.${tail}`, ...extra });
-  it('a record sharing an ISSN but naming another journal adds nothing (Sol 1)', async () => {
-    route([['api.openalex.org/works', work({ type: 'journal', display_name: 'Beta Review', issn_l: '1932-6203', issn: ['1932-6203', '0028-0836'], host_organization_name: 'Beta Press' })]]);
-    const m = await lib.extractJournalMetadata(base({ doi_crossref_data: { DOI, 'container-title': ['Alpha Review'], ISSN: ['1932-6203'] } }));
-    expect(m).toMatchObject({ journal: 'Alpha Review', issn: '1932-6203' });
-    expect(m.publisher).toBeUndefined();
+  // Round 6 reversed round 5 here: an ISSN in common outweighs a different name, because Crossref
+  // and OpenAlex name one journal differently (an abbreviation against the full title).
+  it('a record sharing an ISSN under another name of the journal completes it (Sol 1, round 6 Sonnet 1)', async () => {
+    route([['api.openalex.org/works', work({ type: 'journal', display_name: 'Proceedings of the National Academy of Sciences', issn_l: '0027-8424', issn: ['0027-8424', '1091-6490'], host_organization_name: 'National Academy of Sciences' })]]);
+    const m = await lib.extractJournalMetadata(base({ doi_crossref_data: { DOI, 'container-title': ['Proc Natl Acad Sci U S A'], ISSN: ['0027-8424'] } }));
+    expect(m).toMatchObject({ journal: 'Proc Natl Acad Sci U S A', issn: '0027-8424', publisher: 'National Academy of Sciences' });
   });
   it('names that differ by a word are different journals (Sol 1)', async () => {
     route([['api.openalex.org/works', work({ type: 'journal', display_name: 'Law Medicine', issn_l: '1932-6203', host_organization_name: 'Beta Press' })]]);
@@ -836,6 +837,9 @@ describe('every field describes one journal (consult v0.7.0 round 5)', () => {
     try {
       for (const cr of choices) for (const rec of choices) for (const tx of [null, ...choices.filter((c) => c && c[0] !== 'C')]) {
         const has = (c: [L, number] | null, bit: number) => !!c && (c[1] & bit) !== 0;
+        // Round 6: Crossref and the OpenAlex record are two views of this DOI, so a publisher from
+        // one that names no journal is the publisher of the journal the other names. Not a mix.
+        if ((cr?.[1] === 4 && rec && rec[1] !== 4) || (rec?.[1] === 4 && cr && cr[1] !== 4)) continue;
         const crossref: Record<string, unknown> = { DOI };
         if (cr && has(cr, 1)) crossref['container-title'] = [J[cr[0]].name];
         if (cr && has(cr, 2)) crossref.ISSN = [J[cr[0]].issn];
@@ -863,4 +867,70 @@ describe('every field describes one journal (consult v0.7.0 round 5)', () => {
     }
     expect(bad.slice(0, 5)).toEqual([]);
   }, 120000);
+});
+
+/** Consult 2026-12-10, v0.7.0 round 6 (Sonnet, Sol): cases seen in real reference lists. */
+describe('one journal, its editions and real label spacing (consult v0.7.0 round 6)', () => {
+  const work = (source: Record<string, unknown>, extra: Record<string, unknown> = {}) => () => ok({ doi: `https://doi.org/${DOI}`, primary_location: { source }, ...extra });
+  const base = (extra: Record<string, unknown>, tail = '') => ({ id: 'r', doi: DOI, raw_text: `Smith, J. (2020). A work.${tail}`, ...extra });
+  const NATURE = { type: 'journal', display_name: 'Nature', issn_l: '0028-0836', issn: ['0028-0836', '1476-4687'], host_organization_name: 'Springer Nature' };
+  it('a Crossref publisher with no journal completes the record\u2019s journal (Sonnet 2)', async () => {
+    route([['api.openalex.org/works', work({ type: 'journal', display_name: 'Beta Review', issn_l: '0028-0836' })]]);
+    const m = await lib.extractJournalMetadata(base({ doi_crossref_data: { DOI, publisher: 'Elsevier BV' } }));
+    expect(m).toMatchObject({ journal: 'Beta Review', issn: '0028-0836', publisher: 'Elsevier BV' });
+  });
+  it('the online ISSN the record lists is the journal\u2019s, not passed over (Sonnet 3, Sol 3)', async () => {
+    route([['api.openalex.org/works', work(NATURE)]]);
+    const m = await lib.extractJournalMetadata(base({ doi_crossref_data: { DOI, 'container-title': ['Nature'], ISSN: ['0028-0836'] } }, ' eISSN 1476-4687.'));
+    expect(m.issn).toBe('1476-4687');
+    expect(m.issnTextRejected).toBeUndefined();
+  });
+  it('a stray text ISSN is not adopted beside the record\u2019s (Sol 1)', async () => {
+    route([['api.openalex.org/works', work({ ...NATURE, issn: ['1476-4687'] })]]);
+    const m = await lib.extractJournalMetadata(base({ doi_crossref_data: { DOI, 'container-title': ['Nature'], publisher: 'Springer Nature' }, parsed_data: { source: 'Nature' } }, ' Appendix: PLOS ONE, ISSN 1932-6203; eISSN 1476-4687.'));
+    expect(m).toMatchObject({ journal: 'Nature', issn: '1476-4687', publisher: 'Springer Nature' });
+    expect(m.issnTextRejected).toEqual(['1932-6203']);
+  });
+  it('the venue\u2019s ISSN inside an old Elsevier DOI is not listed as passed over (Sonnet 4)', async () => {
+    const m = await lib.extractJournalMetadata({ id: 'r', raw_text: 'Smith, J. (1991). A work. Lancet. https://doi.org/10.1016/0140-6736(91)90001-X', doi_crossref_data: { 'container-title': ['The Lancet'], ISSN: ['0140-6736'] } }, false);
+    expect(m.issn).toBe('0140-6736');
+    expect(m.issnTextRejected).toBeUndefined();
+  });
+  const meta = (frag: string) => lib.extractJournalMetadata({ id: 'r', raw_text: `Smith, J. (2020). A work. Nature. ${frag}`, parsed_data: { source: 'Nature' } }, false);
+  it.each([
+    ['ISSN:   0028-0836.', '0028-0836'],
+    ['ISSN (  Online ) 1476-4687.', '1476-4687'],
+    ['ISSN print:  0028-0836.', '0028-0836'],
+  ])('label with PDF spacing %s is read (Sol 5)', async (frag, issn) => {
+    const m = await meta(frag);
+    expect(m.issn).toBe(issn);
+    expect(m.issnTextRejected).toBeUndefined();
+  });
+  it('an invalid first ISSN opens no list (Sol 5)', async () => {
+    const m = await meta('ISSNs 1932-6204, 1004-1028 pp.');
+    expect(m.issn).toBeUndefined();
+    expect(m.issnTextRejected).toEqual(expect.arrayContaining(['1932-6204', '1004-1028']));
+  });
+  it('a same-title hit with no publisher is not paired with the text publisher (Sol 2)', async () => {
+    route([['api.openalex.org/sources', () => ok({ results: [{ type: 'journal', display_name: 'Alpha Review', issn_l: '1932-6203' }] })]]);
+    const m = await lib.extractJournalMetadata({ id: 'r', raw_text: 'Smith, J. (2020). A work. Published by Alpha Press.', parsed_data: { source: 'Alpha Review' } });
+    expect(m).toMatchObject({ journal: 'Alpha Review', publisher: 'Alpha Press' });
+    expect(m.issn).toBeUndefined();
+  });
+  it('a name-search hit does not add ISSNs to a Crossref list (Sol 2)', async () => {
+    route([['api.openalex.org/sources', () => ok({ results: [{ type: 'journal', display_name: 'Nature', issn_l: '0028-0836', issn: ['1932-6203'], host_organization_name: 'Springer Nature' }] })]]);
+    const m = await lib.extractJournalMetadata({ id: 'r', raw_text: 'Smith, J. (2020). A work. ISSN 1932-6203.', doi_crossref_data: { 'container-title': ['Nature'], ISSN: ['0028-0836'] } });
+    expect(m.issn).toBe('0028-0836');
+    expect(m.issnTextRejected).toEqual(['1932-6203']);
+  });
+  it('a source whose only ISSN is not one does not hide a later venue (Sol 4)', async () => {
+    route([['api.openalex.org/works', work({ type: 'journal', issn_l: 'not an ISSN' }, { locations: [{ source: { type: 'journal', display_name: 'Nature', issn_l: '0028-0836' } }] })]]);
+    expect(await lib.resolveOpenAlexByDOI(DOI)).toMatchObject({ found: true, journalTitle: 'Nature', issn: '0028-0836' });
+  });
+  it('a long malformed Unpaywall 404 page is classified quickly (Sol 6)', async () => {
+    route([['api.unpaywall.org', () => { throw Object.assign(new Error('404'), { isAxiosError: true, response: { status: 404, data: '<'.repeat(60000), headers: { 'content-type': 'text/html' } } }); }]]);
+    const t0 = Date.now();
+    expect(await lib.checkReferenceForOpenAccessDetailed(ref())).toMatchObject({ complete: false, unavailable: { reason: 'http_error' } });
+    expect(Date.now() - t0).toBeLessThan(400);
+  });
 });

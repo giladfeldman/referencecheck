@@ -69,8 +69,8 @@ export interface JournalMetadata {
   /**
    * ISSN-shaped text in the reference not taken as its ISSN (0.7.0): an unlabelled number that
    * passes the check digit (it cannot be told from a page range), a labelled one failing the
-   * check digit, or a labelled ISSN that the venue (Crossref's, the DOI's OpenAlex record's, or
-   * the text's own) does not list.
+   * check digit, or a labelled ISSN that the venue (Crossref's, the DOI's OpenAlex record's, the
+   * name search's, or the text's own) does not list. An ISSN the venue lists is never listed.
    */
   issnTextRejected?: string[];
   publisher?: string;

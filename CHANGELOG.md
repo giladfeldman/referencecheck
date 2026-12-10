@@ -56,9 +56,13 @@ answer somewhere; a few readers kept private copies that disagreed with the shar
     strongest source that identifies the journal by a name or an ISSN: the attached Crossref
     record, then the DOI's OpenAlex record, then the reference text. Another source adds a
     missing field only when it confirms that source (an ISSN in common, or the same name, every
-    word counting) and contradicts neither it nor what was added (a different name, or ISSNs
-    with none in common); confirmation is checked against that first source alone, so a chain
-    of partial matches cannot bring in a third journal. Before, each field was filled on its
+    word counting) and contradicts neither it nor what was added (ISSNs with none in common,
+    or, with no ISSN in common, a different name: "Proc Natl Acad Sci U S A" and the full title
+    share an ISSN); confirmation is checked against that first source alone, so a chain of
+    partial matches cannot bring in a third journal. A Crossref or OpenAlex record adds its
+    other ISSNs (a deposit may list only the print edition); the text adds ISSNs only to a
+    venue with none. A Crossref or OpenAlex publisher with no journal completes the journal the
+    other names. Before, each field was filled on its
     own, so one journal's ISSN sat beside another journal's name or publisher, and DOAJ and
     Beall's list screened different journals. Found over five review rounds as separate cases
     (a guessed, parsed or Crossref name beside the record's or the text's ISSN and publisher;
@@ -72,7 +76,8 @@ answer somewhere; a few readers kept private copies that disagreed with the shar
   - The DOI's OpenAlex record is asked whenever Crossref did not give all three fields.
     The name search is asked only when that record named no venue, and its hit is used only
     when it has the same name (every word counting: "Alpha Reviews" is not "Alpha Review"),
-    contradicts nothing held, and gives the same publisher when both give one. **Before, a
+    contradicts nothing held, and gives the publisher known (journals can share a title); it
+    adds ISSNs only when none is held. **Before, a
     hit whose name merely contained the journal's could supply its ISSN and publisher.**
   - Only an ISSN labelled as one (`ISSN`, `ISSNs`, `eISSN`, `ISSN-L`, `ISSN (Online):`,
     `ISSN: print`, `ISSN No.`, `ISSN =`, `ISSN19326203`, with or without the hyphen, and a
@@ -81,7 +86,10 @@ answer somewhere; a few readers kept private copies that disagreed with the shar
     parenthetical after the label is only an edition word (`ISSN (see pages) 1004-1028` is no
     label), `préISSN` and `foo_ISSN` are no label, a page range after an ISSN is no second
     ISSN (`ISSN 1932-6203, 1004-1028`), and a number running on (`1004-1028-5`, any dash) is
-    no ISSN, labelled or not. Reading is linear in the text (a long run of spaces after a
+    no ISSN, labelled or not. Spacing from PDF text (`ISSN:   0028-0836`, `ISSN (  Online )`)
+    is read. An ISSN the venue lists is not listed as passed over wherever it stood (an old
+    Elsevier DOI such as `10.1016/0140-6736(91)...` holds its journal's ISSN). Reading is
+    linear in the text (a long run of spaces after a
     label made it quadratic). About 1 in 11 page ranges
     (`1004-1028`) passes the ISSN check digit and was read as the journal's ISSN; no rule
     tells an unlabelled ISSN from a page range or an article number (two were tried in
@@ -94,7 +102,7 @@ answer somewhere; a few readers kept private copies that disagreed with the shar
   - `checkDOAJ('')` is `{ found: false, unavailable: true, reason: 'no_issn' }`: DOAJ was not
     asked, so `determineVerdict` says it could not be checked. Before, `{ found: false }` read
     as "Not found in ... DOAJ".
-  - The copyright pattern (`(c) 2019 Elsevier Ltd.`) gives the publisher, not the year.
+  - The copyright pattern (`© 2019 Elsevier Ltd.`) gives the publisher, not the year.
   - OpenAlex ISSNs go through `normalizeIssn`: the first valid ISSN of `issn_l` and the `issn`
     list, in the one form. Before, `issn_l` or the first listed ISSN was returned as written.
 - `isValidReference` accepts surnames with a capital inside (McDonald, O'Brien) or a lower-case

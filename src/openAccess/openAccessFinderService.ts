@@ -120,7 +120,7 @@ async function checkOpenAccessStatus(doi: string, creds?: MetadataCredentials): 
     const markup = typeof body === 'string'
       ? body.replace(/<!--[\s\S]*?(?:-->|$)/g, ' ').replace(/<(script|style)\b[\s\S]*?(?:<\/\1\s*>|$)/gi, ' ').toLowerCase().split(/\s+/).join(' ')
       : '';
-    const visible = markup.replace(/<[^>]*>/g, ' ').split(/\s+/).join(' ').trim();
+    const visible = markup.replace(/<[^<>]*>/g, ' ').split(/\s+/).join(' ').trim();
     const ownMiss = /^\s*text\/html\s*(?:;|$)/i.test(type) && markup.includes('<title>404 not found</title>')
       && markup.includes('<h1>not found</h1>')
       && visible === '404 not found not found the requested url was not found on the server. if you entered the url manually please check your spelling and try again.';

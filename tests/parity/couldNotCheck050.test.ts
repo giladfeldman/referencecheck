@@ -27,6 +27,7 @@ const lib: any = await import('../../src/index.js');
 const httpError = (status: number, data?: unknown) =>
   Object.assign(new Error(`Request failed with status code ${status}`), { isAxiosError: true, response: { status, data, headers: {} } });
 const HTML = '<!DOCTYPE html><html><body>Please sign in to the network</body></html>';
+const OWN_404 = '<!doctype html>\n<html lang=en>\n<title>404 Not Found</title>\n<h1>Not Found</h1>\n<p>The requested URL was not found on the server. If you entered the URL manually please check your spelling and try again.</p>\n';
 const ok = (data: unknown) => ({ status: 200, data, headers: {} });
 
 /** Route GETs by a substring of the URL; anything unrouted is a 404. */
@@ -130,7 +131,8 @@ describe('preprint', () => {
 describe('open access (Unpaywall)', () => {
   it.each([
     ['a 429', () => { throw httpError(429); }, 'rate_limited'],
-    ['a 404 (Unpaywall does not know the DOI)', () => { throw httpError(404, '<title>404 Not Found</title><p>The requested URL was not found on the server.</p>'); }, 'not_indexed'],
+    // Unpaywall's whole framework 404 page, served as text/html (0.7.0: anything less is no answer).
+    ['a 404 (Unpaywall does not know the DOI)', () => { const e: any = httpError(404, OWN_404); e.response.headers = { 'content-type': 'text/html; charset=utf-8' }; throw e; }, 'not_indexed'],
     ['a 200 HTML page', () => ok(HTML), 'malformed_response'],
     ['a record without is_oa', () => ok({ doi: DOI }), 'malformed_response'],
     ['a record of another DOI', () => ok({ doi: '10.9999/other', is_oa: false }), 'malformed_response'],

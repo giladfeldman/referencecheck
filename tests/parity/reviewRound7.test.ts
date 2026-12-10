@@ -95,11 +95,14 @@ describe('journal ISSN', () => {
     expect(m.issn).toBeUndefined();
     expect(m.issnRejected).toEqual(['1932-6204']);
   });
-  it('no Crossref ISSN: the first VALID candidate in the text', async () => {
+  // 0.7.0: the record is Nature, and 1932-6203 is another journal's ISSN (PLOS ONE). A text ISSN
+  // fills a Crossref venue only when the text confirms that journal, so it is listed, not taken.
+  it('no Crossref ISSN: a text ISSN that does not confirm the journal is listed, not taken', async () => {
     const c = msg();
     delete c.ISSN;
     const m = await meta(c, 'Smith (2015). X. J, 10, 1648-1655. ISSN 1932-6203.');
-    expect(m.issn).toBe('1932-6203');
+    expect(m.issn).toBeUndefined();
+    expect(m.issnTextRejected).toContain('1932-6203');
   });
 });
 
