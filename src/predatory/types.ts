@@ -50,7 +50,9 @@ export interface OpenAlexResult {
   eissn?: string;
   /** Every valid ISSN of the source, once each, in order (0.7.0). */
   issns?: string[];
-  /** Locations of the work passed over before the venue was found: a repository, an ebook platform, or nothing readable (0.7.0). */
+  /** The journal-name search found two or more journals of that name with no ISSN in common, and took none (0.7.0). */
+  ambiguous?: boolean;
+  /** Locations of the work passed over before the venue, or all of them when none is one: a repository, an ebook platform, or nothing readable (0.7.0). */
   locationsPassedOver?: number;
   url?: string;
   openalexId?: string;
@@ -80,9 +82,11 @@ export interface JournalMetadata {
    * another name, or does not confirm it (`"text: no ISSN in common"`, `"openalex doi record:
    * another name"`, `"text: does not confirm the journal"`), a name-search hit passed over
    * (`"openalex name search: another name"`, `"...: no ISSN in common"`, `"...: another
-   * publisher"`), or a reading cap reached (`"text: over 20 ISSN labels"`, `"text: over 10 ISSNs
-   * in a list"`). "No ISSN in common" is relative to the ISSNs held: a record listing only the
-   * print edition does not list the online one. Present only when something was passed over.
+   * publisher"`, `"...: more than one journal of that name"`), or a reading cap reached (`"text:
+   * over 20 ISSN labels"`, `"text: over 10 ISSNs in a list"`). "No ISSN in common" is relative to
+   * the ISSNs retained for this extraction, not every ISSN the journal has: a record listing only
+   * the print edition does not list the online one. OpenAlex locations skipped are counted in
+   * `OpenAlexResult.locationsPassedOver`, not here. Present only when something was passed over.
    */
   venuePassedOver?: string[];
   publisher?: string;

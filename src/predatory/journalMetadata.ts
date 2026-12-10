@@ -538,6 +538,7 @@ export async function extractJournalMetadata(reference: ReferenceInput, useOpenA
     try {
       const r = await searchOpenAlexByJournalName(out.journal, creds);
       if (r.unavailable) unavailableLookup(`journal: ${r.reason ?? 'unavailable'}`);
+      if (r.ambiguous) passOver('openalex name search: more than one journal of that name');
       if (r.found) {
         const hit: Venue = { journal: r.journalTitle || undefined, issns: readIssnList(r), publisher: r.publisher || undefined };
         // Journals can share a title. A publisher only the text gives must share a word with the

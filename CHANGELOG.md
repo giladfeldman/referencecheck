@@ -123,7 +123,11 @@ answer somewhere; a few readers kept private copies that disagreed with the shar
   its looser key equates: "Law Medicine" listed before "Law and Medicine" was taken for it and
   then refused, losing the ISSN. A "The" that opens or closes a name does not count: a citation
   of "Review of Economics and Statistics" again gets The Review of Economics and Statistics'
-  ISSN and publisher, which v0.6.0 found and earlier 0.7.0 work had refused.
+  ISSN and publisher, which v0.6.0 found and earlier 0.7.0 work had refused. Nor does a closing
+  "USA" ("Proceedings of the National Academy of Sciences, USA"), and "&amp;" reads as "&".
+  Two journals of the very same name with no ISSN in common ("Annals of Internal Medicine" and
+  another publisher's "The Annals of Internal Medicine") give no hit: the name cannot tell which
+  was meant, so neither ISSN is taken (`OpenAlexResult.ambiguous`).
 
 ## 0.6.0 — 2026-12-10
 

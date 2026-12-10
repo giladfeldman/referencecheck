@@ -1027,10 +1027,22 @@ describe('a leading The, same-name ties and real location lists (consult v0.7.0 
     expect(m).toMatchObject({ journal: 'Review of Economics and Statistics', issn: '0034-6535', publisher: 'The MIT Press' });
     expect(m.venuePassedOver).toBeUndefined();
   });
-  it('a search with The takes the first journal of that name, as before (Annals of Internal Medicine)', async () => {
+  it('two journals of the same name with no ISSN in common give no hit (Annals of Internal Medicine, round 10)', async () => {
     sources({ display_name: 'Annals of Internal Medicine', issn_l: '0003-4819', host_organization_name: 'American College of Physicians' },
       { display_name: 'The Annals of Internal Medicine', issn_l: '3064-6650', host_organization_name: 'Directive Publications' });
-    expect(await lib.searchOpenAlexByJournalName('The Annals of Internal Medicine')).toMatchObject({ found: true, issn: '0003-4819' });
+    expect(await lib.searchOpenAlexByJournalName('The Annals of Internal Medicine')).toEqual({ found: false, ambiguous: true });
+    const m = await lib.extractJournalMetadata({ id: 'berkman', raw_text: 'Berkman, N. D., et al. (2011). Low health literacy and health outcomes. Annals of Internal Medicine, 155(2), 97-107.', parsed_data: { source: 'Annals of Internal Medicine' } });
+    expect(m.issn).toBeUndefined();
+    expect(m.venuePassedOver).toEqual(['openalex name search: more than one journal of that name']);
+  });
+  it('control: two records of one journal sharing an ISSN are one hit, and a record with an ISSN beats a stub', async () => {
+    sources({ display_name: 'Annals of Internal Medicine' }, { display_name: 'Annals of Internal Medicine', issn_l: '0003-4819' }, { display_name: 'Annals of internal medicine', issn: ['0003-4819'] });
+    expect(await lib.searchOpenAlexByJournalName('Annals of Internal Medicine')).toMatchObject({ found: true, issn: '0003-4819' });
+  });
+  it('a closing USA does not count (PNAS in an APA reference list, round 10)', async () => {
+    sources({ display_name: 'Proceedings of the National Academy of Sciences', issn_l: '0027-8424', host_organization_name: 'National Academy of Sciences' });
+    const m = await lib.extractJournalMetadata({ id: 'pnas', raw_text: 'Kahneman, D., & Deaton, A. (2010). High income improves evaluation of life but not emotional well-being. Proceedings of the National Academy of Sciences, USA, 107, 16489-16493.', parsed_data: { source: 'Proceedings of the National Academy of Sciences, USA' } });
+    expect(m).toMatchObject({ issn: '0027-8424', publisher: 'National Academy of Sciences' });
   });
   it('a text eISSN the print-only deposit does not list is named as no ISSN in common (JAMA)', async () => {
     const jama = JSON.parse(readFileSync('tests/fixtures/crossref/retraction/jama-notice.json', 'utf8')).message;

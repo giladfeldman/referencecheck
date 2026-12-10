@@ -13,7 +13,7 @@ const NAMES = [
   'Proc Natl Acad Sci U S A', 'Proceedings of the National Academy of Sciences',
   'Journal of Personality & Social Psychology', 'Journal of Personality and Social Psychology',
   'Alpha Review', 'Alpha Reviews', 'Zeitschrift für Psychologie', 'Zeitschrift fur Psychologie',
-  'Harvard Data Science Review', 'Harvard data science review', 'The Review of Economics and Statistics', 'Review of Economics and Statistics', 'Journal of the Royal Society', 'Journal of Royal Society', 'Science & Education', 'Science',
+  'Harvard Data Science Review', 'Harvard data science review', 'The Review of Economics and Statistics', 'Review of Economics and Statistics', 'Journal of the Royal Society', 'Journal of Royal Society', 'Pediatric Blood &amp; Cancer', 'Pediatric Blood & Cancer', 'Pediatric Blood and Cancer', 'Proceedings of the National Academy of Sciences, USA', 'Proceedings of the National Academy of Sciences', 'Proceedings of the National Academy of Sciences (U.S.A.)', 'Science USA', 'Science & Education', 'Science',
 ];
 
 describe('journal name keys agree (v0.7.0 release review R1)', () => {
@@ -38,5 +38,10 @@ describe('journal name keys agree (v0.7.0 release review R1)', () => {
     expect(journalNameKey('The Review of Economics and Statistics')).toBe(journalNameKey('Review of Economics and Statistics'));
     expect(journalNameKey('Lancet, The')).toBe(journalNameKey('The Lancet'));
     expect(journalNameKey('Journal of the Royal Society')).not.toBe(journalNameKey('Journal of Royal Society'));
+  });
+  it('a closing USA after three words and an escaped &amp; do not count (consult round 10)', () => {
+    expect(journalNameKey('Proceedings of the National Academy of Sciences, USA')).toBe(journalNameKey('Proceedings of the National Academy of Sciences'));
+    expect(journalNameKey('Pediatric Blood &amp; Cancer')).toBe(journalNameKey('Pediatric Blood & Cancer'));
+    expect(journalNameKey('Science USA')).not.toBe(journalNameKey('Science'));
   });
 });

@@ -17,18 +17,22 @@ function unavailableResult(u: Unavailable): OpenAlexResult {
  * The key for "the same journal name" (0.7.0, review R1): case, accents and punctuation aside,
  * every word counts ("Law and Medicine" is not "Law Medicine"), except a "The" that opens or
  * closes the name: citations drop it ("Review of Economics and Statistics" for "The Review of
- * ...", "Lancet, The"; consult round 9). The one definition used both to pick a name-search hit
- * and to accept it in extractJournalMetadata.
+ * ...", "Lancet, The"; consult round 9), nor a closing "USA" after three or more words
+ * ("Proceedings of the National Academy of Sciences, USA", round 10). An HTML-escaped "&amp;"
+ * (Crossref titles carry some) reads as "&". The one definition used both to pick a name-search
+ * hit and to accept it in extractJournalMetadata.
  */
 export function journalNameKey(name: string): string {
-  return name.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
+  return name.replace(/&amp;/gi, '&').normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
     .replace(/&/g, ' and ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
-    .replace(/^the (?=\S)/, '').replace(/(?<=\S) the$/, '');
+    .replace(/^the (?=\S)/, '').replace(/(?<=\S) the$/, '')
+    .replace(/^((?:\S+ ){2,}\S+) (?:usa|u s a)$/, '$1');
 }
 
 /** Comparison key for a journal name: folded, with the connector words "and"/"the" dropped. */
 export function journalKey(name: string): string {
-  return foldForMatch(name).replace(/\b(?:and|the)\b/g, ' ').replace(/\s+/g, ' ').trim();
+  return foldForMatch(name.replace(/&amp;/gi, '&')).replace(/\b(?:and|the)\b/g, ' ').replace(/\s+/g, ' ').trim()
+    .replace(/^((?:\S+ ){2,}\S+) (?:usa|u s a)$/, '$1');
 }
 
 /**
@@ -112,8 +116,18 @@ export async function searchOpenAlexByJournalName(journalName: string, creds?: M
       // A hit with the very same name (every word counting) comes first: the looser key below
       // drops "and"/"the", so "Law Medicine" listed before "Law and Medicine" was taken for it
       // and then refused by extractJournalMetadata (review R1).
-      const sameName = results.find((s) => (!s.type || s.type === 'journal')
+      const same = results.filter((s) => (!s.type || s.type === 'journal')
         && typeof s.display_name === 'string' && journalNameKey(s.display_name) === journalNameKey(journalName));
+      // OpenAlex holds journals that share a name ("Annals of Internal Medicine", American College
+      // of Physicians, ISSN 0003-4819, and "The Annals of Internal Medicine", another publisher,
+      // 3064-6650). Two of them with no ISSN in common: the name cannot tell which was meant, so
+      // neither is taken (consult round 10). One with an ISSN is taken before a record with none.
+      const issnsOf = (s: OpenAlexSource) => readIssns(s.issn_l, s.issn).issns ?? [];
+      const withIssn = same.filter((s) => issnsOf(s).length > 0);
+      if (withIssn.some((a) => withIssn.some((b) => !issnsOf(a).some((x) => issnsOf(b).includes(x))))) {
+        return { found: false, ambiguous: true };
+      }
+      const sameName = withIssn[0] ?? same[0];
       if (sameName) { bestMatch = sameName; bestScore = 100; }
 
       for (const source of sameName ? [] : results) {
