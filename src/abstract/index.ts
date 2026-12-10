@@ -20,7 +20,7 @@ import type { MetadataCredentials } from '../http/credentials.js';
 import { doiForLookup } from '../doi/shortDoi.js';
 import { DEFAULT_POLITE_EMAIL } from '../http/credentials.js';
 import { DOI_SHAPE, doiIdentityKey } from '../util/normalize.js';
-import { europePmcDoiQuery } from '../util/unavailable.js';
+import { europePmcDoiQuery, expect200 } from '../util/unavailable.js';
 
 /** Shortest text accepted as an abstract; shorter is usually a title echo or a stub. */
 export const MIN_ABSTRACT_CHARS = 200;
@@ -99,6 +99,7 @@ function isOwnMiss(url: string, body: unknown): boolean {
 export const axiosJsonGet: JsonGet = async (url, headers) => {
   try {
     const r = await axios.get(url, { headers, timeout: 20000 });
+    expect200(r);
     // Only a 404 means "no record". A 200 with an empty body is a failure, not absence.
     if (r.data === null || r.data === undefined || r.data === '') throw new Error(`empty 200 body from ${new URL(url).host}`);
     return r.data;
@@ -278,9 +279,14 @@ const SOURCE_FNS: Record<AbstractSource, SourceFn> = {
     // name another DOI are no answer about this one (before 0.5.0 they read as not_found).
     const matching = list.filter((x: any) => sameDoi(x?.doi, doi));
     if (matching.length === 0) throw new Error('europepmc: hits name only another DOI');
-    const r = matching.find((x: any) => typeof x?.abstractText === 'string' && x.abstractText.trim()) ?? matching[0];
+    // The hit whose abstract is usable, else the longest one: a DOI can have several records
+    // (a preprint and the article), and a short first one ("Erratum.") used to hide a usable
+    // second one (0.7.0, d-8600d9).
+    const textOf = (x: any) => (typeof x?.abstractText === 'string' ? cleanAbstractMarkup(x.abstractText).trim() : '');
+    const r = matching.find((x: any) => textOf(x).length >= MIN_ABSTRACT_CHARS)
+      ?? matching.reduce((best: any, x: any) => (textOf(x).length > textOf(best).length ? x : best), matching[0]);
     const year = parseInt(r.pubYear, 10);
-    return { abstract: r.abstractText ? cleanAbstractMarkup(String(r.abstractText)) : null,
+    return { abstract: textOf(r) || null,
       title: r.title ?? null, year: Number.isInteger(year) ? year : null };
   },
 };

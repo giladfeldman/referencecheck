@@ -114,17 +114,23 @@
 import axios from 'axios';
 import { crossrefGet } from '../http/crossref.js';
 import type { MetadataCredentials } from '../http/credentials.js';
-import { cleanDoiInput, DOI_SHAPE, doiIdentityKey, formatDateParts, formatRawDateParts } from '../util/normalize.js';
+import { cleanDoiInput, DOI_SHAPE, doiIdentityKey, formatDateParts, formatRawDateParts, isCalendarDate } from '../util/normalize.js';
 import { isShortFormDoi } from '../doi/doiShape.js';
 import { doiForLookup, doiResolverLink } from '../doi/shortDoi.js';
 import { DEFAULT_POLITE_EMAIL } from '../http/credentials.js';
 import { log } from '../util/log.js';
-import { isJsonObject } from '../util/unavailable.js';
+import { codeFault, isJsonObject } from '../util/unavailable.js';
 
 export type RetractionUnavailableReason =
   | 'rate_limited'
+  /** A fault in this library or its setup, never the network (0.7.0). */
+  | 'internal_error'
   | 'timeout'
   | 'server_error'
+  /** Any other status, or a 404 that is not the source answering (0.7.0: was server_error). */
+  | 'http_error'
+  /** A 200 whose body is not this source's answer about this DOI (0.7.0: was server_error). */
+  | 'malformed_response'
   | 'network'
   /** The source has no record of this DOI at all, so it could not answer. */
   | 'not_indexed'
@@ -406,7 +412,7 @@ function classifyRequestFailure(
     if (source === 'openretractions') {
       const body = error?.response?.data;
       if (!body || typeof body !== 'object' || Array.isArray(body)) {
-        return { source, reason: 'server_error', detail: '404 without a JSON body' };
+        return { source, reason: 'http_error', detail: '404 without a JSON body' };
       }
       // Only a body that answers about a work is the API's "not in this index": one with a
       // boolean `retracted` or naming a DOI. A gateway's own JSON 404 ({"message": "Route not
@@ -417,10 +423,10 @@ function classifyRequestFailure(
       // says nothing, and one naming another DOI is about another work: none is an answer.
       if (body.retracted !== false) {
         const said = [body.message, body.error].filter((x) => typeof x === 'string').join(' ');
-        return { source, reason: 'server_error', detail: `404 that does not answer "not retracted": ${said.slice(0, 80)}` };
+        return { source, reason: 'http_error', detail: `404 that does not answer "not retracted": ${said.slice(0, 80)}` };
       }
       if (body.doi !== undefined && body.doi !== null && (typeof body.doi !== 'string' || !doi || !sameDoiLoose(body.doi, doi))) {
-        return { source, reason: 'server_error', detail: `404 about another DOI (${String(body.doi).slice(0, 80)})` };
+        return { source, reason: 'http_error', detail: `404 about another DOI (${String(body.doi).slice(0, 80)})` };
       }
       return null;
     }
@@ -430,6 +436,11 @@ function classifyRequestFailure(
   if (typeof status === 'number' && status >= 500) {
     return { source, reason: 'server_error', detail: String(status) };
   }
+  // Any other status (400, 401, 403, a 206 from expect200): the source answered and refused.
+  // Before 0.7.0 it fell through to `network`.
+  if (typeof status === 'number') return { source, reason: 'http_error', detail: String(status) };
+  const fault = typeof status === 'number' ? null : codeFault(error);
+  if (fault) return { source, reason: 'internal_error', detail: fault };
   const code = error?.code;
   if (code === 'ECONNABORTED' || /timeout/i.test(String(error?.message ?? ''))) {
     return { source, reason: 'timeout' };
@@ -502,6 +513,14 @@ function relationDate(relation: any): string | undefined {
   for (const f of fields) {
     const parts = f?.['date-parts']?.[0];
     const valid = Array.isArray(parts) ? datePartsToString({ 'date-parts': [parts] }) : null;
+    if (valid && valid.length < 10) {
+      // Parts giving only the year or month yield to the same field's date-time when its day
+      // lies inside them (0.7.0, d-afd1d7; the rule noticeDay follows).
+      const dt = f?.['date-time'];
+      const day = typeof dt === 'string' && /T\d/u.test(dt) ? parsePartialDate(dt) : null;
+      const dayText = day && day.d !== undefined ? formatPartialDate(day) : undefined;
+      if (dayText && dayText.startsWith(`${valid}-`)) return dayText;
+    }
     if (valid) return valid;
   }
   for (const f of fields) {
@@ -702,17 +721,10 @@ interface PartialDate {
   d?: number;
 }
 
-const DAYS_IN_MONTH = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-
 function validPartialDate(y: number, m?: number, d?: number): PartialDate | null {
-  if (!Number.isInteger(y) || y < 1000 || y > 9999) return null;
-  if (m === undefined) return { y };
-  if (!Number.isInteger(m) || m < 1 || m > 12) return null;
-  if (d === undefined) return { y, m };
-  const leap = (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
-  const max = m === 2 && !leap ? 28 : DAYS_IN_MONTH[m - 1];
-  if (!Number.isInteger(d) || d < 1 || d > max) return null;
-  return { y, m, d };
+  // The shared calendar check (0.7.0, d-4dcd8d: this was a copy of it).
+  if (!isCalendarDate(y, m, d)) return null;
+  return m === undefined ? { y } : d === undefined ? { y, m } : { y, m, d };
 }
 
 /**
@@ -739,14 +751,9 @@ function parsePartialDate(value: unknown): PartialDate | null {
 
 /** Crossref `date-parts` → `YYYY[-MM[-DD]]`, or null when it is not a real date. */
 function datePartsToString(field: any): string | null {
-  const parts = field?.['date-parts']?.[0];
-  if (!Array.isArray(parts) || parts.length === 0) return null;
-  const [y, m, d] = parts;
-  // A day with no month ([[2022, null, 42]]) is not a date: before 0.5.0 it read as "2022" (Sol D3).
-  if (m == null && d != null) return null;
-  const valid = validPartialDate(y, m ?? undefined, m == null ? undefined : d ?? undefined);
-  if (!valid) return null;
-  return formatPartialDate(valid);
+  // The shared reader (0.7.0, d-4dcd8d): a day with no month ([[2022, null, 42]]) is no date
+  // (Sol D3), and digit-text parts read as numbers, as everywhere else.
+  return formatDateParts(field?.['date-parts']?.[0]) ?? null;
 }
 
 /**
@@ -816,7 +823,7 @@ export async function resolveCitingPublicationDate(
     if (res?.status !== 200 || !isWorkRecordFor(message, clean)) {
       return {
         unavailable: {
-          reason: 'server_error',
+          reason: res?.status === 200 ? 'malformed_response' : 'http_error',
           detail: res?.status === 200 ? '200 without a work record of this DOI' : String(res?.status),
         },
       };
@@ -1384,7 +1391,7 @@ async function lookupRetraction(
       } else {
         sourcesUnavailable.push({
           source: 'openretractions',
-          reason: 'server_error',
+          reason: response.status !== 200 ? 'http_error' : 'malformed_response',
           detail: response.status !== 200 ? String(response.status)
             : aboutAnother ? `200 about another DOI (${String(body.doi).slice(0, 80)})` : '200 without a JSON retraction answer',
         });
@@ -1426,19 +1433,19 @@ async function lookupRetraction(
         // A 200 whose body is no work record (a captive portal's HTML, an empty
         // body, a list, a record without a DOI) is not Crossref's answer: before,
         // `?? {}` read it as a work with no retraction, so it counted as checked-clean.
-        sourcesUnavailable.push({ source: 'crossref', reason: 'server_error', detail: '200 without a work record' });
+        sourcesUnavailable.push({ source: 'crossref', reason: 'malformed_response', detail: '200 without a work record' });
       } else if (crossrefResponse.status === 200 && isShortFormDoi(cleanDOI)) {
         // A shortDOI cannot be matched against the record: it could be another work's
         // (consult 2026-12-09). No answer until the shortDOI is expanded.
         sourcesUnavailable.push({ source: 'crossref', ...shortUnavailable });
       } else if (crossrefResponse.status === 200 && !isWorkRecordFor(message, cleanDOI)) {
         // Another work's record says nothing about this one (Sol B1).
-        sourcesUnavailable.push({ source: 'crossref', reason: 'server_error', detail: `200 with the record of another DOI (${String(message.DOI).slice(0, 80)})` });
+        sourcesUnavailable.push({ source: 'crossref', reason: 'malformed_response', detail: `200 with the record of another DOI (${String(message.DOI).slice(0, 80)})` });
       } else if (crossrefResponse.status === 200 && message['updated-by'] != null && !Array.isArray(message['updated-by'])) {
         // A present `updated-by` that is not a list cannot be read; before 0.5.0 it read as
         // "no notices" and the work as clean (Sol B4). The title marker is still read: it does
         // not depend on that field (review round 3).
-        sourcesUnavailable.push({ source: 'crossref', reason: 'server_error', detail: '200 with an updated-by that is not a list' });
+        sourcesUnavailable.push({ source: 'crossref', reason: 'malformed_response', detail: '200 with an updated-by that is not a list' });
         const titleMarker = findTitleMarker(message);
         if (titleMarker) {
           return {
@@ -1537,7 +1544,7 @@ async function lookupRetraction(
           && ((typeof u.type === 'string' && u.type.trim() !== '') || (typeof u.label === 'string' && u.label.trim() !== ''));
         if (Array.isArray(entries) && !entries.every(saysSomething)) {
           sourcesChecked.splice(sourcesChecked.indexOf('crossref'), 1);
-          sourcesUnavailable.push({ source: 'crossref', reason: 'server_error', detail: '200 with an updated-by entry that is not a record' });
+          sourcesUnavailable.push({ source: 'crossref', reason: 'malformed_response', detail: '200 with an updated-by entry that is not a record' });
         }
       } else {
         // Unreachable while `crossrefGet` uses axios's default validateStatus,
@@ -1546,7 +1553,7 @@ async function lookupRetraction(
         // false clean gets back in.
         sourcesUnavailable.push({
           source: 'crossref',
-          reason: 'server_error',
+          reason: 'http_error',
           detail: String(crossrefResponse.status),
         });
       }

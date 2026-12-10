@@ -59,7 +59,7 @@ const bothClean = () => {
   crossrefGetMock.mockImplementation(async (url: string) => ({
     data: { message: { DOI: decodeURIComponent(url.split('/works/')[1] ?? ''), type: 'journal-article' } },
   }));
-  axiosGetMock.mockResolvedValue({ data: { resultList: { result: [] } } });
+  axiosGetMock.mockResolvedValue({ status: 200, data: { resultList: { result: [] } } });
 };
 
 beforeEach(() => {
@@ -81,7 +81,7 @@ describe('a source that answered is not the same as a source that did not', () =
   it('a Crossref 429 makes the result INCOMPLETE, not clean', async () => {
     // THE defect. Pre-fix this returned [] and the caller reported "no concerns".
     crossrefGetMock.mockRejectedValue(httpError(429));
-    axiosGetMock.mockResolvedValue({ data: { resultList: { result: [] } } });
+    axiosGetMock.mockResolvedValue({ status: 200, data: { resultList: { result: [] } } });
 
     const r = await checkReferenceForEOCDetailed(REF);
 
@@ -98,7 +98,7 @@ describe('a source that answered is not the same as a source that did not', () =
   // no hit IS an answer.
   it('a Crossref 404 is not_indexed; an empty Europe PMC search is clean', async () => {
     crossrefGetMock.mockRejectedValue(httpError(404));
-    axiosGetMock.mockResolvedValue({ data: { resultList: { result: [] } } });
+    axiosGetMock.mockResolvedValue({ status: 200, data: { resultList: { result: [] } } });
 
     const r = await checkReferenceForEOCDetailed(REF);
 
@@ -118,7 +118,7 @@ describe('a source that answered is not the same as a source that did not', () =
       crossrefGetMock.mockReset();
       axiosGetMock.mockReset();
       crossrefGetMock.mockRejectedValue(err);
-      axiosGetMock.mockResolvedValue({ data: { resultList: { result: [] } } });
+      axiosGetMock.mockResolvedValue({ status: 200, data: { resultList: { result: [] } } });
 
       const r = await checkReferenceForEOCDetailed(REF);
       expect(r.complete).toBe(false);
@@ -128,7 +128,7 @@ describe('a source that answered is not the same as a source that did not', () =
 
   it('a non-axios throw is unavailable, never clean', async () => {
     crossrefGetMock.mockRejectedValue(new Error('boom'));
-    axiosGetMock.mockResolvedValue({ data: { resultList: { result: [] } } });
+    axiosGetMock.mockResolvedValue({ status: 200, data: { resultList: { result: [] } } });
 
     const r = await checkReferenceForEOCDetailed(REF);
     expect(r.complete).toBe(false);
@@ -152,7 +152,7 @@ describe('findings still surface, and still surface while a sibling source is do
   // they passed over a check that could never fire.
   it('returns the Crossref expression-of-concern issue', async () => {
     crossrefGetMock.mockResolvedValue({ data: fixture('crossref/eoc-publisher.json') });
-    axiosGetMock.mockResolvedValue({ data: fixture('europepmc/not-found.json') });
+    axiosGetMock.mockResolvedValue({ status: 200, data: fixture('europepmc/not-found.json') });
 
     const r = await checkReferenceForEOCDetailed({ ...REF, doi: '10.1016/j.lungcan.2003.10.006' });
     expect(r.complete).toBe(true);
@@ -163,7 +163,7 @@ describe('findings still surface, and still surface while a sibling source is do
   it('a PubMed finding survives a Crossref outage, and the result stays incomplete', async () => {
     // Both facts matter: the finding is real AND the coverage is partial.
     crossrefGetMock.mockRejectedValue(httpError(429));
-    axiosGetMock.mockResolvedValue({ data: fixture('europepmc/eoc-in.json') });
+    axiosGetMock.mockResolvedValue({ status: 200, data: fixture('europepmc/eoc-in.json') });
 
     const r = await checkReferenceForEOCDetailed({ ...REF, doi: '10.1371/journal.pone.0061107' });
     expect(r.issues.map(i => i.code)).toEqual(['EOC_PUBMED']);
@@ -191,6 +191,7 @@ describe('back-compatibility and scope', () => {
     expect(crossrefGetMock).toHaveBeenCalledWith(
       expect.stringContaining('10.9000%2Fzzz'),
       expect.anything(),
+      undefined, // no creds given (0.7.0: the caller's creds are passed on)
     );
   });
 });

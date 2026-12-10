@@ -17,7 +17,9 @@ export type UnavailableReason =
   | 'http_error'
   | 'network'
   /** A 200 whose body is not the source's answer (HTML, an empty body, a record of another work). */
-  | 'malformed_response';
+  | 'malformed_response'
+  /** A fault in this library or its setup (a TypeError while building or reading the request), never the network. */
+  | 'internal_error';
 
 export interface Unavailable {
   reason: UnavailableReason;
@@ -50,9 +52,38 @@ export function classifyRequestError(
   if (status === 429) return { reason: 'rate_limited', detail: '429' };
   if (typeof status === 'number' && status >= 500) return { reason: 'server_error', detail: String(status) };
   if (typeof status === 'number') return { reason: 'http_error', detail: String(status) };
+  const fault = codeFault(error);
+  if (fault) return { reason: 'internal_error', detail: fault };
   const message = typeof err?.message === 'string' ? err.message : String(error);
   if (err?.code === 'ECONNABORTED' || err?.code === 'ETIMEDOUT' || /timeout/i.test(message)) return { reason: 'timeout' };
   return { reason: 'network', detail: typeof err?.code === 'string' ? err.code : message };
+}
+
+/**
+ * A fault in our own code, not the network: a TypeError, ReferenceError, RangeError or
+ * SyntaxError that is not a request error. A TypeError with a `cause` is how fetch reports a
+ * network failure, so it is not a code fault. Returns "<name>: <message>", or null.
+ * (0.7.0, d-f499ed: such a fault read as `network`, hiding a bug behind "source unreachable".)
+ */
+export function codeFault(error: unknown): string | null {
+  const err = error as any;
+  if (!err || err.isAxiosError || err.response || err.cause !== undefined) return null;
+  const isFault = error instanceof TypeError || error instanceof ReferenceError || error instanceof RangeError || error instanceof SyntaxError;
+  return isFault ? `${err.name}: ${String(err.message).slice(0, 120)}` : null;
+}
+
+/**
+ * Only a 200 carries a whole answer. Throws a request-shaped error for any other status that
+ * reached the caller (a 206 partial answer, a 203, a 204), so the caller's error path reports it
+ * as `http_error` instead of reading part of a body as the answer (0.7.0, d-e1d716).
+ */
+export function expect200<T extends { status?: number; data?: unknown }>(response: T): T {
+  const status = response?.status;
+  if (status === 200) return response;
+  throw Object.assign(new Error(`Request answered with status ${String(status)}, not 200`), {
+    isAxiosError: true,
+    response: { status, data: response?.data, headers: {} },
+  });
 }
 
 /**

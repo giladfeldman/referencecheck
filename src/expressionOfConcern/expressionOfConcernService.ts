@@ -23,13 +23,14 @@
  */
 
 import type { ReferenceInput } from '../types.js';
+import type { MetadataCredentials } from '../http/credentials.js';
 import { referenceDoi, referenceDoiRejected } from '../doi/doiShape.js';
 import { doiForLookup, NO_DOI_READ } from '../doi/shortDoi.js';
 import axios, { AxiosError } from 'axios';
 import { crossrefGet } from '../http/crossref.js';
-import { cleanDoiInput, doiIdentityKey, noticeDay } from '../util/normalize.js';
+import { cleanDoiInput, compareNoticeDays, doiIdentityKey, noticeDay } from '../util/normalize.js';
 import { sameDoi } from '../abstract/index.js';
-import { europePmcDoiQuery, isJsonObject, readRecords } from '../util/unavailable.js';
+import { codeFault, europePmcDoiQuery, expect200, isJsonObject, readRecords } from '../util/unavailable.js';
 import { log } from '../util/log.js';
 
 export interface ExpressionOfConcernIssue {
@@ -52,6 +53,8 @@ export interface ExpressionOfConcernIssue {
 /** Why a source could not answer. Every value here means "we do not know". */
 export type EocUnavailableReason =
   | 'rate_limited' | 'timeout' | 'server_error' | 'network' | 'malformed_response'
+  /** A fault in this library or its setup, never the network (0.7.0). */
+  | 'internal_error'
   /** Any other HTTP status, a search route's 404 included (a search answers "none" with an empty list). */
   | 'http_error'
   /** Crossref has no record of this DOI (a DataCite or Zenodo DOI, or a typo): no answer about the paper. */
@@ -117,6 +120,8 @@ function classifyEocError(error: unknown, on404: 'not_indexed' | 'http_error' = 
     }
     return { status: 'unavailable', reason: 'network', detail: err.code ?? err.message };
   }
+  const fault = codeFault(error);
+  if (fault) return { status: 'unavailable', reason: 'internal_error', detail: fault };
   const message = error instanceof Error ? error.message : String(error);
   if (/timeout/i.test(message)) return { status: 'unavailable', reason: 'timeout' };
   return { status: 'unavailable', reason: 'network', detail: message };
@@ -135,11 +140,11 @@ const malformed = (detail: string): EocSourceOutcome => ({ status: 'unavailable'
  * filter as `relation-type-not-valid`) and no such field, so the check never fired.
  * A 200 whose body has no work record is `malformed_response`, never `clean`.
  */
-async function checkCrossrefForEOC(doi: string): Promise<EocSourceOutcome> {
+async function checkCrossrefForEOC(doi: string, creds?: MetadataCredentials): Promise<EocSourceOutcome> {
   try {
     const response = await crossrefGet(`https://api.crossref.org/works/${encodeURIComponent(doi)}`, {
       timeout: 5000,
-    });
+    }, creds);
 
     const data = response.data?.message;
     if (!data || typeof data !== 'object' || Array.isArray(data)) {
@@ -165,7 +170,7 @@ async function checkCrossrefForEOC(doi: string): Promise<EocSourceOutcome> {
     const dates = eocs
       .map((u) => noticeDay(u.updated))
       .filter((d): d is string => !!d)
-      .sort();
+      .sort(compareNoticeDays);
     // Cleaned, and one per DOI however it is written (review round 9).
     const noticeByKey = new Map<string, string>();
     for (const u of eocs) {
@@ -232,6 +237,7 @@ async function checkPubmedForEOC(doi: string): Promise<EocSourceOutcome> {
       // which lacks the field, took under 1.5 s). 5 s made this source time out.
       timeout: 15000,
     });
+    expect200(response);
 
     const results = response.data?.resultList?.result;
     if (!Array.isArray(results)) return malformed('Europe PMC 200 without a result list');
@@ -293,7 +299,7 @@ async function checkPubmedForEOC(doi: string): Promise<EocSourceOutcome> {
  * was listed here until 0.5.0: it performed no lookup and always answered `clean`, so it was
  * named in `sourcesChecked` without having checked anything. It is removed, not stubbed.
  */
-const SOURCES: Array<{ name: string; check: (doi: string) => Promise<EocSourceOutcome> }> = [
+const SOURCES: Array<{ name: string; check: (doi: string, creds?: MetadataCredentials) => Promise<EocSourceOutcome> }> = [
   { name: 'CrossRef', check: checkCrossrefForEOC },
   { name: 'PubMed', check: checkPubmedForEOC },
 ];
@@ -307,7 +313,8 @@ const SOURCES: Array<{ name: string; check: (doi: string) => Promise<EocSourceOu
  * this signature can say so.
  */
 export async function checkReferenceForEOCDetailed(
-  reference: ReferenceInput
+  reference: ReferenceInput,
+  creds?: MetadataCredentials,
 ): Promise<EocReferenceResult> {
   const written = referenceDoi(reference);
 
@@ -323,7 +330,7 @@ export async function checkReferenceForEOCDetailed(
   }
   // A shortDOI (`10/abc`) is expanded through doi.org first (0.6.0): a source's record could
   // otherwise be another work's. One that cannot be expanded gets no answer from any source.
-  const { doi, unexpanded } = await doiForLookup(written);
+  const { doi, unexpanded } = await doiForLookup(written, creds);
   if (unexpanded) {
     return {
       issues: [], sourcesChecked: [], complete: false,
@@ -333,7 +340,7 @@ export async function checkReferenceForEOCDetailed(
 
   const outcomes = await Promise.all(SOURCES.map(async (s) => {
     try {
-      return { name: s.name, outcome: await s.check(doi) };
+      return { name: s.name, outcome: await s.check(doi, creds) };
     } catch (error) {
       // A source function should never throw — it classifies its own errors. If
       // one ever does, that is still "we did not get an answer", not "clean".
@@ -371,9 +378,10 @@ export async function checkReferenceForEOCDetailed(
  * does not matter.
  */
 export async function checkReferenceForEOC(
-  reference: ReferenceInput
+  reference: ReferenceInput,
+  creds?: MetadataCredentials,
 ): Promise<ExpressionOfConcernIssue[]> {
-  return (await checkReferenceForEOCDetailed(reference)).issues;
+  return (await checkReferenceForEOCDetailed(reference, creds)).issues;
 }
 
 /**

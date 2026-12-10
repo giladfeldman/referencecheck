@@ -130,7 +130,7 @@ describe('preprint', () => {
 describe('open access (Unpaywall)', () => {
   it.each([
     ['a 429', () => { throw httpError(429); }, 'rate_limited'],
-    ['a 404 (Unpaywall does not know the DOI)', () => { throw httpError(404); }, 'not_indexed'],
+    ['a 404 (Unpaywall does not know the DOI)', () => { throw httpError(404, '<title>404 Not Found</title><p>The requested URL was not found on the server.</p>'); }, 'not_indexed'],
     ['a 200 HTML page', () => ok(HTML), 'malformed_response'],
     ['a record without is_oa', () => ok({ doi: DOI }), 'malformed_response'],
     ['a record of another DOI', () => ok({ doi: '10.9999/other', is_oa: false }), 'malformed_response'],

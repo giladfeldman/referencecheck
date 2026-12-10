@@ -1,0 +1,460 @@
+/**
+ * 0.7.0 (debt batch 3a), part 1. Two classes, one block per member.
+ *
+ * d-e1d716: "a 2xx other than 200 read as a full answer". A 206 (partial content) carries part
+ * of a body; every source read it as the complete answer. Members: every request that reads a
+ * body (crossrefGet callers and direct requests). Each mock returns a body that would be a
+ * clean answer at 200, so only the status can make it could-not-check.
+ *
+ * d-f499ed: "a fault in our own code reported as a network failure". A TypeError thrown while
+ * building or reading a request is not the network; it is reported as `internal_error`. A
+ * TypeError with a `cause` (how fetch reports a network failure) stays `network` (control).
+ * Members: every request-error classifier (shared, expression of concern, retraction, DOAJ).
+ */
+import { describe, it, expect, jest, beforeEach } from '@jest/globals';
+
+const axiosGetMock: any = jest.fn<any>();
+const axiosPostMock: any = jest.fn<any>();
+const axiosHeadMock: any = jest.fn<any>();
+jest.unstable_mockModule('axios', () => {
+  const isAxiosError = (e: any) => !!e?.isAxiosError;
+  const api = { get: axiosGetMock, head: axiosHeadMock, post: axiosPostMock, isAxiosError };
+  return { default: api, ...api };
+});
+const lib: any = await import('../../src/index.js');
+
+const ok = (data: unknown) => ({ status: 200, data, headers: {} });
+const partial = (data: unknown) => ({ status: 206, data, headers: {} });
+function route(table: Array<[string, () => any]>) {
+  axiosGetMock.mockImplementation(async (url: string) => {
+    for (const [part, fn] of table) if (url.includes(part)) return fn();
+    throw Object.assign(new Error('404'), { isAxiosError: true, response: { status: 404, data: {}, headers: {} } });
+  });
+}
+const DOI = '10.1234/abc';
+const ref = () => ({ id: 'r1', raw_text: 'Smith, J. (2020). A work.', doi: DOI });
+const codeFault = () => { throw new TypeError("Cannot read properties of undefined (reading 'x')"); };
+const fetchFault = () => { throw Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error('getaddrinfo ENOTFOUND'), { code: 'ENOTFOUND' }) }); };
+
+beforeEach(() => {
+  axiosGetMock.mockReset();
+  axiosPostMock.mockReset();
+  axiosHeadMock.mockReset();
+  axiosPostMock.mockRejectedValue(new Error('no post'));
+  axiosHeadMock.mockRejectedValue(new Error('no head'));
+  lib.clearShortDoiCache?.();
+});
+
+describe('a 206 is could-not-check, never the answer (d-e1d716)', () => {
+  it('expression of concern: Crossref 206', async () => {
+    route([['api.crossref.org', () => partial({ message: { DOI } })], ['europepmc', () => ok({ resultList: { result: [] } })]]);
+    expect(await lib.checkReferenceForEOCDetailed(ref())).toMatchObject({ complete: false });
+  });
+  it('expression of concern: Europe PMC 206', async () => {
+    route([['api.crossref.org', () => ok({ message: { DOI } })], ['europepmc', () => partial({ resultList: { result: [] } })]]);
+    expect(await lib.checkReferenceForEOCDetailed(ref())).toMatchObject({ complete: false });
+  });
+  it('replies: Crossref 206', async () => {
+    route([['api.crossref.org', () => partial({ message: { DOI, relation: {} } })]]);
+    expect(await lib.checkReferenceForRepliesDetailed(ref())).toMatchObject({ complete: false });
+  });
+  it('preprint: Crossref 206', async () => {
+    route([['api.crossref.org', () => partial({ message: { DOI, type: 'journal-article' } })]]);
+    expect(await lib.checkReferenceForPreprintDetailed(ref())).toMatchObject({ complete: false });
+  });
+  it('open access: Unpaywall 206', async () => {
+    route([['api.unpaywall.org', () => partial({ doi: DOI, is_oa: false })]]);
+    expect(await lib.checkReferenceForOpenAccessDetailed(ref())).toMatchObject({ complete: false, unavailable: { reason: 'http_error', detail: '206' } });
+  });
+  it('OpenCitations count: 206 (control, already checked)', async () => {
+    route([['opencitations', () => partial([])]]);
+    expect(await lib.getCitationCountDetailed(DOI)).toMatchObject({ complete: false });
+  });
+  it('OpenAlex journal search: 206', async () => {
+    route([['api.openalex.org', () => partial({ results: [] })]]);
+    expect(await lib.searchOpenAlexByJournalName('Journal of Things')).toMatchObject({ found: false, unavailable: true });
+  });
+  it('OpenAlex DOI: 206', async () => {
+    route([['api.openalex.org', () => partial({ doi: `https://doi.org/${DOI}`, primary_location: { source: { display_name: 'J' } } })]]);
+    expect(await lib.resolveOpenAlexByDOI(DOI)).toMatchObject({ found: false, unavailable: true });
+  });
+  it('DOAJ: 206', async () => {
+    route([['doaj.org', () => partial({ results: [] })]]);
+    expect(await lib.checkDOAJ('1932-6203')).toMatchObject({ found: false, unavailable: true });
+  });
+  it('validateDOI: Crossref 206 does not make the DOI valid', async () => {
+    route([['api.crossref.org', () => partial({ message: { DOI: '10.1234/vd206', title: ['x'] } })]]);
+    const r = await lib.validateDOI('10.1234/vd206');
+    expect(r.valid).not.toBe(true);
+  });
+  it('retraction: Crossref 206', async () => {
+    route([['api.crossref.org/works/', () => partial({ message: { DOI } })]]);
+    const d = await lib.checkRetractionDetailed(DOI, { sources: ['crossref'] });
+    expect(d.sourcesUnavailable.map((s: any) => s.source)).toContain('crossref');
+  });
+  it('retraction: OpenRetractions 206', async () => {
+    route([['openretractions', () => partial({ doi: DOI, retracted: false })]]);
+    const d = await lib.checkRetractionDetailed(DOI, { sources: ['openretractions'] });
+    expect(d.sourcesUnavailable.map((s: any) => s.source)).toContain('openretractions');
+  });
+  it('citing paper date: Crossref 206 gives no date', async () => {
+    route([['api.crossref.org/works/', () => partial({ message: { DOI: '10.5555/citing', published: { 'date-parts': [[2020, 1, 1]] } } })]]);
+    const c = await lib.resolveCitingPublicationDate('10.5555/citing');
+    expect(JSON.stringify(c)).not.toContain('2020');
+  });
+  it('abstract: a 206 from every source gives no abstract', async () => {
+    const text = 'A long enough abstract about priming effects in people. '.repeat(6);
+    route([['', () => partial({ message: { DOI, abstract: `<jats:p>${text}</jats:p>` }, abstract: text, resultList: { result: [{ doi: DOI, abstractText: text }] } })]]);
+    const r = await lib.fetchAbstract(DOI);
+    expect(r.abstract).toBeNull();
+  });
+  it('DOI search: a Crossref 206 search answer finds nothing', async () => {
+    route([['api.crossref.org', () => partial({ message: { items: [{ DOI: '10.1000/found', score: 90, title: [], author: [{ family: 'Smith' }], published: { 'date-parts': [[2020]] } }] } })]]);
+    const r = await lib.findDOIFromReference('Smith, J. (2020). A work. Journal, 1, 1-2.');
+    expect(r?.doi).not.toBe('10.1000/found');
+  });
+  it('control: the same answers at 200 are read', async () => {
+    route([['api.unpaywall.org', () => ok({ doi: DOI, is_oa: false })]]);
+    expect(await lib.checkReferenceForOpenAccessDetailed(ref())).toEqual({ issues: [], complete: true });
+  });
+});
+
+describe('a fault in our own code is internal_error, not network (d-f499ed)', () => {
+  it('shared classifier (Unpaywall)', async () => {
+    route([['api.unpaywall.org', codeFault]]);
+    expect(await lib.checkReferenceForOpenAccessDetailed(ref())).toMatchObject({ complete: false, unavailable: { reason: 'internal_error' } });
+  });
+  it('shared classifier: a fetch-style TypeError with a cause stays network (control)', async () => {
+    route([['api.unpaywall.org', fetchFault]]);
+    expect(await lib.checkReferenceForOpenAccessDetailed(ref())).toMatchObject({ complete: false, unavailable: { reason: 'network' } });
+  });
+  it('expression of concern classifier', async () => {
+    route([['api.crossref.org', codeFault], ['europepmc', () => ok({ resultList: { result: [] } })]]);
+    const r = await lib.checkReferenceForEOCDetailed(ref());
+    expect(JSON.stringify(r)).toContain('internal_error');
+  });
+  it('retraction classifier', async () => {
+    route([['openretractions', codeFault]]);
+    const d = await lib.checkRetractionDetailed(DOI, { sources: ['openretractions'] });
+    expect(d.sourcesUnavailable).toEqual([expect.objectContaining({ source: 'openretractions', reason: 'internal_error' })]);
+  });
+  it('DOAJ classifier', async () => {
+    route([['doaj.org', codeFault]]);
+    expect(await lib.checkDOAJ('1932-6203')).toMatchObject({ found: false, unavailable: true, reason: 'internal_error' });
+  });
+});
+
+/**
+ * d-ee7580: Unpaywall's own miss is its framework's default 404 page (measured 2026-12-10 on
+ * three unknown DOIs: text/html, "The requested URL was not found on the server"). Any other
+ * 404 (a proxy's page, a captive portal, a gateway's JSON) is no answer about the DOI.
+ */
+describe('Unpaywall: only its own 404 is "no record" (d-ee7580)', () => {
+  const OWN_404 = '<!doctype html>\n<html lang=en>\n<title>404 Not Found</title>\n<h1>Not Found</h1>\n<p>The requested URL was not found on the server. If you entered the URL manually please check your spelling and try again.</p>\n';
+  const miss = (data: unknown) => () => { throw Object.assign(new Error('404'), { isAxiosError: true, response: { status: 404, data, headers: {} } }); };
+  it('Unpaywall\'s own 404 page is not_indexed', async () => {
+    route([['api.unpaywall.org', miss(OWN_404)]]);
+    expect(await lib.checkReferenceForOpenAccessDetailed(ref())).toMatchObject({ complete: false, unavailable: { reason: 'not_indexed' } });
+  });
+  it('another HTML 404 is http_error', async () => {
+    route([['api.unpaywall.org', miss('<!DOCTYPE html><html><body>Please sign in to the network</body></html>')]]);
+    expect(await lib.checkReferenceForOpenAccessDetailed(ref())).toMatchObject({ complete: false, unavailable: { reason: 'http_error' } });
+  });
+  it('a gateway JSON 404 is http_error', async () => {
+    route([['api.unpaywall.org', miss({ message: 'Route not found' })]]);
+    expect(await lib.checkReferenceForOpenAccessDetailed(ref())).toMatchObject({ complete: false, unavailable: { reason: 'http_error' } });
+  });
+});
+
+/**
+ * d-7b14bd: a DOI's escapes were decoded again whenever an already-cleaned DOI was keyed, so
+ * "https://doi.org/10.1000/a%2525b" (DOI 10.1000/a%25b) keyed as a%b on one side and a%25b on
+ * the other, and validateDOI rejected Crossref's correct record as "another DOI" (Sol, consult
+ * 2026-12-10 round 1, finding 10). The key must be the same for a DOI and its cleaned form.
+ */
+describe('DOI keys are idempotent (d-7b14bd)', () => {
+  it.each([
+    'https://doi.org/10.1000/a%2525b', '10.1000/a%25b', 'https://doi.org/10.1000/a%252541', '10.1000/A%2fB', 'doi:10.1000/x%2520y',
+  ])('doiIdentityKey(cleanDoiInput(%s)) equals doiIdentityKey of the input', (x) => {
+    expect(lib.doiIdentityKey(lib.cleanDoiInput(x))).toBe(lib.doiIdentityKey(x));
+  });
+  it('validateDOI accepts Crossref\'s record of a DOI holding an encoded percent', async () => {
+    route([['api.crossref.org', () => ok({ message: { DOI: '10.1000/a%25b', title: ['x'] } })]]);
+    const r = await lib.validateDOI('https://doi.org/10.1000/a%2525b');
+    expect(r.valid).toBe(true);
+  });
+  it('control: the lookup still asks for the DOI decoded once', async () => {
+    // A DOI no earlier test validated (validateDOI caches for 30 minutes).
+    route([['api.crossref.org', () => ok({ message: { DOI: '10.1000/c%25d', title: ['x'] } })]]);
+    await lib.validateDOI('https://doi.org/10.1000/c%2525d');
+    const url = String(axiosGetMock.mock.calls[0][0]);
+    expect(decodeURIComponent(url.split('/works/')[1])).toBe('10.1000/c%25d');
+  });
+  it('control: different DOIs keep different keys', () => {
+    expect(lib.doiIdentityKey('10.1000/ab')).not.toBe(lib.doiIdentityKey('10.1000/a%25b'));
+  });
+});
+
+/** d-221d75: expression of concern and replies sent the default contact address, never the caller's. */
+describe('expression of concern and replies send the caller\'s contact address (d-221d75)', () => {
+  const ua = () => axiosGetMock.mock.calls.filter((c: any[]) => String(c[0]).includes('api.crossref.org')).map((c: any[]) => String(c[1]?.headers?.['User-Agent']));
+  it('expression of concern', async () => {
+    route([['api.crossref.org', () => ok({ message: { DOI } })], ['europepmc', () => ok({ resultList: { result: [] } })]]);
+    await lib.checkReferenceForEOCDetailed(ref(), { crossrefEmail: 'someone@example.org' });
+    expect(ua().length).toBeGreaterThan(0);
+    expect(ua().every((u: string) => u.includes('someone@example.org'))).toBe(true);
+  });
+  it('replies', async () => {
+    route([['api.crossref.org', () => ok({ message: { DOI, relation: {} } })]]);
+    await lib.checkReferenceForRepliesDetailed(ref(), { crossrefEmail: 'someone@example.org' });
+    expect(ua().length).toBeGreaterThan(0);
+    expect(ua().every((u: string) => u.includes('someone@example.org'))).toBe(true);
+  });
+  it('control: without creds the default address is sent', async () => {
+    route([['api.crossref.org', () => ok({ message: { DOI, relation: {} } })]]);
+    await lib.checkReferenceForRepliesDetailed(ref());
+    expect(ua()[0]).not.toContain('someone@example.org');
+  });
+});
+
+/** d-8600d9: Europe PMC took the first non-blank abstract even when a later hit of the same DOI had a usable one. */
+describe('Europe PMC abstract: a usable hit wins over a short one (d-8600d9)', () => {
+  const LONG = 'Participants judged risky choices under time pressure across three preregistered studies. '.repeat(4);
+  const run = (result: any[]) => lib.fetchAbstract(DOI, { sources: ['europepmc'], httpGet: async () => ({ resultList: { result } }) });
+  it('a short first hit and a usable second hit: the usable one is found', async () => {
+    const r = await run([{ doi: DOI, abstractText: 'Erratum.' }, { doi: DOI, abstractText: LONG }]);
+    expect(r).toMatchObject({ status: 'found', source: 'europepmc' });
+    expect(r.abstract).toContain('time pressure');
+  });
+  it('control: only short hits stay too short', async () => {
+    const r = await run([{ doi: DOI, abstractText: 'Erratum.' }, { doi: DOI, abstractText: 'Correction.' }]);
+    expect(r.abstract).toBeNull();
+  });
+});
+
+/**
+ * d-cf8c88: the retraction check called a body that is not the source's answer `server_error`;
+ * every other check calls it `malformed_response` (a 200) or `http_error` (a 404 that is not the
+ * source answering). Found alongside: any other status (403) read as `network`.
+ */
+describe('retraction names a non-answer as every other check does (d-cf8c88)', () => {
+  const thrown = (status: number, data?: unknown) => () => { throw Object.assign(new Error(String(status)), { isAxiosError: true, response: { status, data, headers: {} } }); };
+  it('a Crossref record of another DOI is malformed_response', async () => {
+    route([['api.crossref.org/works/', () => ok({ message: { DOI: '10.9999/other' } })]]);
+    const d = await lib.checkRetractionDetailed(DOI, { sources: ['crossref'] });
+    expect(d.sourcesUnavailable).toEqual([expect.objectContaining({ source: 'crossref', reason: 'malformed_response' })]);
+  });
+  it('a Crossref 200 without a record is malformed_response', async () => {
+    route([['api.crossref.org/works/', () => ok({})]]);
+    const d = await lib.checkRetractionDetailed(DOI, { sources: ['crossref'] });
+    expect(d.sourcesUnavailable).toEqual([expect.objectContaining({ source: 'crossref', reason: 'malformed_response' })]);
+  });
+  it('an OpenRetractions 200 that is no answer is malformed_response', async () => {
+    route([['openretractions', () => ok('<html>maintenance</html>')]]);
+    const d = await lib.checkRetractionDetailed(DOI, { sources: ['openretractions'] });
+    expect(d.sourcesUnavailable).toEqual([expect.objectContaining({ source: 'openretractions', reason: 'malformed_response' })]);
+  });
+  it('an OpenRetractions 404 without a JSON body is http_error', async () => {
+    route([['openretractions', thrown(404, '<html>Not Found</html>')]]);
+    const d = await lib.checkRetractionDetailed(DOI, { sources: ['openretractions'] });
+    expect(d.sourcesUnavailable).toEqual([expect.objectContaining({ source: 'openretractions', reason: 'http_error' })]);
+  });
+  it('a Crossref 403 is http_error, not network', async () => {
+    route([['api.crossref.org/works/', thrown(403)]]);
+    const d = await lib.checkRetractionDetailed(DOI, { sources: ['crossref'] });
+    expect(d.sourcesUnavailable).toEqual([expect.objectContaining({ source: 'crossref', reason: 'http_error', detail: '403' })]);
+  });
+  it('control: a 503 stays server_error', async () => {
+    route([['openretractions', thrown(503)]]);
+    const d = await lib.checkRetractionDetailed(DOI, { sources: ['openretractions'] });
+    expect(d.sourcesUnavailable).toEqual([expect.objectContaining({ source: 'openretractions', reason: 'server_error' })]);
+  });
+});
+
+/** d-03210f: date parts written as digit text ("2019", "3") are the same date; other text is none. */
+describe('formatDateParts reads digit text parts (d-03210f)', () => {
+  it.each([
+    [['2019', '3', '5'], '2019-03-05'],
+    [['2019', '3'], '2019-03'],
+    [['2019'], '2019'],
+    [[2019, '03', 5], '2019-03-05'],
+  ])('%j -> %s', (parts, want) => expect(lib.formatDateParts(parts)).toBe(want));
+  it.each([
+    [['2019', 'March']], [[2024, '13']], [['20.5']], [['2019', '2', '30']], [[' 2019']], [['-5']], [['2019', '']],
+  ])('%j is no date', (parts) => expect(lib.formatDateParts(parts)).toBeUndefined());
+});
+
+/** d-b2e959: two year/date copies left over from 0.4.0. */
+describe('dedup completeness and relation dates (d-b2e959)', () => {
+  const base = { id: 'r', raw_text: 'x', normalized_title: 'a title', normalized_authors: ['smith'] };
+  it('a year of "in press" does not count as a year for completeness', () => {
+    expect(lib.scoreMetadataCompleteness({ ...base, normalized_year: 'in press' }))
+      .toBeLessThan(lib.scoreMetadataCompleteness({ ...base, normalized_year: '2019' }));
+  });
+  it('control: "in press" scores as a missing year', () => {
+    expect(lib.scoreMetadataCompleteness({ ...base, normalized_year: 'in press' }))
+      .toBe(lib.scoreMetadataCompleteness({ ...base }));
+  });
+  it('a relation date is zero-padded (already so since 0.4.0; pinned)', async () => {
+    route([['api.crossref.org/works/', () => ok({ message: { DOI, 'updated-by': [{ type: 'retraction', source: 'publisher', DOI: '10.1234/notice', updated: { 'date-parts': [[2022, 3, 5]] } }] } })]]);
+    const r = await lib.checkRetraction(DOI, { sources: ['crossref'], checkReplacement: false });
+    expect(r.retractionDate).toBe('2022-03-05');
+  });
+});
+
+/**
+ * d-d220c5 (review hypothesis "a Crossref 200 without a message reads as an invalid DOI"):
+ * validateDOI answered `valid: false` both for a DOI that is not registered and for a lookup
+ * no source answered; only an error-string convention told them apart. Now every no-answer
+ * carries `unavailable`, and a definitive "not registered" carries none.
+ */
+describe('validateDOI says when it could not check (d-d220c5)', () => {
+  const thrown = (status: number, data?: unknown) => () => { throw Object.assign(new Error(String(status)), { isAxiosError: true, response: { status, data, headers: {} } }); };
+  const fresh = (tag: string) => `10.1234/vd-${tag}-${Math.random().toString(36).slice(2)}`;
+  it('a 200 without a work record', async () => {
+    route([['api.crossref.org', () => ok('<html>portal</html>')]]);
+    expect(await lib.validateDOI(fresh('a'))).toMatchObject({ valid: false, unavailable: { reason: 'malformed_response' } });
+  });
+  it('a record of another DOI', async () => {
+    route([['api.crossref.org', () => ok({ message: { DOI: '10.9999/other' } })]]);
+    expect(await lib.validateDOI(fresh('b'))).toMatchObject({ valid: false, unavailable: { reason: 'malformed_response' } });
+  });
+  it('a Crossref 429', async () => {
+    route([['api.crossref.org', thrown(429)]]);
+    expect(await lib.validateDOI(fresh('c'))).toMatchObject({ valid: false, unavailable: { reason: 'rate_limited' } });
+  }, 60_000); // crossrefGet retries a 429 with backoff before giving up
+  it('Crossref 404 and doi.org gives no answer', async () => {
+    route([['api.crossref.org', thrown(404)]]);
+    axiosHeadMock.mockResolvedValue({ status: 503, headers: {} });
+    expect(await lib.validateDOI(fresh('d'))).toMatchObject({ valid: false, unavailable: { reason: 'server_error' } });
+  });
+  it('control: Crossref 404 and doi.org 404 is a definitive invalid, with no unavailable', async () => {
+    route([['api.crossref.org', thrown(404)]]);
+    axiosHeadMock.mockResolvedValue({ status: 404, headers: {} });
+    const r = await lib.validateDOI(fresh('e'));
+    expect(r.valid).toBe(false);
+    expect(r.unavailable).toBeUndefined();
+  });
+  it('control: a valid DOI has no unavailable', async () => {
+    const d = fresh('f');
+    route([['api.crossref.org', () => ok({ message: { DOI: d, title: ['x'] } })]]);
+    const r = await lib.validateDOI(d);
+    expect(r).toMatchObject({ valid: true });
+    expect(r.unavailable).toBeUndefined();
+  });
+});
+
+/**
+ * d-afd1d7: the earliest notice was picked by text sort, so a year-only "2020" came before
+ * "2020-03-05" though it may be later; and noticeDay returned the year when the date-time gave
+ * the day. (The retraction comparator's transitivity half was fixed in 0.5.0 round 6.)
+ */
+describe('notice dates: earliest at the precision both carry (d-afd1d7)', () => {
+  const upd = (parts: any[], dt?: string) => ({ 'date-parts': [parts], ...(dt ? { 'date-time': dt } : {}) });
+  it('noticeDay takes the date-time\'s day when the parts give only its year or month', () => {
+    expect(lib.noticeDay(upd([2020], '2020-03-05T10:00:00Z'))).toBe('2020-03-05');
+    expect(lib.noticeDay(upd([2020, 3], '2020-03-05T10:00:00Z'))).toBe('2020-03-05');
+  });
+  it('control: a date-time outside the parts\' period does not replace them', () => {
+    expect(lib.noticeDay(upd([2020], '2021-03-05T10:00:00Z'))).toBe('2020');
+    expect(lib.noticeDay(upd([2020, 3, 4], '2020-03-05T10:00:00Z'))).toBe('2020-03-04');
+  });
+  const notice = (n: number, parts: any[]) => ({ type: 'correction', source: 'publisher', DOI: `10.1234/c${n}`, updated: upd(parts) });
+  it('replies: a year-only correction does not sort before a dated one of the same year', async () => {
+    route([['api.crossref.org', () => ok({ message: { DOI, relation: {}, 'updated-by': [notice(1, [2020]), notice(2, [2020, 3, 5])] } })]]);
+    const r = await lib.checkReferenceForRepliesDetailed(ref());
+    expect(r.issues.find((i: any) => i.code === 'HAS_ERRATA')?.metadata.replyDate).toBe('2020-03-05');
+  });
+  it('replies control: an earlier year still comes first', async () => {
+    route([['api.crossref.org', () => ok({ message: { DOI, relation: {}, 'updated-by': [notice(2, [2020, 3, 5]), notice(1, [2019])] } })]]);
+    const r = await lib.checkReferenceForRepliesDetailed(ref());
+    expect(r.issues.find((i: any) => i.code === 'HAS_ERRATA')?.metadata.replyDate).toBe('2019');
+  });
+  it('expression of concern: the same rule', async () => {
+    const eoc = (n: number, parts: any[]) => ({ ...notice(n, parts), type: 'expression_of_concern' });
+    route([['api.crossref.org', () => ok({ message: { DOI, 'updated-by': [eoc(1, [2020]), eoc(2, [2020, 3, 5])] } })], ['europepmc', () => ok({ resultList: { result: [] } })]]);
+    const r = await lib.checkReferenceForEOCDetailed(ref());
+    expect(JSON.stringify(r.issues)).toContain('2020-03-05');
+    expect(JSON.stringify(r.issues)).not.toMatch(/"2020"/);
+  });
+});
+
+describe('retraction date: the same day rule (d-afd1d7)', () => {
+  it('a year-only notice with a date-time on a day of that year is dated by the day', async () => {
+    route([['api.crossref.org/works/', () => ok({ message: { DOI, 'updated-by': [{ type: 'retraction', source: 'publisher', DOI: '10.1234/notice', updated: { 'date-parts': [[2022]], 'date-time': '2022-03-05T10:00:00Z' } }] } })]]);
+    const r = await lib.checkRetraction(DOI, { sources: ['crossref'], checkReplacement: false });
+    expect(r.retractionDate).toBe('2022-03-05');
+  });
+});
+
+/**
+ * d-5dfb65: an unlabelled "1004-1028" in a reference is a page range, yet it passes the ISSN
+ * check digit and was read as the journal's ISSN, hiding a labelled ISSN later in the text.
+ */
+describe('ISSN from reference text (d-5dfb65)', () => {
+  const meta = (raw: string) => lib.extractJournalMetadata({ id: 'r', raw_text: raw });
+  beforeEach(() => route([]));
+  it('a page range that passes the check digit is not an ISSN', async () => {
+    expect((await meta('Smith, J. (2020). A work. Journal of Things, 3, 1004-1028.')).issn).toBeUndefined();
+  });
+  it('a labelled ISSN after a page range is read', async () => {
+    expect((await meta('Smith, J. (2020). A work. Journal of Things, 3, 1004-1028. ISSN 0028-0836.')).issn).toBe('0028-0836');
+  });
+  it('control: an unlabelled ISSN that is no page range is still read', async () => {
+    expect((await meta('Smith, J. (2020). A work. PLoS ONE 1932-6203, 3, e1.')).issn).toBe('1932-6203');
+  });
+  it('DOAJ: an invalid ISSN is could-not-check with its reason (pinned)', async () => {
+    expect(await lib.checkDOAJ('1004-1029')).toMatchObject({ found: false, unavailable: true, reason: 'invalid_issn' });
+  });
+});
+
+/** d-53987c (isValidReference part): real references were skipped as "not a reference". */
+describe('isValidReference reads more author and year forms (d-53987c)', () => {
+  const v = (raw: string) => lib.isValidReference({ id: 'r', raw_text: raw });
+  it.each([
+    "McDonald, J. (2019). Risk and choice. Journal of Things, 3, 1-2.",
+    "O'Brien, K. (2019). Risk and choice. Journal of Things, 3, 1-2.",
+    'van Dijk, E. (2019). Risk and choice. Journal of Things, 3, 1-2.',
+    'Smith, J. (2019, March 3). Risk and choice. Blog of Things.',
+    'Smith, J. (in press). Risk and choice. Journal of Things.',
+  ])('%s is a reference', (raw) => expect(v(raw)).toBe(true));
+  it.each([
+    'We replicated the effect (2019) in a larger sample of students.',
+    'Note. Values in brackets are 95% confidence intervals for the estimates.',
+  ])('control: %s is not', (raw) => expect(v(raw)).toBe(false));
+});
+
+/**
+ * d-afd63b: (1) the copyright pattern "(c) 2019 Elsevier Ltd." set the publisher to the year;
+ * (2) the DOI's journal record filled the ISSN and publisher next to a journal name guessed
+ * from the text, binding one journal's ISSN to another journal's name.
+ */
+describe('journal metadata binds fields of one journal (d-afd63b)', () => {
+  it('the copyright pattern gives the publisher, not the year', async () => {
+    route([]);
+    const m = await lib.extractJournalMetadata({ id: 'r', raw_text: 'Smith, J. (2019). A work. Some Review, 3, 1-2. © 2019 Elsevier Ltd. All rights reserved.' }, false);
+    expect(m.publisher).toBe('Elsevier Ltd');
+  });
+  it('the DOI\'s journal replaces a journal name guessed from the text', async () => {
+    route([['api.openalex.org', () => ok({ doi: `https://doi.org/${DOI}`, primary_location: { source: { display_name: 'Real Journal of Things', issn_l: '0028-0836', host_organization_name: 'Real Publisher' } } })]]);
+    const m = await lib.extractJournalMetadata({ id: 'r', raw_text: 'Smith, J. (2020). A work. Journal of Guesswork, 3, 1-2.', doi: DOI });
+    expect(m).toMatchObject({ journal: 'Real Journal of Things', issn: '0028-0836', publisher: 'Real Publisher' });
+  });
+});
+
+/** d-4dcd8d: private date and ISSN readers go through the shared ones in util/normalize. */
+describe('one date reader and one ISSN reader (d-4dcd8d)', () => {
+  it('the retraction date reads date parts as formatDateParts does (digit text)', async () => {
+    route([['api.crossref.org/works/', () => ok({ message: { DOI, 'updated-by': [{ type: 'retraction', source: 'publisher', DOI: '10.1234/notice', updated: { 'date-parts': [['2022', '3', '5']] } }] } })]]);
+    const r = await lib.checkRetraction(DOI, { sources: ['crossref'], checkReplacement: false });
+    expect(r.retractionDate).toBe('2022-03-05');
+  });
+  it('OpenAlex journal search: the ISSN is the first valid one, in the one form', async () => {
+    route([['api.openalex.org', () => ok({ results: [{ display_name: 'Journal of Things', issn_l: '1234-5678', issn: ['1234-5678', '00280836'] }] })]]);
+    expect(await lib.searchOpenAlexByJournalName('Journal of Things')).toMatchObject({ found: true, issn: '0028-0836' });
+  });
+  it('OpenAlex DOI: the same', async () => {
+    route([['api.openalex.org', () => ok({ doi: `https://doi.org/${DOI}`, primary_location: { source: { display_name: 'J', issn_l: 'n/a', issn: ['1932 6203'] } } })]]);
+    expect(await lib.resolveOpenAlexByDOI(DOI)).toMatchObject({ found: true, issn: '1932-6203' });
+  });
+});

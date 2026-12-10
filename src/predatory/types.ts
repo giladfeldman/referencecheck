@@ -64,6 +64,11 @@ export interface JournalMetadata {
   issn?: string;
   /** ISSNs Crossref listed that fail the ISSN check digit (not used for any lookup). */
   issnRejected?: string[];
+  /**
+   * Candidates in the reference text not read as the ISSN (0.7.0): a labelled one failing the
+   * check digit, or an unlabelled one failing it or looking like a page or year range.
+   */
+  issnTextRejected?: string[];
   publisher?: string;
   /**
    * OpenAlex lookups that were wanted and could not be answered (`"doi: rate_limited: 429"`,

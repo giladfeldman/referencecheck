@@ -2,7 +2,7 @@ import axios from 'axios';
 import type { DOAJResult } from './types.js';
 import { normalizeIssn } from '../util/normalize.js';
 import { DEFAULT_POLITE_EMAIL, type MetadataCredentials } from '../http/credentials.js';
-import { isJsonObject } from '../util/unavailable.js';
+import { codeFault, expect200, isJsonObject } from '../util/unavailable.js';
 import { log } from '../util/log.js';
 
 /**
@@ -30,6 +30,7 @@ export async function checkDOAJ(issn: string, creds?: MetadataCredentials): Prom
         },
       }
     );
+    expect200(response);
 
     const results = isJsonObject(response.data) ? response.data.results : undefined;
     if (!Array.isArray(results)) {
@@ -60,6 +61,7 @@ export async function checkDOAJ(issn: string, creds?: MetadataCredentials): Prom
     // "not listed" with an empty result list, not a 404.
     log.warn(`DOAJ check failed for ISSN ${issn}:`, error?.message);
     const status = error?.response?.status;
+    if (typeof status !== 'number' && codeFault(error)) return { found: false, unavailable: true, reason: 'internal_error' };
     return { found: false, unavailable: true, reason: typeof status === 'number' ? `http_${status}` : (error?.code || 'network') };
   }
 }

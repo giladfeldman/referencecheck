@@ -584,7 +584,10 @@ export function isCalendarDate(y: unknown, m?: unknown, d?: unknown): boolean {
  */
 export function formatDateParts(parts: unknown): string | undefined {
   if (!Array.isArray(parts)) return undefined;
-  const [y, m, d] = parts as unknown[];
+  // A part written as digit text ("2019", "3") is that number; any other text is no date
+  // (0.7.0, d-03210f: before, digit text was no date; Crossref's schema says numbers, and none of
+  // 2,585 recorded dates had text parts).
+  const [y, m, d] = readDigitText(parts);
   const mm = m === null ? undefined : m;
   const dd = d === null ? undefined : d;
   if (!isCalendarDate(y, mm, dd)) return undefined;
@@ -599,8 +602,15 @@ export function formatDateParts(parts: unknown): string | undefined {
 export function noticeDay(field: unknown): string | undefined {
   const f = field as any;
   const fromParts = formatDateParts(f?.['date-parts']?.[0]);
-  if (fromParts) return fromParts;
-  const dt = f?.['date-time'];
+  const fromTime = noticeDateTimeDay(f?.['date-time']);
+  // Parts that give only the year or month yield to a date-time whose day lies inside them
+  // (0.7.0, d-afd1d7: [[2020]] with "2020-03-05T..." was "2020").
+  if (fromParts && fromTime && fromParts.length < 10 && fromTime.startsWith(`${fromParts}-`)) return fromTime;
+  return fromParts ?? fromTime;
+}
+
+/** The day of a real ISO date-time with a time part, else undefined. */
+function noticeDateTimeDay(dt: unknown): string | undefined {
   // The time part must be a real time too: '2020-01-02T99:99Z' and a bare 'T' are no date
   // (review round 3; the same rule as the retraction reader's).
   const m = typeof dt === 'string'
@@ -609,10 +619,41 @@ export function noticeDay(field: unknown): string | undefined {
   return m && isCalendarDate(Number(m[1]), Number(m[2]), Number(m[3])) ? `${m[1]}-${m[2]}-${m[3]}` : undefined;
 }
 
-/** Pad y[-m[-d]] as written, without checking it is a calendar date. Undefined with no numeric year. */
+/**
+ * Order two notice days (`YYYY`, `YYYY-MM`, `YYYY-MM-DD`) earliest first, at the precision both
+ * carry: a date sorts by the last day of the period it names, then the finer one first, so a
+ * year-only "2020" comes after "2020-03-05" (it may be later) and before "2021-01-01". A missing
+ * or unreadable date sorts last. The rule the retraction check orders notices by; before 0.7.0
+ * the expression-of-concern and replies checks sorted the text, and "2020" came first (d-afd1d7).
+ */
+export function compareNoticeDays(a: string | null | undefined, b: string | null | undefined): number {
+  const key = (s: string | null | undefined): [number, number] => {
+    const m = typeof s === 'string' ? /^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$/.exec(s) : null;
+    if (!m) return [Infinity, 3];
+    const y = Number(m[1]);
+    if (m[3]) return [Date.UTC(y, Number(m[2]) - 1, Number(m[3])), 0];
+    if (m[2]) return [Date.UTC(y, Number(m[2]), 0), 1];
+    return [Date.UTC(y, 12, 0), 2];
+  };
+  const [ea, ra] = key(a);
+  const [eb, rb] = key(b);
+  if (ea !== eb) return ea < eb ? -1 : 1;
+  return ra - rb;
+}
+
+/** Date parts with each part written as digit text ("2019", "3") read as that number. */
+function readDigitText(parts: unknown[]): unknown[] {
+  return parts.map((p) => (typeof p === 'string' && /^\d{1,4}$/.test(p) ? Number(p) : p));
+}
+
+/**
+ * Pad y[-m[-d]] as written, without checking it is a calendar date. Undefined with no numeric
+ * year. Digit text reads as its number, as in `formatDateParts` (0.7.0).
+ */
 export function formatRawDateParts(parts: unknown): string | undefined {
-  if (!Array.isArray(parts) || typeof parts[0] !== 'number') return undefined;
-  const [y, m, d] = parts as unknown[];
+  if (!Array.isArray(parts)) return undefined;
+  const [y, m, d] = readDigitText(parts);
+  if (typeof y !== 'number') return undefined;
   // A present month or day that is not a number ([2024, '13']) is no date (review round 2), nor
   // a part that is negative or fractional ([-5], [2020, 1.5]; review round 3).
   if ((m != null && typeof m !== 'number') || (d != null && typeof d !== 'number')) return undefined;
@@ -631,9 +672,21 @@ export function formatRawDateParts(parts: unknown): string | undefined {
  * one DOI), and a repeated slash right after the prefix read as one (real records write
  * 10.1037//0882-7974.17.4.677 for 10.1037/0882-7974.17.4.677). A doubled slash inside the
  * suffix is kept: 10.1234/a//b is not 10.1234/a/b (consult 2026-12-09).
+ *
+ * Escapes left after cleaning are decoded until none is left, so a DOI and its cleaned form key
+ * alike (0.7.0, d-7b14bd): "https://doi.org/10.1000/a%2525b" cleans to 10.1000/a%25b, and keying
+ * that cleaned DOI decoded it again, so validateDOI rejected Crossref's correct record. The
+ * lookup itself still asks for the DOI decoded once; only the comparison key goes further.
  */
 export function doiIdentityKey(doi: string | null | undefined): string {
-  return cleanDoiInput(doi)
+  let d = cleanDoiInput(doi);
+  for (let i = 0; i < 8 && /%[0-9a-f]{2}/i.test(d); i++) {
+    let next: string;
+    try { next = decodeURIComponent(d); } catch { break; }
+    if (next === d) break;
+    d = next;
+  }
+  return d
     .replace(/[A-Z]/g, (c) => c.toLowerCase())
     .replace(/^(10\.[^/]+)\/{2,}/, '$1/');
 }

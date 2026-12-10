@@ -51,7 +51,7 @@ describe('review 12: a reply that is not the source\'s answer is "could not chec
     const d = await lib.checkRetractionDetailed('10.1234/abc', { sources: ['crossref'] });
     expect(d.retraction.checked).toBe(false);
     expect(d.complete).toBe(false);
-    expect(d.sourcesUnavailable).toEqual([{ source: 'crossref', reason: 'server_error', detail: '200 without a work record' }]);
+    expect(d.sourcesUnavailable).toEqual([{ source: 'crossref', reason: 'malformed_response', detail: '200 without a work record' }]);
   });
 
   it('Crossref retraction lookup, a work record that is not retracted: checked (control)', async () => {
@@ -68,7 +68,7 @@ describe('review 12: a reply that is not the source\'s answer is "could not chec
     axiosGetMock.mockRejectedValue(httpError(404, body));
     const d = await lib.checkRetractionDetailed('10.1234/abc', { sources: ['openretractions'] });
     expect(d.retraction.checked).toBe(false);
-    expect(d.sourcesUnavailable).toEqual([{ source: 'openretractions', reason: 'server_error', detail: '404 without a JSON body' }]);
+    expect(d.sourcesUnavailable).toEqual([{ source: 'openretractions', reason: 'http_error', detail: '404 without a JSON body' }]);
   });
 
   it('OpenRetractions 404 with a JSON body: answered, not retracted (control)', async () => {

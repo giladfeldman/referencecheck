@@ -2,9 +2,9 @@ import axios from 'axios';
 import type { OpenAlexSource, OpenAlexResult } from './types.js';
 import type { MetadataCredentials } from '../http/credentials.js';
 import { DEFAULT_POLITE_EMAIL } from '../http/credentials.js';
-import { cleanDoiInput, doiIdentityKey, foldForMatch } from '../util/normalize.js';
+import { cleanDoiInput, doiIdentityKey, foldForMatch, normalizeIssn } from '../util/normalize.js';
 import { sameDoi } from '../abstract/index.js';
-import { classifyRequestError, isJsonObject, type Unavailable } from '../util/unavailable.js';
+import { classifyRequestError, expect200, isJsonObject, type Unavailable } from '../util/unavailable.js';
 import { log } from '../util/log.js';
 import { doiForLookup, NO_DOI_READ } from '../doi/shortDoi.js';
 
@@ -26,6 +26,19 @@ export function journalKey(name: string): string {
  */
 export function getOpenAlexEmail(creds?: MetadataCredentials): string {
   return creds?.openAlexEmail || DEFAULT_POLITE_EMAIL;
+}
+
+/**
+ * The ISSN and eISSN of an OpenAlex source, through the shared ISSN reader (0.7.0, d-4dcd8d):
+ * the first valid one of `issn_l` and the `issn` list, and another valid one as the eISSN, in
+ * the one form ("1932-6203"). Before, `issn_l` or the first listed ISSN was returned as written.
+ */
+function readIssns(issnL: unknown, list: unknown): { issn?: string; eissn?: string } {
+  const all = [issnL, ...(Array.isArray(list) ? list : [])]
+    .map((x) => (typeof x === 'string' ? normalizeIssn(x) : null))
+    .filter((x): x is string => x !== null);
+  const issn = all[0];
+  return { issn, eissn: all.find((x) => x !== issn) };
 }
 
 /**
@@ -57,6 +70,7 @@ export async function searchOpenAlexByJournalName(journalName: string, creds?: M
         },
       }
     );
+    expect200(response);
 
     // A 200 without a result list is no answer (before 0.5.0 it read as "journal not found").
     if (!isJsonObject(response.data) || !Array.isArray(response.data.results)) {
@@ -107,10 +121,7 @@ export async function searchOpenAlexByJournalName(journalName: string, creds?: M
           found: true,
           journalTitle: bestMatch.display_name,
           publisher: bestMatch.host_organization_name,
-          issn: (bestMatch.issn_l || (bestMatch.issn && Array.isArray(bestMatch.issn) && bestMatch.issn[0])) || undefined,
-          eissn: bestMatch.issn && Array.isArray(bestMatch.issn)
-            ? bestMatch.issn.find(issn => issn !== bestMatch.issn_l)
-            : undefined,
+          ...readIssns(bestMatch.issn_l, bestMatch.issn),
           url: bestMatch.homepage_url,
           openalexId: bestMatch.id,
         };
@@ -166,6 +177,7 @@ export async function resolveOpenAlexByDOI(doi: string, creds?: MetadataCredenti
         },
       }
     );
+    expect200(response);
 
     const work = response.data;
     if (!isJsonObject(work)) {
@@ -188,14 +200,11 @@ export async function resolveOpenAlexByDOI(doi: string, creds?: MetadataCredenti
         ? source.issn.filter((x: unknown): x is string => typeof x === 'string' && x.trim() !== '')
         : [];
       if (isJsonObject(source) && (has('display_name') || has('issn_l') || has('id') || has('host_organization_name') || issns.length > 0)) {
-        // The eISSN is another ISSN than the one reported as the ISSN, never the same (round 6).
-        const issn: string | undefined = (has('issn_l') ? source.issn_l.trim() : undefined) || issns[0];
         return {
           found: true,
           journalTitle: source.display_name,
           publisher: source.host_organization_name,
-          issn,
-          eissn: issns.find((x) => x.trim() !== issn),
+          ...readIssns(has('issn_l') ? source.issn_l : undefined, issns),
           url: source.homepage_url || primaryLocation.landing_page_url,
           openalexId: source.id,
         };

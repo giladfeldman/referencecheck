@@ -271,7 +271,7 @@ describe('a check that consulted nothing is not a check', () => {
 
     expect(r.checked).toBe(false);
     expect(r.sourcesUnavailable).toEqual([
-      { source: 'crossref', reason: 'server_error', detail: '204' },
+      { source: 'crossref', reason: 'http_error', detail: '204' },
     ]);
   });
 });

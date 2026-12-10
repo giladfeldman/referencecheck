@@ -172,12 +172,12 @@ describe('a 200 that is not an answer is not a clean (the folds fixed in v0.4.0)
     ['JSON with no message', { status: 200, data: { status: 'failed' } }],
     ['a work-list body (what /works/ answers)', { status: 200, data: { status: 'ok', 'message-type': 'work-list', message: { items: [], 'total-results': 0 } } }],
     ['a message with no DOI', { status: 200, data: { status: 'ok', message: { title: ['x'] } } }],
-  ])('Crossref 200 with %s is could_not_check / server_error', async (_label, body) => {
+  ])('Crossref 200 with %s is could_not_check / malformed_response', async (_label, body) => {
     serve({ [CITING]: body });
     const r = await checkRetraction(CITING);
     expect(r.checked).toBe(false);
     expect(r.verdict).toBe('could_not_check');
-    expect(r.sourcesUnavailable).toEqual([{ source: 'crossref', reason: 'server_error', detail: '200 without a work record' }]);
+    expect(r.sourcesUnavailable).toEqual([{ source: 'crossref', reason: 'malformed_response', detail: '200 without a work record' }]);
   });
 
   it.each([
@@ -189,7 +189,7 @@ describe('a 200 that is not an answer is not a clean (the folds fixed in v0.4.0)
     serve({ [CITING]: fixture('not-retracted.json') });
     const r = await checkRetraction(CITING, { sources: ['openretractions', 'crossref'] });
     expect(r.verdict).toBe('could_not_check');
-    expect(r.sourcesUnavailable).toEqual([{ source: 'openretractions', reason: 'server_error', detail: '200 without a JSON retraction answer' }]);
+    expect(r.sourcesUnavailable).toEqual([{ source: 'openretractions', reason: 'malformed_response', detail: '200 without a JSON retraction answer' }]);
   });
 
   it.each([[''], ['   '], ['not a doi'], ['https://doi.org/'], ['10.1234']])(
@@ -295,7 +295,7 @@ describe('retraction timing relative to the citing paper', () => {
     ['no published or issued date', () => { const c = clone(fixture('not-retracted.json')); delete c.data.message.published; delete c.data.message.issued; return c; }, 'no_date'],
     ['a 429', () => httpError(429), 'rate_limited'],
     ['a 404', () => httpError(404), 'not_indexed'],
-    ['a 200 without a work record', () => ({ status: 200, data: '' }), 'server_error: 200 without a work record'],
+    ['a 200 without a work record', () => ({ status: 200, data: '' }), 'malformed_response: 200 without a work record'],
   ])('citing DOI lookup with %s gives unknown / citing_date_unavailable', async (_l, body, reason) => {
     serve({ [JAMA]: fixture('retraction/retracted-rw-jama.json'), [CITING]: body() });
     const r = await checkRetraction(JAMA, { citing: { doi: CITING } });
@@ -360,7 +360,7 @@ describe('retraction timing relative to the citing paper', () => {
   it.each([
     [[2019], true], [[2019, 3], true], [[2019, 3, 5], true], [[2019, 12, 31], true],
     [[2020, 2, 29], true], [[2019, 2, 29], false], [[2019, 13, 1], false],
-    [['2019'], false], [[], false], [[null], false],
+    [['2019'], true], [['2019', 'x'], false], [[], false], [[null], false],
   ])('date-parts %j: retractionDate and the citing date agree with formatDateParts', async (parts, real) => {
     // 0.5.0: formatDateParts returns only real calendar dates; the retraction date keeps an
     // invalid deposit visible through formatRawDateParts.

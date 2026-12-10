@@ -333,7 +333,8 @@ export function scoreMetadataCompleteness(ref: ReferenceInput): number {
   }
   totalFields += 1;
 
-  if (ref.normalized_year) {
+  // A year counts only when compareYear can read one: "in press" is no year (0.7.0, d-b2e959).
+  if (ref.normalized_year && !isNaN(parseInt(String(ref.normalized_year), 10))) {
     score += 1;
   }
   totalFields += 1;

@@ -275,7 +275,7 @@ describe('a source that went unread is a source that went unread, whichever one 
     expect(r.checked).toBe(false);
     expect(r.sourcesChecked).toEqual(['crossref']);
     expect(r.sourcesUnavailable).toEqual([
-      { source: 'openretractions', reason: 'server_error', detail: '200 without a JSON retraction answer' },
+      { source: 'openretractions', reason: 'malformed_response', detail: '200 without a JSON retraction answer' },
     ]);
   });
 

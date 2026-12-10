@@ -4,10 +4,11 @@
  */
 
 import type { ReferenceInput } from '../types.js';
+import type { MetadataCredentials } from '../http/credentials.js';
 import { referenceDoi, referenceDoiRejected } from '../doi/doiShape.js';
 import { doiForLookup, NO_DOI_READ } from '../doi/shortDoi.js';
 import { crossrefGet } from '../http/crossref.js';
-import { cleanDoiInput, doiIdentityKey, noticeDay } from '../util/normalize.js';
+import { cleanDoiInput, compareNoticeDays, doiIdentityKey, noticeDay } from '../util/normalize.js';
 import { sameDoi } from '../abstract/index.js';
 import { classifyRequestError, isJsonObject, readRecords, relationDoi, type Unavailable, type UnavailableReason } from '../util/unavailable.js';
 import { log } from '../util/log.js';
@@ -50,13 +51,13 @@ function classifyRepliesError(error: unknown): Unavailable {
 const malformedReplies = (detail: string): RepliesReferenceResult =>
   ({ issues: [], complete: false, unavailable: { reason: 'malformed_response', detail } });
 
-async function checkForReplies(doi: string): Promise<RepliesReferenceResult> {
+async function checkForReplies(doi: string, creds?: MetadataCredentials): Promise<RepliesReferenceResult> {
   const issues: CitationRepliesIssue[] = [];
 
   try {
     const response = await crossrefGet(`https://api.crossref.org/works/${encodeURIComponent(doi)}`, {
       timeout: 5000,
-    });
+    }, creds);
 
     const data = response.data?.message;
     if (!isJsonObject(data)) return malformedReplies('Crossref 200 without a work record');
@@ -114,7 +115,7 @@ async function checkForReplies(doi: string): Promise<RepliesReferenceResult> {
       const earliest = notices
         .map((u: any) => noticeDay(u?.updated))
         .filter(Boolean)
-        .sort()[0];
+        .sort(compareNoticeDays)[0];
       issues.push({
         type: 'citation-replies',
         severity: 'warning',
@@ -207,8 +208,8 @@ async function checkForReplies(doi: string): Promise<RepliesReferenceResult> {
 /**
  * Check reference for citation replies
  */
-export async function checkReferenceForReplies(reference: ReferenceInput): Promise<CitationRepliesIssue[]> {
-  return (await checkReferenceForRepliesDetailed(reference)).issues;
+export async function checkReferenceForReplies(reference: ReferenceInput, creds?: MetadataCredentials): Promise<CitationRepliesIssue[]> {
+  return (await checkReferenceForRepliesDetailed(reference, creds)).issues;
 }
 
 /**
@@ -217,14 +218,14 @@ export async function checkReferenceForReplies(reference: ReferenceInput): Promi
  * replies and when Crossref could not be asked (final review 2026-11-20); only this
  * signature can tell them apart. No DOI is not a failure to check: `complete` stays true.
  */
-export async function checkReferenceForRepliesDetailed(reference: ReferenceInput): Promise<RepliesReferenceResult> {
+export async function checkReferenceForRepliesDetailed(reference: ReferenceInput, creds?: MetadataCredentials): Promise<RepliesReferenceResult> {
   // A DOI written as a doi.org link that gives none was not checked (0.6.0 review round 6).
   if (referenceDoiRejected(reference)) return { issues: [], complete: false, unavailable: NO_DOI_READ };
   if (!referenceDoi(reference)) return { issues: [], complete: true };
   // A shortDOI is expanded through doi.org (0.6.0); one that cannot be gets no answer.
-  const { doi, unexpanded } = await doiForLookup(referenceDoi(reference));
+  const { doi, unexpanded } = await doiForLookup(referenceDoi(reference), creds);
   if (unexpanded) return { issues: [], complete: false, unavailable: unexpanded };
-  return checkForReplies(doi);
+  return checkForReplies(doi, creds);
 }
 
 /**

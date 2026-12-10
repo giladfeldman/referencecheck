@@ -9,6 +9,8 @@ import type { MetadataCredentials } from './credentials.js';
 import { DEFAULT_POLITE_EMAIL } from './credentials.js';
 import { cleanDoiInput, DOI_SHAPE, doiIdentityKey, foldForMatch, formatDateParts, parseDoi } from '../util/normalize.js';
 import { log } from '../util/log.js';
+import { classifyRequestError, expect200, type Unavailable } from '../util/unavailable.js';
+import { NO_DOI_READ } from '../doi/shortDoi.js';
 import { expandShortDoi } from '../doi/shortDoi.js';
 import { isShortFormDoi } from '../doi/doiShape.js';
 import {
@@ -86,7 +88,9 @@ export async function crossrefGet<T = any>(
   let lastError: any;
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     try {
-      return await axios.get<T>(url, { timeout: 10000, ...config, headers });
+      const response = await axios.get<T>(url, { timeout: 10000, ...config, headers });
+      // Only a 200 is a whole answer (0.7.0, d-e1d716); a caller with its own validateStatus reads the status itself.
+      return config.validateStatus ? response : expect200(response);
     } catch (err: any) {
       lastError = err;
       const status = err?.response?.status;
@@ -138,12 +142,18 @@ export async function validateDOI(doi: string, creds?: MetadataCredentials): Pro
   data?: CrossrefResult;
   error?: string;
   source?: 'crossref' | 'resolver';
+  /**
+   * Set when `valid` is false because no source answered (0.7.0, d-d220c5): the DOI may still
+   * be registered. Absent on a definitive "not registered" (Crossref 404 and doi.org 404, a
+   * shortDOI doi.org does not know) and on a valid DOI.
+   */
+  unavailable?: Unavailable;
 }> {
   try {
     // Clean DOI (remove https://doi.org/ prefix if present)
     const cleanDOI = cleanDoiInput(doi);
     // A doi.org link that leads elsewhere gives no DOI (0.6.0 review round 5): nothing to ask.
-    if (typeof doi === 'string' && parseDoi(doi).elsewhere) return { valid: false, error: 'no DOI read: the doi.org link leads to no DOI' };
+    if (typeof doi === 'string' && parseDoi(doi).elsewhere) return { valid: false, error: 'no DOI read: the doi.org link leads to no DOI', unavailable: NO_DOI_READ };
 
     // A shortDOI (`10/abc`) is validated by its expansion. Crossref answers 404 for it, and
     // doi.org redirects it to doi.org/<full DOI>, which the resolver fallback below does not
@@ -167,7 +177,8 @@ export async function validateDOI(doi: string, creds?: MetadataCredentials): Pro
       if (expansion.reason === 'not-registered' || expansion.reason === 'malformed') {
         return { valid: false, error: `shortDOI ${expansion.reason === 'malformed' ? 'is malformed' : 'is not registered'}` };
       }
-      return { valid: false, error: `[DOI resolver] shortDOI not expanded (${expansion.reason}${expansion.error ? `: ${expansion.error}` : ''})` };
+      return { valid: false, error: `[DOI resolver] shortDOI not expanded (${expansion.reason}${expansion.error ? `: ${expansion.error}` : ''})`,
+        unavailable: { reason: 'network', detail: `shortDOI not expanded (${expansion.reason})` } };
     }
 
     // Check in-memory cache first (SP3); one key per DOI (doiIdentityKey).
@@ -185,13 +196,14 @@ export async function validateDOI(doi: string, creds?: MetadataCredentials): Pro
       if (response.status === 200 && (!message || typeof message !== 'object' || Array.isArray(message))) {
         // A 200 without a work record (a captive portal's HTML) is no answer: report the
         // source as unavailable, never as an invalid DOI (v0.3.0 review 12; it was a TypeError).
-        return { valid: false, error: '[Crossref API] 200 without a work record' };
+        return { valid: false, error: '[Crossref API] 200 without a work record', unavailable: { reason: 'malformed_response', detail: '200 without a work record' } };
       }
       // A record of another work does not make this DOI valid (v0.4.0 consult, Sol B1). Checked
       // whatever the input's shape, and only a string DOI counts (0.6.0: before, a DOI held in a
       // list was read through String() and returned as data.doi).
       if (response.status === 200 && (typeof message.DOI !== 'string' || doiIdentityKey(message.DOI) !== doiIdentityKey(cleanDOI))) {
-        return { valid: false, error: `[Crossref API] 200 with the record of another DOI (${String(message.DOI).slice(0, 80)})` };
+        return { valid: false, error: `[Crossref API] 200 with the record of another DOI (${String(message.DOI).slice(0, 80)})`,
+          unavailable: { reason: 'malformed_response', detail: '200 with the record of another DOI' } };
       }
       if (response.status === 200) {
 
@@ -239,25 +251,26 @@ export async function validateDOI(doi: string, creds?: MetadataCredentials): Pro
             return { valid: false, error: 'DOI not found in Crossref and does not resolve via DOI resolver' };
           }
           // Anything else (a 200 page, a redirect back onto doi.org, a 5xx) is no answer.
-          return { valid: false, error: `[DOI resolver] no answer (status ${status}${typeof location === 'string' ? `, location ${location.slice(0, 80)}` : ''})` };
+          return { valid: false, error: `[DOI resolver] no answer (status ${status}${typeof location === 'string' ? `, location ${location.slice(0, 80)}` : ''})`,
+            unavailable: { reason: status === 429 ? 'rate_limited' : status >= 500 ? 'server_error' : 'http_error', detail: `doi.org ${status}` } };
         } catch (resolverError: any) {
           log.warn(`DOI resolver check failed for ${cleanDOI}:`, resolverError.message);
-          return { valid: false, error: formatError(resolverError, 'DOI resolver') };
+          return { valid: false, error: formatError(resolverError, 'DOI resolver'), unavailable: classifyRequestError(resolverError, 'route') ?? undefined };
         }
       }
 
       // For other Crossref errors (including 503 after retries), return the error
       log.error('DOI validation error:', crossrefError?.message ?? crossrefError);
-      return { valid: false, error: formatError(crossrefError, 'Crossref API') };
+      return { valid: false, error: formatError(crossrefError, 'Crossref API'), unavailable: classifyRequestError(crossrefError, 'not_indexed') ?? undefined };
     } catch (_) {
       throw crossrefError;
     }
   } catch (error: any) {
     log.error('Unexpected DOI validation error:', error.message);
-    return { valid: false, error: formatError(error, 'Crossref validation') };
+    return { valid: false, error: formatError(error, 'Crossref validation'), unavailable: classifyRequestError(error, 'route') ?? undefined };
   }
 
-  return { valid: false, error: 'DOI validation failed' };
+  return { valid: false, error: 'DOI validation failed', unavailable: { reason: 'http_error', detail: 'no 200 from Crossref' } };
 }
 
 /**
@@ -1500,11 +1513,13 @@ export async function validateMultipleDOIs(dois: string[], creds?: MetadataCrede
   valid: boolean;
   data?: CrossrefResult;
   error?: string;
+  unavailable?: Unavailable;
 }>> {
   const results = new Map<string, {
     valid: boolean;
     data?: CrossrefResult;
     error?: string;
+    unavailable?: Unavailable;
   }>();
 
   // Process in batches to avoid rate limiting

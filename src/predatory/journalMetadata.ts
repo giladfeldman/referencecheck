@@ -11,6 +11,15 @@ import { doiForLookup } from '../doi/shortDoi.js';
  * Validate if a reference looks like an actual reference entry
  * Filters out text that was incorrectly parsed as a reference
  */
+/** A page range ("1004-1028": the second number a little above the first) or a year range ("2019-2020"). */
+function looksLikeRange(text: string): boolean {
+  const [a, b] = text.split(/[-‐-―]/u);
+  if (!/^\d{4}$/.test(b ?? '')) return false;
+  const x = Number(a);
+  const y = Number(b);
+  return (y > x && y - x <= 200) || (x >= 1500 && x <= 2100 && y >= 1500 && y <= 2100);
+}
+
 export function isValidReference(reference: ReferenceInput): boolean {
   if (!reference.raw_text || reference.raw_text.trim().length < 20) {
     return false; // Too short to be a real reference
@@ -52,10 +61,14 @@ export function isValidReference(reference: ReferenceInput): boolean {
     // Cyrillic / Greek / accented-Latin surnames are recognized, not only ASCII +
     // Latin-1 (D6). Cased-script surnames only — CJK references have no
     // "Surname, Initial" analogue and must carry parsed_data.authors.
-    /^\p{Lu}[\p{Ll}'-]+,\s*\p{Lu}/u.test(text);
+    // A capital inside the surname (McDonald, O'Brien, DeWitt) and a lower-case particle before
+    // it (van Dijk, de la Cruz) are surnames too (0.7.0, d-53987c: they were skipped).
+    /^(?:(?:van|von|de|der|den|del|della|di|da|du|la|le|ten|ter|dos|das)\s+)*\p{Lu}[\p{L}'’-]*\p{Ll}[\p{L}'’-]*,\s*\p{Lu}/u.test(text);
 
+  // A year with a date after it ("(2019, March 3)"), "(in press)" and "(forthcoming)" are years
+  // too (0.7.0, d-53987c).
   const hasYear = !!reference.parsed_data?.year ||
-    /\((\d{4}[a-z]?|n\.d\.)\)/.test(text);
+    /\((?:\d{4}[a-z]?(?:,\s*[^()]{1,30})?|n\.d\.|in press|forthcoming)\)/i.test(text);
 
   const hasTitle = !!reference.parsed_data?.title;
 
@@ -163,15 +176,28 @@ export async function extractJournalMetadata(reference: ReferenceInput, useOpenA
   // digit (about 1 in 12 do), so the text never overrides what Crossref deposited.
   if (!metadata.issn && !crossrefGaveIssn) {
     // Hyphen required (any dash): without it "2019 2020" or a page range would read as an ISSN.
-    // The first candidate that passes the check digit, not just the first candidate.
-    for (const m of reference.raw_text.matchAll(/\b(\d{4}[-\u2010-\u2015]\d{3}[\dxX])\b/g)) {
+    // An ISSN labelled as one wins. An unlabelled candidate counts only when it passes the check
+    // digit and is no page or year range: about 1 in 11 page ranges ("1004-1028") passes the
+    // check digit and hid a labelled ISSN later in the text (0.7.0, d-5dfb65). Every candidate
+    // passed over is listed in issnTextRejected.
+    for (const m of reference.raw_text.matchAll(/\bISSN\b[\s:]*(?:\([^)]*\)\s*)?(\d{4}[-\u2010-\u2015]\d{3}[\dxX])\b/giu)) {
       const issn = normalizeIssn(m[1]);
       if (issn) { metadata.issn = issn; break; }
+      (metadata.issnTextRejected ??= []).push(m[1]);
+    }
+    if (!metadata.issn) {
+      for (const m of reference.raw_text.matchAll(/\b(\d{4}[-\u2010-\u2015]\d{3}[\dxX])\b/gu)) {
+        const issn = normalizeIssn(m[1]);
+        if (issn && !looksLikeRange(m[1])) { metadata.issn = issn; break; }
+        if (!(metadata.issnTextRejected ?? []).includes(m[1])) (metadata.issnTextRejected ??= []).push(m[1]);
+      }
     }
   }
 
   // Priority 4: Fallback - try to extract journal name from raw text
   // This is more flexible than the previous regex
+  // A name found here is a guess; the DOI's own journal record replaces it below (0.7.0, d-afd63b).
+  const journalBeforeGuess = metadata.journal;
   if (!metadata.journal) {
     const rawText = reference.raw_text;
 
@@ -358,7 +384,9 @@ export async function extractJournalMetadata(reference: ReferenceInput, useOpenA
     for (const pattern of publisherPatterns) {
       const match = reference.raw_text.match(pattern);
       if (match) {
-        const publisher = match[1] || match[2];
+        // The publisher is the last group: the copyright pattern's first group is its year
+        // (0.7.0, d-afd63b: "(c) 2019 Elsevier" gave the publisher "2019").
+        const publisher = match[match.length - 1];
         if (publisher && publisher.length > 2 && publisher.length < 100) {
           metadata.publisher = publisher.trim();
           break;
@@ -383,9 +411,14 @@ export async function extractJournalMetadata(reference: ReferenceInput, useOpenA
         const openAlexResult = await resolveOpenAlexByDOI(doi, creds);
         if (openAlexResult.unavailable) unavailableLookup(`doi: ${openAlexResult.reason ?? 'unavailable'}`);
         if (openAlexResult.found) {
-          // Fill in missing fields from OpenAlex
-          if (!metadata.journal && openAlexResult.journalTitle) {
+          // Fill in missing fields from OpenAlex. The DOI's journal replaces a name guessed from
+          // the text, so its ISSN and publisher are never bound to another journal's name.
+          const guessed = metadata.journal !== undefined && metadata.journal !== journalBeforeGuess;
+          if ((!metadata.journal || guessed) && openAlexResult.journalTitle) {
             metadata.journal = openAlexResult.journalTitle;
+          } else if (guessed) {
+            // A record with no journal name: the guess is dropped rather than paired with it.
+            metadata.journal = undefined;
           }
           if (!metadata.issn && openAlexResult.issn) {
             metadata.issn = normalizeIssn(openAlexResult.issn) ?? undefined;

@@ -86,7 +86,7 @@ interface ReferencecheckLogger {
 
 ```ts
 type UnavailableReason = 'not_indexed' | 'rate_limited' | 'server_error' | 'timeout'
-  | 'http_error' | 'network' | 'malformed_response';
+  | 'http_error' | 'network' | 'malformed_response' | 'internal_error';
 interface Unavailable { reason: UnavailableReason; detail?: string }
 ```
 
@@ -95,6 +95,15 @@ The `...Detailed` checks return `{ ..., complete: boolean, unavailable?: Unavail
 check", never the clean answer. `malformed_response` covers a 200 that is not the source's
 answer: an HTML page, an empty body, a record of ANOTHER work, or a field of the wrong shape
 (an `updated-by` that is not a list).
+
+From 0.7.0:
+
+- Only a 200 is a whole answer. A 206 (partial content), 203 or 204 is `http_error` with the
+  status as `detail`. Every source applies this (before, any 2xx was read as the answer).
+- `internal_error` is a fault in this library or its setup, not the network: a `TypeError`,
+  `ReferenceError`, `RangeError` or `SyntaxError` that is not a request error, with
+  `"<name>: <message>"` as `detail` (before, it read as `network`). A `TypeError` that carries
+  a `cause` is how `fetch` reports a network failure, so it stays `network`.
 
 | Export | Does |
 |---|---|
@@ -108,13 +117,18 @@ answer: an HTML page, an empty body, a record of ANOTHER work, or a field of the
 
 ### `validateDOI(doi, creds?)`
 
-Returns `Promise<{ valid; data?: CrossrefResult; error?; source?: 'crossref' | 'resolver' }>`.
+Returns `Promise<{ valid; data?: CrossrefResult; error?; source?: 'crossref' | 'resolver'; unavailable?: Unavailable }>`.
 Reads the DOI through `cleanDoiInput` (resolver URL, `doi:` label, whitespace and percent-encoding removed, like every other DOI reader here), asks Crossref, and on a Crossref 404 asks doi.org
 whether the DOI resolves (`source: 'resolver'`, `score: 50`, no metadata). A shortDOI
 (`10/abc`) is expanded through doi.org first and its full DOI validated; one that does not
 expand is `valid: false` (an error starting `[DOI resolver]` when doi.org gave no answer). A Crossref 200
 without a work record is `valid: false` with the error `[Crossref API] 200 without a work
 record` (the source could not answer), never a crash. Results are cached in memory for 30 minutes.
+`unavailable` (0.7.0) is set when `valid` is false because no source answered: a 200 without a
+record or a record of another DOI (`malformed_response`), a 429 (`rate_limited`), a 5xx, a
+timeout, doi.org giving no answer, or a link that gives no DOI. A definitive "not registered"
+(Crossref 404 and doi.org 404) carries none, so `valid: false` without `unavailable` is the only
+answer that says the DOI does not exist.
 The DOI is validated as written: a copied page ending is not dropped (`10.3389/x.01234/full` is
 `valid: false`), unlike the lookups, which ask about the DOI the author meant (`doiForLookup`).
 
@@ -145,7 +159,7 @@ type DoiMatchCheck = 'matched' | 'mismatched' | 'not_comparable';
 
 ### `validateMultipleDOIs(dois, creds?)`
 
-`Promise<Map<doi, { valid; data?; error? }>>`, 5 at a time with a 1 s pause between groups.
+`Promise<Map<doi, { valid; data?; error?; unavailable? }>>`, 5 at a time with a 1 s pause between groups.
 
 ### `findDOIFromReference(referenceText, creds?)`
 
@@ -248,8 +262,9 @@ this release: each year reader keeps its 0.2.x rule (`tests/parity/yearRules02.t
 | `splitAuthorList(authors)` | one entry per author from a string or an array (every element split the same way); `;`, `&` and "and" always separate; a trailing `et al.` is dropped; a comma separates, except that initials join the piece before them when that piece has no comma (`Smith, J., Jones, K.` and `LI, X., WU, Y.` → 2 authors), a given part mixing full names and initials joins a bare surname (`Smith, John A.` → 1; `Smith JA, Jones KB` → 2), and a suffix (`Jr`, `Sr`, `II`–`IV`) always joins; a string with one comma and no initials on either side is one name, surname first (`Smith, John` → 1, and so is `Smith, Jones`) |
 | `parseName(name)` | `ParsedName` `{ surname, initials, given?, order, raw }`: the one reading of a name that deduplication uses. `surname` folded with `foldForMatch`, particles kept (`van der berg`); `initials` folded (`Smith, J. A.` = `Smith JA` = `J. A. Smith` → `ja`; `Lee J-H` → `jh`); `given` the full given names when written out; suffixes and `et al.` dropped. `order` is `'known'` when the name shows its surname (a comma, Vancouver initials, initials first, a folded `smith j`) and `'unknown'` for full words in no shown order (`John Smith`, `Wang Wei`), where `surname` holds the whole name and deduplication tries every reading |
 | `formatDateParts(parts)` | Crossref `date-parts` as ISO at the given precision: `[2019, 3, 5]` → `"2019-03-05"`, `[2019]` → `"2019"`; `undefined` for anything that is not a real calendar date (`[2024, 2, 30]`, `[2024, 13]`) |
-| `formatRawDateParts(parts)` | the same padding without the calendar check: what was deposited, shown as is (`[2024, 13]` → `"2024-13"`) |
-| `noticeDay(field)` | the day of a Crossref notice's `updated` field: its `date-parts` when they form a real date, else the date of its `date-time`, else `undefined` |
+| `formatRawDateParts(parts)` | the same padding without the calendar check: what was deposited, shown as is (`[2024, 13]` → `"2024-13"`); digit text reads as its number, as in `formatDateParts` (0.7.0) |
+| `noticeDay(field)` | the day of a Crossref notice's `updated` field: its `date-parts` when they form a real date, else the date of its `date-time`, else `undefined`. From 0.7.0, parts giving only the year or month yield to a `date-time` whose day lies inside them |
+| `compareNoticeDays(a, b)` | orders two notice days (`YYYY`, `YYYY-MM`, `YYYY-MM-DD`) earliest first at the precision both carry: by the last day of the period each names, the finer first; a year-only `2020` sorts after `2020-03-05`. Missing or unreadable dates sort last. The expression-of-concern and replies checks pick their earliest notice with it (0.7.0) |
 | `isCalendarDate(y, m?, d?)` | whether year, month and day form a real date (a month 1-12, a day that month has) |
 | `doiIdentityKey(doi)` | the one key two DOIs are compared by: `cleanDoiInput`, ASCII letters lower-cased (DOI Handbook 3.3; `Ä` and `ä` stay different), and a repeated slash right after the prefix folded (`10.1037//x` = `10.1037/x`; `10.1234/a//b` is not `10.1234/a/b`) |
 | `normalizeIssn(issn)` | an ISSN as `NNNN-NNNC` with the check digit upper-cased, from any spacing, dash or `ISSN`/`eISSN` label; `null` unless it has eight ISSN characters and a correct mod-11 check digit (`1648-1655` is a page range) |
@@ -400,12 +415,15 @@ interface RetractionSourceUnavailable {
   publisher stamping the article's date, so `retractionDate` comes from another entry or is
   absent. When the chosen entry names the work's own DOI, `retractionNoticeUrl` uses the one
   distinct notice DOI another entry of that type carries, else it is absent.
-- `RetractionUnavailableReason`: `rate_limited`, `timeout`, `server_error`, `network`,
-  `not_indexed` (a Crossref 404: the DOI is not a Crossref work, which says nothing about
-  retraction). A reply that is not the source's answer is `server_error`: a Crossref 200
-  without a work record (`200 without a work record`), an OpenRetractions 200 without a JSON
-  boolean `retracted`, or an OpenRetractions 404 without a JSON body (`404 without a JSON
-  body`; only the API's own JSON 404 means "not in this index"). From 0.4.0 a Crossref 200
+- `RetractionUnavailableReason`: `rate_limited`, `timeout`, `server_error` (a 5xx), `network`,
+  `internal_error`, `not_indexed` (a Crossref 404: the DOI is not a Crossref work, which says
+  nothing about retraction), `http_error` and `malformed_response`. From 0.7.0 these name a
+  non-answer as every other check does (before, all were `server_error`): a 200 that is not the
+  source's answer is `malformed_response` (a Crossref 200 without a work record, `200 without
+  a work record`; a record of another DOI; an OpenRetractions 200 without a JSON boolean
+  `retracted`); any other status, and an OpenRetractions 404 that is not the API's own answer
+  (`404 without a JSON body`; only the API's own JSON 404 means "not in this index"), is
+  `http_error`. Before 0.7.0 a status such as 403 read as `network`. From 0.4.0 a Crossref 200
   whose record has no `DOI` is also no answer.
   `invalid_doi`: the input is not DOI-shaped, so nothing was asked (before 0.4.0 it read as a
   clean).
@@ -464,7 +482,7 @@ empty.
 
 ## Expression of concern
 
-### `checkReferenceForEOCDetailed(reference)` — preferred
+### `checkReferenceForEOCDetailed(reference, creds?)` — preferred
 
 ```ts
 interface EocReferenceResult {
@@ -475,7 +493,8 @@ interface EocReferenceResult {
 }
 
 interface EocSourceReport { source: string; reason: EocUnavailableReason; detail?: string }
-type EocUnavailableReason = 'rate_limited' | 'timeout' | 'server_error' | 'network' | 'malformed_response' | 'not_indexed';
+type EocUnavailableReason = 'rate_limited' | 'timeout' | 'server_error' | 'network' | 'malformed_response' | 'not_indexed'
+  | 'http_error' | 'internal_error';
 type EocSourceOutcome =
   | { status: 'clean' }
   | { status: 'issue'; issue: ExpressionOfConcernIssue }
@@ -491,9 +510,11 @@ search with no hit is `clean`. One concern found by both sources gives one issue
 source could fire (see the CHANGELOG). A Crossref record of another DOI, or an `updated-by` that is not
 a list, is `malformed_response`. The Europe PMC query escapes `"` and `\` in the DOI. (A third source,
 `KnownList`, performed no lookup and always answered `clean`; it was removed in 0.5.0.) A reference with no DOI returns
-`complete: true` with no sources.
+`complete: true` with no sources. `creds` (0.7.0) sends the caller's contact address with the
+Crossref and doi.org requests, as every other check does; before, these two checks always sent
+the default address.
 
-### `checkReferenceForEOC(reference)`
+### `checkReferenceForEOC(reference, creds?)`
 
 The findings only (`ExpressionOfConcernIssue[]`); cannot say whether any source answered.
 
@@ -523,7 +544,7 @@ record's first request.
 
 ## Replies and errata
 
-### `checkReferenceForReplies(reference)`
+### `checkReferenceForReplies(reference, creds?)`
 
 `Promise<CitationRepliesIssue[]>` from one Crossref record: `updated-by` entries of type
 `correction`, `erratum` or `corrigendum` (`HAS_ERRATA`; not `addendum`; `replyDOI` is the first
@@ -534,13 +555,14 @@ notice, `replyCount` the distinct notices other than the work's own DOI, none of
 and on a network failure: an empty list does not distinguish "none" from "could not check".
 Prefer `checkReferenceForRepliesDetailed` wherever the result is shown to a user.
 
-### `checkReferenceForRepliesDetailed(reference)` — preferred
+### `checkReferenceForRepliesDetailed(reference, creds?)` — preferred
 
 `Promise<RepliesReferenceResult>`: `{ issues: CitationRepliesIssue[]; complete: boolean; unavailable?: { reason: RepliesUnavailableReason; detail? } }`.
 `complete: false` means Crossref was not read, so empty `issues` is not an all-clear;
 `unavailable.reason` is one of `not_indexed` (Crossref 404), `rate_limited`, `server_error`,
 `http_error` (any other status, such as 400 or 403), `timeout`, `network`, `malformed_response`. No DOI gives `{ issues: [], complete: true }`.
-The DOI checked is `referenceDoi(reference)` (above).
+The DOI checked is `referenceDoi(reference)` (above). `creds` (0.7.0) as for the
+expression-of-concern check.
 
 ### `getRepliesSummary(issues)`
 
@@ -704,8 +726,8 @@ if (isValidReference(reference)) {
 
 | Export | Does |
 |---|---|
-| `isValidReference(reference)` | `false` for text that is not a reference: under 20 characters, main-text openings (`In Study`, `Table 1`, `See`, `e.g.` …), fewer than 2 of {authors, year, title, source}, or over 500 characters with neither year nor source |
-| `extractJournalMetadata(reference, useOpenAlex?, creds?)` | `JournalMetadata` from, in order: `doi_crossref_data` (the first Crossref ISSN that passes the check digit; failing ones go to `issnRejected`), `parsed_data.source`, the first valid ISSN in `raw_text` (only when Crossref listed none), publisher phrases in `raw_text`, then (when `useOpenAlex`, default `true`) OpenAlex by DOI and by journal name, pausing 200 ms after each OpenAlex call |
+| `isValidReference(reference)` | `false` for text that is not a reference: under 20 characters, main-text openings (`In Study`, `Table 1`, `See`, `e.g.` …), fewer than 2 of {authors, year, title, source}, or over 500 characters with neither year nor source. Authors are read with a capital inside a surname (`McDonald`, `O'Brien`) or a lower-case particle (`van Dijk`, `de la Cruz`), and the year also as `(2019, March 3)`, `(in press)` or `(forthcoming)` (0.7.0) |
+| `extractJournalMetadata(reference, useOpenAlex?, creds?)` | `JournalMetadata` from, in order: `doi_crossref_data` (the first Crossref ISSN that passes the check digit; failing ones go to `issnRejected`), `parsed_data.source`, an ISSN in `raw_text` (only when Crossref listed none: one labelled `ISSN` first, else the first unlabelled one that passes the check digit and is no page or year range such as `1004-1028`; candidates passed over go to `issnTextRejected`), publisher phrases in `raw_text`, then (when `useOpenAlex`, default `true`) OpenAlex by DOI (its journal replaces a name guessed from the text; from 0.7.0) and by journal name, pausing 200 ms after each OpenAlex call |
 | `loadBeallsList()` | the bundled `BeallsList` (cached after the first read) |
 | `checkBeallsList(publisher)` | `true` when the publisher name matches a listed publisher (word-sequence match, not raw substring; a single generic word does not match) |
 | `isKnownLegitimate(publisher)` | `true` for a publisher on the bundled legitimate list |
@@ -743,6 +765,7 @@ interface BeallsList {
 
 interface JournalMetadata {
   journal?: string; issn?: string; issnRejected?: string[]; publisher?: string;
+  issnTextRejected?: string[];     // ISSN-shaped text in the reference not taken as its ISSN (a page range, a failing check digit)
   lookupsUnavailable?: string[];   // OpenAlex lookups that could not be answered ("doi: rate_limited: 429")
 }
 

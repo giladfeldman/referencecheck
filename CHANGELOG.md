@@ -1,5 +1,71 @@
 # Changelog
 
+## 0.7.0 — 2026-12-10
+
+Answers that are not whole answers, and the shared readers. A partial web answer, a fault in this
+library, another site's "not found" page, or a reply in the wrong shape each read as a source's
+answer somewhere; a few readers kept private copies that disagreed with the shared ones.
+
+### Changed
+- Only a 200 is a whole answer. Every source (Crossref, Unpaywall, Europe PMC, DOAJ, OpenAlex,
+  OpenRetractions, the abstract sources) now reports any other success status (a 206 partial
+  answer, 203, 204) as `http_error` with the status as `detail`. Before, a 206 carrying part of a
+  body was read as the complete answer, so a cut-off reply could read as "not open access" or "no
+  notices".
+- A fault in this library or its setup (a `TypeError`, `ReferenceError`, `RangeError` or
+  `SyntaxError` that is not a request error) is the new reason `internal_error`, in `Unavailable`,
+  the expression-of-concern and the retraction reasons, and DOAJ. Before, it read as `network`,
+  so a bug looked like "source unreachable". A `TypeError` with a `cause` (how `fetch` reports a
+  network failure) stays `network`.
+- Unpaywall: only Unpaywall's own 404 page means "no record" (`not_indexed`). Measured
+  2026-12-10, Unpaywall answers every unknown DOI with its web framework's default "Not Found"
+  HTML page. Any other 404 (a proxy's page, a gateway's JSON) is `http_error`. Before, every 404
+  was `not_indexed`.
+- Retraction: a reply that is not the source's answer is named as every other check names it.
+  A 200 that is not the answer (no work record, a record of another DOI, an `updated-by` that is
+  not a list, an OpenRetractions 200 without a JSON `retracted`) is `malformed_response`; a 404
+  that is not the source answering, and any other status, is `http_error`. Before, all were
+  `server_error`, and a status such as 403 read as `network`. `RetractionUnavailableReason` gains
+  `http_error`, `malformed_response` and `internal_error`. **Consumers that switch on
+  `server_error` to mean "the reply was unreadable" should also handle the two new reasons.**
+- `validateDOI` (and `validateMultipleDOIs`) results carry `unavailable` when `valid` is false
+  because no source answered: a 200 without a record, a record of another DOI, a 429, doi.org
+  giving no answer, a link giving no DOI. A definitive "not registered" (Crossref 404 and doi.org
+  404) carries none. Before, both read `valid: false`, told apart only by the error text.
+- `checkReferenceForEOC(Detailed)` and `checkReferenceForReplies(Detailed)` take an optional
+  `creds`, so their Crossref and doi.org requests send the caller's contact address. Before, they
+  always sent the default address.
+- `doiIdentityKey` decodes escapes left after cleaning until none is left, so a DOI and its
+  cleaned form key alike. `validateDOI("https://doi.org/10.1000/a%2525b")` rejected Crossref's
+  correct record of `10.1000/a%25b` as "another DOI". The lookup still asks for the DOI decoded
+  once.
+- Abstracts: Europe PMC takes the hit whose abstract is long enough to use, else the longest.
+  Before, a short first hit ("Erratum.") hid a usable second record of the same DOI.
+- Notice dates: `noticeDay` takes the `date-time`'s day when the `date-parts` give only its year
+  or month (`[[2020]]` with `2020-03-05T...` is `2020-03-05`); the retraction date reads the same
+  way. The expression-of-concern and replies checks pick their earliest notice with the new
+  `compareNoticeDays`, which orders at the precision both dates carry. Before, a text sort put a
+  year-only `2020` before `2020-03-05`, though it may be later.
+- `formatDateParts` reads a date part written as digit text (`["2019", "3", "5"]`) as the number;
+  any other text stays no date. The retraction date reader now uses it (it kept its own copy).
+- Journal metadata:
+  - An ISSN labelled `ISSN` in the reference text wins. An unlabelled candidate counts only when
+    it passes the check digit and is no page or year range: about 1 in 11 page ranges
+    (`1004-1028`) passes the check digit and was read as the journal's ISSN. Candidates passed
+    over are listed in the new `issnTextRejected`.
+  - The DOI's journal record replaces a journal name guessed from the text, so its ISSN and
+    publisher are no longer paired with another journal's name.
+  - The copyright pattern (`(c) 2019 Elsevier Ltd.`) gives the publisher, not the year.
+  - OpenAlex ISSNs go through `normalizeIssn`: the first valid ISSN of `issn_l` and the `issn`
+    list, in the one form. Before, `issn_l` or the first listed ISSN was returned as written.
+- `isValidReference` accepts surnames with a capital inside (McDonald, O'Brien) or a lower-case
+  particle (van Dijk), and years written `(2019, March 3)`, `(in press)` or `(forthcoming)`.
+  Before, these references were skipped as "not a reference".
+- `scoreMetadataCompleteness` counts a year only when one can be read: `in press` is no year.
+
+### Added
+- `compareNoticeDays(a, b)` (see above).
+
 ## 0.6.0 — 2026-12-10
 
 DOI handling: every check now reads a reference's DOI the same way, and looks up the DOI the

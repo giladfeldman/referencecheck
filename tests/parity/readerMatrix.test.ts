@@ -54,8 +54,10 @@ describe('formatDateParts: every precision Crossref serves', () => {
     [[], undefined],
     [null, undefined],
     [undefined, undefined],
-    // Text parts never occur in Crossref records (0 of 2,585 corpus dates); pinned as no date.
-    [['2019', '3', '5'], undefined],
+    // Text parts never occur in Crossref records (0 of 2,585 corpus dates); digit text is read
+    // as the number from 0.7.0 (d-03210f), other text is no date.
+    [['2019', '3', '5'], '2019-03-05'],
+    [['2019', 'March'], undefined],
   ])('%j -> %s', (parts, want) => {
     expect(norm.formatDateParts(parts)).toBe(want);
   });

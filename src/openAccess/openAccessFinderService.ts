@@ -9,7 +9,7 @@ import { doiForLookup, NO_DOI_READ } from '../doi/shortDoi.js';
 import axios from 'axios';
 import { sameDoi } from '../abstract/index.js';
 import { DEFAULT_POLITE_EMAIL, type MetadataCredentials } from '../http/credentials.js';
-import { classifyRequestError, isJsonObject, type Unavailable } from '../util/unavailable.js';
+import { classifyRequestError, expect200, isJsonObject, type Unavailable } from '../util/unavailable.js';
 import { log } from '../util/log.js';
 
 export interface OpenAccessIssue {
@@ -57,6 +57,7 @@ async function checkOpenAccessStatus(doi: string, creds?: MetadataCredentials): 
       params: { email: getUnpaywallEmail(creds) },
       timeout: 5000,
     });
+    expect200(response);
 
     const data = response.data;
     // Only Unpaywall's own record of this DOI is an answer: a 200 without one, or a record
@@ -106,8 +107,14 @@ async function checkOpenAccessStatus(doi: string, creds?: MetadataCredentials): 
       },
     } };
   } catch (error) {
-    // A 404 is Unpaywall not knowing the DOI (not "closed"): could not check.
-    const unavailable = classifyRequestError(error, 'not_indexed') as Unavailable;
+    // A 404 is Unpaywall not knowing the DOI (not "closed"): could not check. Only Unpaywall's
+    // own 404 says that: its framework's default page, the same for every unknown DOI (measured
+    // 2026-12-10). A proxy's page or a gateway's JSON 404 is no answer about the DOI (d-ee7580).
+    const body = (error as any)?.response?.data;
+    const ownMiss = typeof body === 'string' && body.includes('The requested URL was not found on the server');
+    const unavailable = (ownMiss || (error as any)?.response?.status !== 404
+      ? classifyRequestError(error, 'not_indexed')
+      : { reason: 'http_error', detail: '404 that is not Unpaywall answering' }) as Unavailable;
     if (unavailable.reason !== 'not_indexed') log.warn(`Error checking open access for ${doi}:`, unavailable.reason, unavailable.detail ?? '');
     return { unavailable };
   }
