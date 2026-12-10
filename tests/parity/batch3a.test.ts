@@ -514,3 +514,115 @@ describe('one date reader and one ISSN reader (d-4dcd8d)', () => {
     expect(await lib.resolveOpenAlexByDOI(DOI)).toMatchObject({ found: true, issn: '1932-6203' });
   });
 });
+
+/**
+ * Consult 2026-12-10, v0.7.0 round 3 (Sonnet, Sol). The class: a journal field read from the
+ * reference text (an ISSN, a publisher, a guessed name) bound to a journal the DOI's record does
+ * not confirm. Members: the reconciliation ran only for a guessed name (Crossref or parsed name
+ * shielded a text ISSN/publisher); the name search renamed a DOI-identified journal; a repository
+ * source was read as the journal; a nameless record left conflicting text values; the record's
+ * second ISSN was not compared; the label grammar missed real labels and accepted non-labels;
+ * two labelled ISSNs lost one; DOAJ unasked read as "not found"; Unpaywall markers by case/type.
+ */
+describe('the DOI record decides the journal fields (consult v0.7.0 round 3)', () => {
+  const TEXT = 'Smith, J. (2020). A work. Journal of Guesswork. ISSN 1932-6203. Published by Guesswork Press.';
+  const work = (s: Record<string, unknown>) => () => ok({ doi: `https://doi.org/${DOI}`, primary_location: { source: s } });
+  const NATURE = { display_name: 'Nature', issn_l: '0028-0836', host_organization_name: 'Nature Publisher' };
+  it.each([
+    ['a parsed journal name', { parsed_data: { source: 'Nature' } }],
+    ['a Crossref journal name', { doi_crossref_data: { DOI, 'container-title': ['Nature'] } }],
+  ])('%s does not shield a text ISSN and publisher of another journal', async (_l, extra) => {
+    route([['api.openalex.org/works', work(NATURE)]]);
+    const m = await lib.extractJournalMetadata({ id: 'r', raw_text: TEXT, doi: DOI, ...extra });
+    expect(m).toMatchObject({ journal: 'Nature', issn: '0028-0836', publisher: 'Nature Publisher' });
+    expect(m.issnTextRejected).toContain('1932-6203');
+  });
+  it('the name search does not rename a journal the DOI identified, and is not asked', async () => {
+    route([
+      ['api.openalex.org/works', work({ display_name: 'Journal of Things', issn_l: '0028-0836' })],
+      ['api.openalex.org/sources', () => ok({ results: [{ type: 'journal', display_name: 'Journal of Things and Methods', issn_l: '1932-6203', host_organization_name: 'Other Publisher' }] })],
+    ]);
+    const m = await lib.extractJournalMetadata({ id: 'r', raw_text: TEXT, doi: DOI });
+    expect(m.journal).toBe('Journal of Things');
+    expect(m.issn).toBe('0028-0836');
+    expect(m.publisher).toBeUndefined();
+    expect(axiosGetMock.mock.calls.filter((c: any[]) => String(c[0]).includes('/sources')).length).toBe(0);
+  });
+  it('a name-search hit listing other ISSNs than the one held is not merged', async () => {
+    route([['api.openalex.org/sources', () => ok({ results: [{ type: 'journal', display_name: 'Journal of Things and Methods', issn_l: '1932-6203', host_organization_name: 'Other Publisher' }] })]]);
+    const m = await lib.extractJournalMetadata({ id: 'r', raw_text: 'Smith, J. (2020). A work.', doi_crossref_data: { DOI: '10.1234/x', 'container-title': ['Journal of Things'], ISSN: ['0028-0836'] }, doi: '10.1234/x' });
+    expect(m).toMatchObject({ journal: 'Journal of Things', issn: '0028-0836' });
+    expect(m.publisher).toBeUndefined();
+  });
+  it('a repository source is not the journal', async () => {
+    route([['api.openalex.org/works', work({ type: 'repository', display_name: 'Repository X', host_organization_name: 'University X' })]]);
+    expect(await lib.resolveOpenAlexByDOI(DOI)).toMatchObject({ found: false });
+    const m = await lib.extractJournalMetadata({ id: 'r', raw_text: TEXT, doi: DOI });
+    expect(m.journal).not.toBe('Repository X');
+    expect(m.publisher).not.toBe('University X');
+  });
+  it('a nameless record with an ISSN and publisher replaces conflicting text values', async () => {
+    route([['api.openalex.org/works', work({ issn_l: '0028-0836', host_organization_name: 'Nature Publisher' })]]);
+    const m = await lib.extractJournalMetadata({ id: 'r', raw_text: TEXT, doi: DOI });
+    expect(m).toMatchObject({ issn: '0028-0836', publisher: 'Nature Publisher' });
+    expect(m.journal).toBeUndefined();
+    expect(m.issnTextRejected).toContain('1932-6203');
+  });
+  it("a text ISSN the record lists as its second ISSN is kept", async () => {
+    route([['api.openalex.org/works', work({ ...NATURE, issn: ['0028-0836', '1476-4687'] })]]);
+    const m = await lib.extractJournalMetadata({ id: 'r', raw_text: 'Smith, J. (2020). A work. Journal of Guesswork. ISSN 1476-4687. Published by Nature Publisher.', doi: DOI });
+    expect(m).toMatchObject({ journal: 'Nature', issn: '1476-4687', publisher: 'Nature Publisher' });
+    expect(m.issnTextRejected ?? []).not.toContain('1476-4687');
+  });
+  it('two labelled ISSNs: the one the record lists is kept, whatever the order', async () => {
+    route([['api.openalex.org/works', work({ display_name: 'Nature', issn_l: '1476-4687' })]]);
+    const m = await lib.extractJournalMetadata({ id: 'r', raw_text: 'Smith, J. (2020). A work. Journal of Guesswork. eISSN 0028-0836; pISSN 1476-4687.', doi: DOI });
+    expect(m.issn).toBe('1476-4687');
+    expect(m.issnTextRejected).toContain('0028-0836');
+  });
+  it('two labelled ISSNs, no record: the first is read and the second is listed', async () => {
+    route([]);
+    const m = await lib.extractJournalMetadata({ id: 'r', raw_text: 'Smith, J. (2020). A work. Journal of Guesswork. eISSN 0028-0836; pISSN 1476-4687.' }, false);
+    expect(m.issn).toBe('0028-0836');
+    expect(m.issnTextRejected).toEqual(['1476-4687']);
+  });
+  it('a failing labelled ISSN given twice is listed once', async () => {
+    const m = await lib.extractJournalMetadata({ id: 'r', raw_text: 'Smith, J. (2020). A work. Journal of Guesswork. ISSN 1004-1029. Again ISSN 1004-1029.' }, false);
+    expect(m.issnTextRejected).toEqual(['1004-1029']);
+  });
+  const meta = (frag: string) => lib.extractJournalMetadata({ id: 'r', raw_text: `Smith, J. (2020). A work. Journal of Guesswork. ${frag}` }, false);
+  it.each([
+    ['ISSN-L 1932-6203', '1932-6203'],
+    ['ISSN (Online): 1932-6203', '1932-6203'],
+    ['ISSN (print): 0028-0836', '0028-0836'],
+    ['ISSN print 0028-0836', '0028-0836'],
+    ['ISSN No. 1932-6203', '1932-6203'],
+    ['ISSN number: 1932-6203', '1932-6203'],
+    ['ISSN 19326203', '1932-6203'],
+  ])('label form %s is read', async (frag, issn) => {
+    expect((await meta(frag)).issn).toBe(issn);
+  });
+  it.each([
+    ['ISSN (see pages) 1004-1028'],
+    ['ISSN 1004-1028-5'],
+  ])('%s is no labelled ISSN', async (frag) => {
+    expect((await meta(frag)).issn).toBeUndefined();
+  });
+  it('DOAJ with no ISSN was not asked, and the verdict says so', async () => {
+    const doaj = await lib.checkDOAJ('');
+    expect(doaj).toMatchObject({ found: false, unavailable: true, reason: 'no_issn' });
+    const v = lib.determineVerdict(false, doaj, { isPredatory: false, confidence: 0, indicators: [], details: [] });
+    expect(v.reasoning).not.toMatch(/Not found in Beall's List or DOAJ/);
+    expect(v.reasoning).toMatch(/DOAJ could not be checked \(no_issn\)/);
+  });
+  const OWN = '<!doctype html>\n<html lang=en>\n<title>404 Not Found</title>\n<h1>Not Found</h1>\n<p>The requested URL was not found on the server. If you entered the URL manually please check your spelling and try again.</p>\n';
+  const miss404 = (data: string, type: string) => () => { throw Object.assign(new Error('404'), { isAxiosError: true, response: { status: 404, data, headers: { 'content-type': type } } }); };
+  it('Unpaywall: the page served as plain text is not its own 404', async () => {
+    route([['api.unpaywall.org', miss404(OWN, 'text/plain')]]);
+    expect(await lib.checkReferenceForOpenAccessDetailed(ref())).toMatchObject({ complete: false, unavailable: { reason: 'http_error' } });
+  });
+  it('Unpaywall: tag case does not matter', async () => {
+    route([['api.unpaywall.org', miss404(OWN.replace('</h1>', '</H1>'), 'text/html; charset=utf-8')]]);
+    expect(await lib.checkReferenceForOpenAccessDetailed(ref())).toMatchObject({ complete: false, unavailable: { reason: 'not_indexed' } });
+  });
+});

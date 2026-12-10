@@ -12,7 +12,9 @@ export async function checkDOAJ(issn: string, creds?: MetadataCredentials): Prom
   // DOAJ matches the hyphenated form only: `issn:19326203` returns nothing for a journal
   // that `issn:1932-6203` finds (measured 2026-11-18). Before 0.3.0 the hyphen was
   // stripped, so every lookup said "not in DOAJ".
-  if (typeof issn !== 'string' || !issn.trim()) return { found: false };
+  // No ISSN: DOAJ was not asked, so its silence is no "not listed" (consult 2026-12-10, v0.7.0
+  // round 3: a verdict said "Not found in ... DOAJ" for a reference with no usable ISSN).
+  if (typeof issn !== 'string' || !issn.trim()) return { found: false, unavailable: true, reason: 'no_issn' };
   const cleanISSN = normalizeIssn(issn);
   if (!cleanISSN) {
     // Not an ISSN (bad check digit, wrong length): DOAJ was not asked.

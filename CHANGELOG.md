@@ -19,7 +19,9 @@ answer somewhere; a few readers kept private copies that disagreed with the shar
   network failure) stays `network`.
 - Unpaywall: only Unpaywall's own 404 page means "no record" (`not_indexed`). Measured
   2026-12-10, Unpaywall answers every unknown DOI with its web framework's default "Not Found"
-  HTML page; its title, heading and full sentence are all required. Any other 404 (a proxy's page, a
+  HTML page; its title, heading and full sentence are all required (tags in any case), served
+  as HTML. A gateway serving that exact page cannot be told apart; both outcomes carry
+  `complete: false`. Any other 404 (a proxy's page, a
   gateway's JSON) is `http_error`. Before, every 404 was `not_indexed`.
 - Retraction: a reply that is not the source's answer is named as every other check names it.
   A 200 that is not the answer (no work record, a record of another DOI, an `updated-by` that is
@@ -50,17 +52,29 @@ answer somewhere; a few readers kept private copies that disagreed with the shar
   (`["2019", "3", "5"]`) as the number; any other text stays no date. The retraction date
   reader now uses them (it kept its own copy).
 - Journal metadata:
-  - Only an ISSN labelled as one (`ISSN 1932-6203`, `eISSN:`, `ISSN (Online)`) is read from
-    the reference text. About 1 in 11 page ranges (`1004-1028`) passes the ISSN check digit and
+  - Only an ISSN labelled as one (`ISSN 1932-6203`, `eISSN:`, `ISSN-L`, `ISSN (Online):`,
+    `ISSN print`, `ISSN No.`, with or without the hyphen) is read from the reference text; a
+    parenthetical after the label is only an edition word (`ISSN (see pages) 1004-1028` is no
+    label) and a number running on (`1004-1028-5`) is no ISSN. About 1 in 11 page ranges (`1004-1028`) passes the ISSN check digit and
     was read as the journal's ISSN; no rule tells an unlabelled ISSN from a page range or an
     article number (two were tried in review, and each rejected real ISSNs and accepted page
     ranges). Unlabelled candidates are listed in the new `issnTextRejected`; the ISSN then comes
-    from Crossref or OpenAlex. **A consumer that relied on an unlabelled ISSN in the text now
-    gets none from it.**
-  - The DOI's journal record is asked whenever a field came from the text. When it names the
-    journal, it replaces a name guessed from the text, and an ISSN or publisher read from the
-    text stays only if the record gives the same, so the three describe one journal (a dropped
-    ISSN moves to `issnTextRejected`).
+    from Crossref or OpenAlex. A second labelled ISSN is listed there too. **A consumer that
+    relied on an unlabelled ISSN in the text now gets none from it.**
+  - The DOI's journal record is asked whenever a field came from the text. When it identifies
+    the journal (a name or an ISSN), it replaces a name guessed from the text; a text ISSN stays
+    only if the record lists it as either of its ISSNs (of two labelled ones, the one it lists),
+    and a text publisher only if the record gives the same, whatever gave the journal name, so
+    the three describe one journal (a dropped ISSN moves to `issnTextRejected`). Before, a
+    Crossref or parsed journal name kept another journal's text ISSN and publisher beside it.
+  - The OpenAlex name search is not asked when the DOI's record identified the journal, and a
+    hit listing ISSNs other than the one held is not used. Before, a substring hit renamed the
+    journal and gave its publisher.
+  - An OpenAlex source that is a repository (a preprint server, an archive) is not the journal:
+    `resolveOpenAlexByDOI` gives `found: false`. Before, its name and host were screened.
+  - `checkDOAJ('')` is `{ found: false, unavailable: true, reason: 'no_issn' }`: DOAJ was not
+    asked, so `determineVerdict` says it could not be checked. Before, `{ found: false }` read
+    as "Not found in ... DOAJ".
   - The copyright pattern (`(c) 2019 Elsevier Ltd.`) gives the publisher, not the year.
   - OpenAlex ISSNs go through `normalizeIssn`: the first valid ISSN of `issn_l` and the `issn`
     list, in the one form. Before, `issn_l` or the first listed ISSN was returned as written.

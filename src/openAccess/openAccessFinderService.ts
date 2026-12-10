@@ -111,11 +111,15 @@ async function checkOpenAccessStatus(doi: string, creds?: MetadataCredentials): 
     // own 404 says that: its framework's default page, the same for every unknown DOI (measured
     // 2026-12-10). A proxy's page or a gateway's JSON 404 is no answer about the DOI (d-ee7580).
     const body = (error as any)?.response?.data;
-    // The page as a whole, title and text: a plain-text proxy message quoting the same sentence
-    // is not it (consult 2026-12-10, v0.7.0 round 1).
-    const ownMiss = typeof body === 'string' && body.includes('<title>404 Not Found</title>')
-      && body.includes('<h1>Not Found</h1>')
-      && body.includes('The requested URL was not found on the server. If you entered the URL manually please check your spelling and try again.');
+    // The page as a whole, title and text, served as HTML: a plain-text proxy message quoting the
+    // same sentence is not it (consult 2026-12-10, v0.7.0 rounds 1 and 3). Tags are compared
+    // without regard to case. A gateway serving this exact page as HTML cannot be told apart;
+    // both outcomes carry `complete: false`.
+    const type = String((error as any)?.response?.headers?.['content-type'] ?? 'text/html');
+    const page = typeof body === 'string' ? body.toLowerCase().split(/\s+/).join(' ') : '';
+    const ownMiss = /html/i.test(type) && page.includes('<title>404 not found</title>')
+      && page.includes('<h1>not found</h1>')
+      && page.includes('the requested url was not found on the server. if you entered the url manually please check your spelling and try again.');
     const unavailable = (ownMiss || (error as any)?.response?.status !== 404
       ? classifyRequestError(error, 'not_indexed')
       : { reason: 'http_error', detail: '404 that is not Unpaywall answering' }) as Unavailable;

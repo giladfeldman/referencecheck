@@ -199,7 +199,11 @@ export async function resolveOpenAlexByDOI(doi: string, creds?: MetadataCredenti
       const issns: string[] = isJsonObject(source) && Array.isArray(source.issn)
         ? source.issn.filter((x: unknown): x is string => typeof x === 'string' && x.trim() !== '')
         : [];
-      if (isJsonObject(source) && (has('display_name') || has('issn_l') || has('id') || has('host_organization_name') || issns.length > 0)) {
+      // A repository (a preprint server, an institutional archive) is where a copy sits, not the
+      // journal: its name and host would be screened as the journal's (consult 2026-12-10,
+      // v0.7.0 round 3).
+      const repository = isJsonObject(source) && source.type === 'repository';
+      if (isJsonObject(source) && !repository && (has('display_name') || has('issn_l') || has('id') || has('host_organization_name') || issns.length > 0)) {
         return {
           found: true,
           journalTitle: source.display_name,

@@ -17,7 +17,7 @@ export interface DOAJResult {
   found: boolean;
   /** True when DOAJ could not be asked or gave no readable answer; `found: false` then means "unknown", not "not listed". */
   unavailable?: boolean;
-  /** Why DOAJ was unavailable: `malformed_response`, `http_<status>`, or a network code. */
+  /** Why DOAJ was unavailable: `malformed_response`, `http_<status>`, a network code, or (DOAJ not asked) `invalid_issn` or `no_issn`. */
   reason?: string;
   journalTitle?: string;
   publisher?: string;
@@ -65,8 +65,9 @@ export interface JournalMetadata {
   /** ISSNs Crossref listed that fail the ISSN check digit (not used for any lookup). */
   issnRejected?: string[];
   /**
-   * Candidates in the reference text not read as the ISSN (0.7.0): a labelled one failing the
-   * check digit, or an unlabelled one failing it or looking like a page or year range.
+   * ISSN-shaped text in the reference not taken as its ISSN (0.7.0): an unlabelled number that
+   * passes the check digit (it cannot be told from a page range), a labelled one failing the
+   * check digit, a second labelled ISSN, or a text ISSN the DOI's OpenAlex record does not list.
    */
   issnTextRejected?: string[];
   publisher?: string;

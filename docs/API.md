@@ -270,7 +270,7 @@ this release: each year reader keeps its 0.2.x rule (`tests/parity/yearRules02.t
 | `compareNoticeDays(a, b)` | orders two notice days (`YYYY`, `YYYY-MM`, `YYYY-MM-DD`) earliest first at the precision both carry: by the last day of the period each names, the finer first; a year-only `2020` sorts after `2020-03-05`. Missing or unreadable dates sort last. The expression-of-concern and replies checks pick their earliest notice with it (0.7.0) |
 | `isCalendarDate(y, m?, d?)` | whether year, month and day form a real date (a month 1-12, a day that month has) |
 | `doiIdentityKey(doi)` | the one key two DOIs are compared by: `cleanDoiInput`, ASCII letters lower-cased (DOI Handbook 3.3; `Ä` and `ä` stay different), and a repeated slash right after the prefix folded (`10.1037//x` = `10.1037/x`; `10.1234/a//b` is not `10.1234/a/b`) |
-| `normalizeIssn(issn)` | an ISSN as `NNNN-NNNC` with the check digit upper-cased, from any spacing, dash or `ISSN`/`eISSN` label; `null` unless it has eight ISSN characters and a correct mod-11 check digit (`1648-1655` is a page range) |
+| `normalizeIssn(issn)` | an ISSN as `NNNN-NNNC` with the check digit upper-cased, from any spacing, dash or `ISSN`/`eISSN` label (the reference-text reader in `extractJournalMetadata` reads its own, narrower, set of labels); `null` unless it has eight ISSN characters and a correct mod-11 check digit (`1648-1655` is a page range) |
 | `journalKey(name)` | `foldForMatch(name)` with the words "and" and "the" dropped: the key both sides of a journal-name comparison use (`Journal of Personality & Social Psychology` = `Journal of Personality and Social Psychology`) |
 
 ## DOI shape and shortDOIs
@@ -551,7 +551,7 @@ record's first request.
 
 `Promise<CitationRepliesIssue[]>` from one Crossref record: `updated-by` entries of type
 `correction`, `erratum` or `corrigendum` (`HAS_ERRATA`; not `addendum`; `replyCount` the distinct notices other than the work's own DOI, none of them meaning no `HAS_ERRATA`, `replyDate` the earliest notice date as ISO
-`YYYY-MM-DD`, and `replyDOI` that same notice's DOI (from 0.7.0 both name the earliest notice by
+`YYYY-MM-DD`, `YYYY-MM` or `YYYY` (as precise as the notice gives; absent when undated), and `replyDOI` that same notice's DOI (from 0.7.0 both name the earliest notice by
 `compareNoticeDays`, undated ones last; before, `replyDOI` was the first listed); a DOI listed
 twice counts once, with its earliest date), and the relations `has-reply` (`HAS_AUTHOR_REPLY`), `has-comment`
 (`HAS_COMMENTS`) and `is-reply-to` (`IS_RESPONSE`). Before 0.3.0 `HAS_ERRATA` and
@@ -722,7 +722,7 @@ A typical pipeline:
 if (isValidReference(reference)) {
   const meta = await extractJournalMetadata(reference, true, creds);   // { journal?, issn?, publisher? }
   const bealls = meta.publisher ? checkBeallsList(meta.publisher) : false;
-  const doaj = meta.issn ? await checkDOAJ(meta.issn) : { found: false };
+  const doaj = await checkDOAJ(meta.issn ?? '');   // no ISSN: { found: false, unavailable: true, reason: 'no_issn' }
   const heuristics = checkHeuristics(meta.journal ?? '', { heuristicSensitivity: 'medium' });
   const verdict = determineVerdict(bealls, doaj, heuristics, meta.publisher);
 }
@@ -731,13 +731,13 @@ if (isValidReference(reference)) {
 | Export | Does |
 |---|---|
 | `isValidReference(reference)` | `false` for text that is not a reference: under 20 characters, main-text openings (`In Study`, `Table 1`, `See`, `e.g.` …), fewer than 2 of {authors, year, title, source}, or over 500 characters with neither year nor source. Authors are read with a capital inside a surname (`McDonald`, `O'Brien`) or a lower-case particle (`van Dijk`, `de la Cruz`), and the year also as `(2019, March 3)`, `(in press)` or `(forthcoming)` (0.7.0) |
-| `extractJournalMetadata(reference, useOpenAlex?, creds?)` | `JournalMetadata` from, in order: `doi_crossref_data` (the first Crossref ISSN that passes the check digit; failing ones go to `issnRejected`), `parsed_data.source`, an ISSN in `raw_text` (only when Crossref listed none, and from 0.7.0 only one labelled `ISSN`, `eISSN` or `ISSN (Online)`: an unlabelled number of that shape cannot be told from a page range such as `1004-1028` and goes to `issnTextRejected`), publisher phrases in `raw_text`, then (when `useOpenAlex`, default `true`) OpenAlex by DOI (from 0.7.0 asked also when a field came from the text; when its record names the journal, it replaces a name guessed from the text, and an ISSN or publisher from the text stays only if the record gives the same) and by journal name, pausing 200 ms after each OpenAlex call |
+| `extractJournalMetadata(reference, useOpenAlex?, creds?)` | `JournalMetadata` from, in order: `doi_crossref_data` (the first Crossref ISSN that passes the check digit; failing ones go to `issnRejected`), `parsed_data.source`, an ISSN in `raw_text` (only when Crossref listed none, and from 0.7.0 only one labelled as one: `ISSN`, `eISSN`, `pISSN`, `ISSN-L`, `ISSN (Online):`, `ISSN (print)`, `ISSN print`, `ISSN No.`, `ISSN number:`, `ISSN (1932-6203)`, with or without the hyphen; a parenthetical after the label is only an edition word, and a number running on (`1004-1028-5`) is not read. An unlabelled number of that shape cannot be told from a page range such as `1004-1028` and goes to `issnTextRejected`, as does a second labelled ISSN), publisher phrases in `raw_text`, then (when `useOpenAlex`, default `true`) OpenAlex by DOI (from 0.7.0 asked also when a field came from the text; when its record identifies the journal (a name or an ISSN), it replaces a name guessed from the text, a text ISSN stays only if the record lists it (as either of its ISSNs; of two labelled ones, the one it lists), and a text publisher only if the record gives the same, whatever gave the journal name) and by journal name (from 0.7.0 not when the DOI's record identified the journal, and a hit listing ISSNs other than the one held is not used), pausing 200 ms after each OpenAlex call |
 | `loadBeallsList()` | the bundled `BeallsList` (cached after the first read) |
 | `checkBeallsList(publisher)` | `true` when the publisher name matches a listed publisher (word-sequence match, not raw substring; a single generic word does not match) |
 | `isKnownLegitimate(publisher)` | `true` for a publisher on the bundled legitimate list |
-| `checkDOAJ(issn, creds?)` | `Promise<DOAJResult>` from the DOAJ journal search by the hyphenated ISSN (`normalizeIssn`; before 0.3.0 the hyphen was stripped and DOAJ found nothing). `{ found: false }` for an empty ISSN or no hit; `{ found: false, unavailable: true, reason: 'invalid_issn' }` for a non-ISSN (DOAJ not asked); `{ found: false, unavailable: true, reason }` when DOAJ failed or sent no result list, which means "could not check", not "not listed" |
+| `checkDOAJ(issn, creds?)` | `Promise<DOAJResult>` from the DOAJ journal search by the hyphenated ISSN (`normalizeIssn`; before 0.3.0 the hyphen was stripped and DOAJ found nothing). `{ found: false }` for no hit; `{ found: false, unavailable: true, reason: 'no_issn' }` for an empty ISSN (0.7.0: DOAJ not asked, so the verdict says it could not be checked); `{ found: false, unavailable: true, reason: 'invalid_issn' }` for a non-ISSN (DOAJ not asked); `{ found: false, unavailable: true, reason }` when DOAJ failed or sent no result list, which means "could not check", not "not listed" |
 | `searchOpenAlexByJournalName(journalName, creds?)` | best OpenAlex journal source by name (names under 3 characters are not searched). `{ found: false, unavailable: true, reason }` when OpenAlex failed or sent no result list: "could not check", not "not in OpenAlex" |
-| `resolveOpenAlexByDOI(doi, creds?)` | the OpenAlex journal of the work with this DOI; a 404 is `{ found: false }`; a failure or a record of another DOI is `{ found: false, unavailable: true, reason }` |
+| `resolveOpenAlexByDOI(doi, creds?)` | the OpenAlex journal of the work with this DOI; a 404, or a source that is a repository (0.7.0: a preprint server or archive is not the journal), is `{ found: false }`; a failure or a record of another DOI is `{ found: false, unavailable: true, reason }` |
 | `checkHeuristics(journalName, config)` | name keyword indicators from the bundled list, in 5 categories |
 | `determineVerdict(beallsResult, doajResult, heuristicsResult, publisher?)` | the combined `VerificationResult` |
 
@@ -769,7 +769,7 @@ interface BeallsList {
 
 interface JournalMetadata {
   journal?: string; issn?: string; issnRejected?: string[]; publisher?: string;
-  issnTextRejected?: string[];     // ISSN-shaped text in the reference not taken as its ISSN (a page range, a failing check digit)
+  issnTextRejected?: string[];     // ISSN-shaped text not taken as its ISSN: an unlabelled number, a failing check digit, a second labelled ISSN, one the DOI's record does not list
   lookupsUnavailable?: string[];   // OpenAlex lookups that could not be answered ("doi: rate_limited: 429")
 }
 
