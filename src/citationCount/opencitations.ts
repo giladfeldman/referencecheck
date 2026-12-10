@@ -25,23 +25,34 @@ function namesDoi(field: unknown, key: string): boolean {
   return fieldDois(field).some((t) => doiIdentityKey(t) === key);
 }
 
-/** A field naming more than one identifier: whitespace, "=>", or a ';'/',' before another tag (0.6.0 review). */
+/**
+ * OpenCitations' identifier schemes. A ';' or ',' separates identifiers only before one of these:
+ * "10.1234/a,b:c" is one DOI (0.6.0 review round 2: any "letters:" after a comma split it).
+ */
+const LIST_MARK = /\s|[;,](?=\s*(?:doi|omid|pmid|pmcid|issn|isbn|wikidata|openalex|arxiv|jid|url):)/iu;
+const BEFORE_TAG = /[;,](?=\s*(?:doi|omid|pmid|pmcid|issn|isbn|wikidata|openalex|arxiv|jid|url):)/iu;
+const BEFORE_TAG_OR_DOI = /[;,](?=\s*(?:10\.|(?:doi|omid|pmid|pmcid|issn|isbn|wikidata|openalex|arxiv|jid|url):))/iu;
+
+/**
+ * A field naming more than one identifier: whitespace, or a ';'/',' before another tag (0.6.0
+ * review). "=>" counts only between spaces ("coci => 10.1/a"); "10.1000/a=>b" is one DOI (round 2).
+ */
 function holdsList(field: string): boolean {
-  return /\s|=>|[;,](?=\s*[a-z]+:)/iu.test(field.trim());
+  return LIST_MARK.test(field.trim());
 }
 
 /**
  * The DOIs an OpenCitations field names, cleaned, in order. The field is split at whitespace
- * and "=>", then at a ';' or ',' directly before another tagged identifier ("doi:10.1/a,doi:10.1/b",
+ * (a spaced "=>" is then a token of its own and names no DOI), then at a ';' or ',' directly before another tagged identifier ("doi:10.1/a,doi:10.1/b",
  * "omid:br/1,doi:10.1/a"; 0.6.0: a comma-joined tagged list was read as one token), or, in an
  * untagged token, before another DOI ("10.1/a;10.1/b"). One inside a DOI (SICI "...CO;2-O") is followed by
  * neither and stays (round 4). A list separator at a token's end is removed.
  */
 function fieldDois(field: string): string[] {
-  return field.split(/\s+|=>/u)
+  return field.split(/\s+/u)
     // A `doi:`-tagged token names one DOI, which may hold ';' ("doi:10.1/a;10.5/b" is one DOI,
     // round 5): it is split only before another tag.
-    .flatMap((t) => t.split(/^doi:/iu.test(t) ? /[;,](?=\s*[a-z]+:)/iu : /[;,](?=\s*(?:10\.|[a-z]+:))/iu))
+    .flatMap((t) => t.split(/^doi:/iu.test(t) ? BEFORE_TAG : BEFORE_TAG_OR_DOI))
     .map((t) => cleanDoiInput(t.replace(/[;,]+$/u, '')))
     .filter((t) => DOI_SHAPE.test(t));
 }

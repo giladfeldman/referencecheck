@@ -94,6 +94,29 @@ record", which several checks reported as clean.
 - Retraction: the Crossref Labs request is keyed by the cleaned DOI when a record writes its DOI
   as a link.
 
+### Changed after the release review (consult round 2, 2026-12-10)
+- OpenCitations: a DOI holding `=>` or `,letters:` (`10.1000/a=>b`, `10.1234/a,b:c`) is one DOI.
+  A field is a list only at whitespace or at a `;`/`,` before an OpenCitations scheme (`doi:`,
+  `omid:`, `pmid:`, ...). Before, the citing work was reported as `10.1000/a`, and a row citing
+  `10.1000/a=>b` was matched to `10.1000/a` instead.
+- A shortDOI expansion that failed (a forced `noCache` refresh, a request started before
+  `clearShortDoiCache()`) no longer replaces a fresh answer in the cache.
+- `doiForLookup` does not pass over a closer candidate doi.org gave no answer about: for
+  `10.1000/paper/full#s`, no answer about `10.1000/paper/full` is "could not check", even when
+  `10.1000/paper` is registered. Before, the shorter DOI was looked up.
+- doi.org registration answers keep `10.1037//x` and `10.1037/x` apart: doi.org holds them as two
+  handles (measured). Crossref's answers still treat them as one record.
+- A doi.org link whose path leads elsewhere gives no DOI in `doi` and `suggested_doi` too, not
+  only in `url`.
+- Journal screening keeps an attached Crossref record of the DOI without its page ending or
+  fragment (the DOI the lookup uses): the round-1 guard dropped it.
+- Preprint check: when doi.org gave no answer about the author's DOI, the result is
+  `complete: false` with `unavailable.reason: 'network'`; a preprint server read from the DOI's
+  prefix is still reported, and Crossref is not asked about the spelling as written.
+- Every doi.org link the library reports is built by the new `doiResolverLink`: a
+  published-version suggestion for a DOI holding `#` linked to the DOI before the `#`.
+- `referenceForLookup` also returns `unexpandedFields`, the fields left as written.
+
 ### Decided (documented, behaviour unchanged)
 - `validateDOI` answers about the DOI as written: `10.3389/x.01234/full` is not a registered DOI
   and is `valid: false`, while the lookups ask about `10.3389/x.01234`.

@@ -10,7 +10,7 @@ import { cleanDoiInput, DOI_SHAPE, formatDateParts, SHORT_DOI } from '../util/no
 import { sameDoi } from '../abstract/index.js';
 import { classifyRequestError, isJsonObject, isWebAddress, readRecords, relationDoi, type Unavailable } from '../util/unavailable.js';
 import { log } from '../util/log.js';
-import { referenceForLookup } from '../doi/shortDoi.js';
+import { doiResolverLink, referenceForLookup } from '../doi/shortDoi.js';
 import { referenceDoiCandidates } from '../doi/doiShape.js';
 
 /** The first usable web address, a page before a site's home page (round 14). */
@@ -148,7 +148,7 @@ async function checkPreprintStatus(doi: string): Promise<StatusAnswer> {
         description: 'This reference appears to be a preprint, not a peer-reviewed publication. If it was eventually published, it\'s best to cite the associated publication.',
         location: doi,
         suggestion: publishedVersion
-          ? `A published version may be available: https://doi.org/${publishedVersion}`
+          ? `A published version may be available: ${doiResolverLink(publishedVersion)}`
           : 'Check if a peer-reviewed version has been published since this preprint',
         metadata: {
           doi,
@@ -220,7 +220,7 @@ export async function checkReferenceForPreprint(reference: ReferenceInput): Prom
 export async function checkReferenceForPreprintDetailed(written: ReferenceInput): Promise<PreprintReferenceResult> {
   // Every shortDOI the reference holds (doi, suggested_doi, a doi.org url) is expanded through
   // doi.org first (0.6.0); before, a shortDOI was never looked up.
-  const { reference, unexpanded } = await referenceForLookup(written);
+  const { reference, unexpanded, unexpandedFields } = await referenceForLookup(written);
   const rawText = (reference as any).raw_text as string | undefined;
   const url = (reference as any).url as string | undefined;
   const { authorDoi, suggestedDoi } = preprintDois(reference);
@@ -260,7 +260,16 @@ export async function checkReferenceForPreprintDetailed(written: ReferenceInput)
     // A full DOI of the author's: its prefix, else Crossref, whose answer stands (a journal
     // article whose citation mentions ssrn.com is not a preprint, v0.3.0 review 4). When
     // Crossref cannot answer, the reference's own link decides; the citation text does not.
+    // When doi.org could not say which DOI the author's is (a page ending it gave no answer
+    // about), the prefix still names the server, but the DOI was not checked, and Crossref is
+    // not asked about the spelling as written (0.6.0 review round 2).
+    const authorField = referenceDoiCandidates(reference).find((c) => c.field !== 'suggested_doi' && DOI_SHAPE.test(c.doi))?.field;
+    const authorUnresolved = authorField !== undefined && unexpandedFields.includes(authorField) ? unexpanded : undefined;
     const server = detectKnownPreprintFromDoi(authorDoi);
+    if (authorUnresolved) {
+      const found = server ? heuristic(server, authorDoi, authorDoi) : fromText(false) ?? [];
+      return { issues: found, complete: false, unavailable: authorUnresolved };
+    }
     if (server) return done(heuristic(server, authorDoi, authorDoi));
     const status = await checkPreprintStatus(authorDoi);
     if (status.answered) return fromStatus(status);

@@ -3,7 +3,7 @@ import type { JournalMetadata } from './types.js';
 import type { MetadataCredentials } from '../http/credentials.js';
 import { log } from '../util/log.js';
 import { searchOpenAlexByJournalName, resolveOpenAlexByDOI, journalKey } from './openAlex.js';
-import { doiIdentityKey, normalizeIssn, parseDoi } from '../util/normalize.js';
+import { doiIdentityKey, normalizeIssn, PAGE_ENDING, parseDoi } from '../util/normalize.js';
 import { referenceDoi } from '../doi/doiShape.js';
 
 /**
@@ -89,8 +89,11 @@ export async function extractJournalMetadata(reference: ReferenceInput, useOpenA
   // taken). Compared only with a full DOI: a shortDOI's record carries the expanded DOI.
   const attachedDoi = typeof reference.doi_crossref_data?.DOI === 'string' ? reference.doi_crossref_data.DOI : '';
   const ownDoi = referenceDoi(reference);
-  const attachedIsOther = !!attachedDoi && parseDoi(ownDoi).shape === 'full'
-    && doiIdentityKey(attachedDoi) !== doiIdentityKey(ownDoi);
+  // The DOI as written, or the DOI without its fragment or page ending (the one the lookup
+  // uses when doi.org does not know the written one; 0.6.0 review round 2).
+  const own = parseDoi(ownDoi);
+  const ownKeys = new Set([ownDoi, own.base, own.base.replace(PAGE_ENDING, ''), ownDoi.replace(PAGE_ENDING, '')].map(doiIdentityKey));
+  const attachedIsOther = !!attachedDoi && own.shape === 'full' && !ownKeys.has(doiIdentityKey(attachedDoi));
   if (attachedIsOther) log.warn(`Attached Crossref record is for ${attachedDoi.slice(0, 80)}, not ${ownDoi}; ignored`);
   if (reference.doi_crossref_data && !attachedIsOther) {
     const crossrefData = reference.doi_crossref_data;

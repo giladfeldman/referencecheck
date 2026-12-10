@@ -116,7 +116,7 @@ import { crossrefGet } from '../http/crossref.js';
 import type { MetadataCredentials } from '../http/credentials.js';
 import { cleanDoiInput, DOI_SHAPE, doiIdentityKey, formatDateParts, formatRawDateParts } from '../util/normalize.js';
 import { isShortFormDoi } from '../doi/doiShape.js';
-import { doiForLookup } from '../doi/shortDoi.js';
+import { doiForLookup, doiResolverLink } from '../doi/shortDoi.js';
 import { DEFAULT_POLITE_EMAIL } from '../http/credentials.js';
 import { log } from '../util/log.js';
 import { isJsonObject } from '../util/unavailable.js';
@@ -1487,7 +1487,7 @@ async function lookupRetraction(
             retractionDate: dateUsable ? relationDate(relation) : undefined,
             retractionReason: relation.label || UPDATE_TYPE_WORDING[type],
             // The cleaned DOI: a padded deposit is not a different link (review round 8).
-            retractionNoticeUrl: noticeDoi ? `https://doi.org/${cleanDoiInput(noticeDoi)}` : undefined,
+            retractionNoticeUrl: noticeDoi ? doiResolverLink(cleanDoiInput(noticeDoi)) : undefined,
             originalPaperDOI: cleanDOI,
             source: 'crossref',
             },

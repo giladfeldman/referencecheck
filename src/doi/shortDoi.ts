@@ -36,7 +36,7 @@ import { formatError } from '../util/formatError.js';
 import type { MetadataCredentials } from '../http/credentials.js';
 import { DEFAULT_POLITE_EMAIL } from '../http/credentials.js';
 import { isShortFormDoi, referenceDoiCandidates } from './doiShape.js';
-import { cleanDoiInput, DOI_SHAPE, doiIdentityKey, PAGE_ENDING, parseDoi } from '../util/normalize.js';
+import { cleanDoiInput, DOI_SHAPE, PAGE_ENDING, parseDoi } from '../util/normalize.js';
 import type { Unavailable } from '../util/unavailable.js';
 
 /** The resolver, and the only host an expansion is accepted from. */
@@ -108,9 +108,12 @@ const CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24h
 const NO_ANSWER_TTL_MS = 60 * 1000;
 /** Lookups in progress, shared by concurrent callers (0.6.0: before, each made its own requests). */
 const expansionInFlight = new Map<string, Promise<ShortDoiExpansion>>();
+/** Bumped by clearShortDoiCache(); a request started before a clear does not write its answer. */
+let cacheGeneration = 0;
 
 /** Clear the expansion cache. Exposed for tests and for long-lived hosts. */
 export function clearShortDoiCache(): void {
+  cacheGeneration++;
   expansionCache.clear();
   expansionInFlight.clear();
   registeredCache.clear();
@@ -127,6 +130,17 @@ export function clearShortDoiCache(): void {
  */
 function encodeDoiPath(doi: string): string {
   return doi.split('/').map(encodeURIComponent).join('/');
+}
+
+/**
+ * The doi.org link for a DOI already read (`cleanDoiInput`'s output; it is not read again, so a
+ * `%3F` in it is not decoded twice): `https://doi.org/` + the DOI, each `/`-separated part
+ * percent-encoded. Every link this library reports is built here (0.6.0 review round 2: a
+ * published-version suggestion and a retraction notice link wrote the DOI raw, so a DOI holding
+ * `#` - `10.15475/dhz/kfn/1918/12/28#page-1` - linked to the DOI before the `#`).
+ */
+export function doiResolverLink(doi: string): string {
+  return `https://doi.org/${encodeDoiPath(doi)}`;
 }
 
 function politeUserAgent(creds?: MetadataCredentials): string {
@@ -203,9 +217,16 @@ export async function expandShortDoi(
     if (pending) return pending;
   }
 
+  const generation = cacheGeneration;
   const run = resolveAlias(alias, options).then((result) => {
-    // A transient failure is kept for a minute only — see the cache note above.
-    expansionCache.set(cacheKey, { result, timestamp: Date.now() });
+    // A transient failure is kept for a minute only — see the cache note above. It never
+    // replaces a fresh definite answer (0.6.0 review round 2: a failed noCache refresh did), and
+    // a request started before clearShortDoiCache() writes nothing (it could overwrite a newer answer).
+    const prior = expansionCache.get(cacheKey);
+    const priorFresh = prior && prior.result.reason !== 'network-error' && Date.now() - prior.timestamp < CACHE_TTL_MS;
+    if (generation === cacheGeneration && !(result.reason === 'network-error' && priorFresh)) {
+      expansionCache.set(cacheKey, { result, timestamp: Date.now() });
+    }
     return result;
   }).finally(() => expansionInFlight.delete(cacheKey));
   if (!options.noCache) expansionInFlight.set(cacheKey, run);
@@ -311,7 +332,10 @@ function isRegistered(doi: string, creds?: MetadataCredentials): Promise<boolean
   // doi.org folds ASCII case only (10.20364/2015_thes_PÄDIATRIE is not registered, the
   // lower-case form is; measured 2026-12-10), so the key does too (0.6.0 review: a Unicode
   // fold made two DOIs share one answer).
-  const key = doiIdentityKey(doi);
+  // The doubled slash is not merged here: doi.org holds 10.1037//0022-3514.82.6.878 and
+  // 10.1037/0022-3514.82.6.878 as two handles (measured 2026-12-10, round 2), so one answer
+  // is not the other's.
+  const key = cleanDoiInput(doi).replace(/[A-Z]/gu, (c) => c.toLowerCase());
   const hit = registeredCache.get(key);
   // Shared while in progress; a definite answer kept, "no answer" for a minute.
   if (hit && (hit.definite !== false || Date.now() - hit.at < NO_ANSWER_TTL_MS)) return hit.answer;
@@ -364,7 +388,9 @@ export async function doiForLookup(doi: string, creds?: MetadataCredentials): Pr
       for (const b of bare) {
         const r = await isRegistered(b, creds);
         if (r === true) return { doi: b };
-        if (r === undefined) noAnswer = true;
+        // A closer candidate doi.org gave no answer about may be the DOI meant: a shorter one
+        // is not tried past it (0.6.0 review round 2).
+        if (r === undefined) { noAnswer = true; break; }
       }
     }
     // Which DOI the author meant is not known, so no source is asked about either (0.6.0
@@ -388,8 +414,11 @@ interface DoiFields { doi?: string | null; suggested_doi?: string | null; url?: 
 export async function referenceForLookup<T extends DoiFields>(
   reference: T,
   creds?: MetadataCredentials,
-): Promise<{ reference: T; unexpanded?: UnexpandedShortDoi }> {
+): Promise<{ reference: T; unexpanded?: UnexpandedShortDoi; unexpandedFields: Array<'doi' | 'suggested_doi' | 'url'> }> {
   let unexpanded: UnexpandedShortDoi | undefined;
+  // Every field left as written because doi.org could not say which DOI it is (0.6.0 review
+  // round 2: the preprint check could not tell whether its DOI was one of them).
+  const unexpandedFields: Array<'doi' | 'suggested_doi' | 'url'> = [];
   const out: any = { ...reference };
   for (const field of ['doi', 'suggested_doi', 'url'] as const) {
     const value = reference?.[field];
@@ -401,9 +430,9 @@ export async function referenceForLookup<T extends DoiFields>(
     // The same reading as doiForLookup: a shortDOI expanded, a page ending doi.org does not
     // know dropped.
     const looked = await doiForLookup(value, creds);
-    if (looked.unexpanded) unexpanded ??= looked.unexpanded;
+    if (looked.unexpanded) { unexpanded ??= looked.unexpanded; unexpandedFields.push(field); }
     // A DOI put back in a link is encoded, so its own '#', '?' or '%' stays part of it (0.6.0 review).
-    else if (looked.doi !== value) out[field] = field === 'url' ? `https://doi.org/${encodeDoiPath(looked.doi)}` : looked.doi;
+    else if (looked.doi !== value) out[field] = field === 'url' ? doiResolverLink(looked.doi) : looked.doi;
   }
-  return { reference: out as T, unexpanded };
+  return { reference: out as T, unexpanded, unexpandedFields };
 }

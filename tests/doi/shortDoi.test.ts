@@ -170,18 +170,30 @@ describe('an unreachable resolver is not a verdict about the reference', () => {
     expect(axiosHeadMock).toHaveBeenCalledTimes(3);
   });
 
-  it('a network error is NOT cached — one bad minute must not blind an hour', async () => {
+  it('a network error is kept for one minute only — one bad minute must not blind an hour', async () => {
+    // 0.6.0 review round 1: a failure is kept 60 s, so one run does not ask doi.org again per check.
     const err: any = new Error('socket hang up');
     err.isAxiosError = true;
     axiosHeadMock.mockRejectedValue(err);
-    await expandShortDoi('10/gt3vmw');
-    expect(axiosHeadMock).toHaveBeenCalledTimes(3);
+    const t0 = Date.now();
+    const nowSpy = jest.spyOn(Date, 'now').mockReturnValue(t0);
+    try {
+      await expandShortDoi('10/gt3vmw');
+      expect(axiosHeadMock).toHaveBeenCalledTimes(3);
 
-    axiosHeadMock.mockReset();
-    axiosHeadMock.mockResolvedValue(doiOrg('short-ecin.json'));
-    const second = await expandShortDoi('10/gt3vmw');
-    expect(second.doi).toBe('10.1111/ECIN.13244');
-    expect(axiosHeadMock).toHaveBeenCalledTimes(1);
+      axiosHeadMock.mockReset();
+      axiosHeadMock.mockResolvedValue(doiOrg('short-ecin.json'));
+      nowSpy.mockReturnValue(t0 + 30 * 1000);
+      expect((await expandShortDoi('10/gt3vmw')).reason).toBe('network-error');
+      expect(axiosHeadMock).toHaveBeenCalledTimes(0);
+
+      nowSpy.mockReturnValue(t0 + 61 * 1000);
+      const later = await expandShortDoi('10/gt3vmw');
+      expect(later.doi).toBe('10.1111/ECIN.13244');
+      expect(axiosHeadMock).toHaveBeenCalledTimes(1);
+    } finally {
+      nowSpy.mockRestore();
+    }
   });
 });
 

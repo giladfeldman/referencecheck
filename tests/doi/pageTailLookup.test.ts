@@ -66,10 +66,13 @@ describe('a page ending doi.org does not know is dropped before every DOI-keyed 
     await lib.checkReferenceForOpenAccessDetailed({ id: 'r', doi: BARE });
     expect(axiosGetMock.mock.calls.some(([u]: [string]) => isHandle(u))).toBe(false);
   });
-  it('control: when doi.org gives no answer the DOI is asked for as written', async () => {
+  it('when doi.org gives no answer the result is "could not check", not a lookup of the DOI as written', async () => {
+    // 0.6.0 review round 1: asking for the page-ending spelling turned a source's "no record" into a clean answer.
     axiosGetMock.mockImplementation(async () => { throw notFound(); });
-    await lib.checkReferenceForOpenAccessDetailed({ id: 'r', doi: `${BARE}/full` });
-    expect(sourceCalls().some((u: string) => decodeURIComponent(u).includes(`${BARE}/full`))).toBe(true);
+    const r = await lib.checkReferenceForOpenAccessDetailed({ id: 'r', doi: `${BARE}/full` });
+    expect(r.complete).toBe(false);
+    expect(r.unavailable?.reason).toBe('network');
+    expect(sourceCalls().some((u: string) => decodeURIComponent(u).includes(`${BARE}/full`))).toBe(false);
   });
   it('control: when neither form is registered the DOI is asked for as written', async () => {
     registered = new Set();

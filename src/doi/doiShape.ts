@@ -68,11 +68,13 @@ const RESOLVER_URL = /^(?:https?:\/\/)?(?:dx\.|www\.)?doi\.org\.?\//iu;
 export function referenceDoiCandidates(
   reference: Pick<ReferenceInput, 'doi' | 'suggested_doi' | 'url'>,
 ): Array<{ field: 'doi' | 'url' | 'suggested_doi'; doi: string }> {
-  // A link that leads elsewhere ("https://doi.org/10.1/%2e%2e/help") gives no DOI (0.6.0 review).
-  const url = typeof reference?.url === 'string' && RESOLVER_URL.test(reference.url.trim())
-    && !resolverLinkLeadsElsewhere(reference.url) ? reference.url : undefined;
+  // A doi.org link that leads elsewhere ("https://doi.org/10.1/%2e%2e/help") gives no DOI, in
+  // whichever field it is written (0.6.0 review; round 2: in `doi` it was read as 10.1/../help).
+  const isLink = (v: unknown): v is string => typeof v === 'string' && RESOLVER_URL.test(v.trim());
+  const read = (v: unknown) => (isLink(v) && resolverLinkLeadsElsewhere(v) ? undefined : v);
+  const url = isLink(reference?.url) ? reference.url : undefined;
   return ([['doi', reference?.doi], ['url', url], ['suggested_doi', reference?.suggested_doi]] as const)
-    .map(([field, v]) => ({ field, doi: cleanDoiInput(v) }))
+    .map(([field, v]) => ({ field, doi: cleanDoiInput(read(v) as string | null | undefined) }))
     .filter((c) => c.doi);
 }
 
