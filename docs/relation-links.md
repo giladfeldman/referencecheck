@@ -88,6 +88,8 @@ text, or a real citation (a DOI or a published reference list) where the row giv
 | T4 | `(https://doi.org:8443/10.1002/(SICI)x?from=arxiv.org)` | the link | `(`, `)` | Brackets inside the link nest, so a SICI DOI's own `(SICI)` does not end it. |
 | T5 | `https://doi.org/help https://arxiv.org/abs/1` | the first link | the arXiv link | Whitespace, `<`, `>` and `"` always end a link. |
 
+Every reader of citation text applies this table, `detectKnownPreprintFromText` included (round 15).
+
 Pinned in `tests/parity/consult060r6.test.ts` (seven rejected spellings across every public
 DOI-taking check) `tests/parity/consult060r7.test.ts` (doi.org web pages in `url`) and
 `tests/parity/consult060r8.test.ts` (every resolver spelling read the same from `doi` and `url`), and

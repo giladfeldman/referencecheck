@@ -263,6 +263,12 @@ record", which several checks reported as clean.
   semicolon or unmatched bracket in its query no longer ends it early (round 13 did, so the rest of
   its query named a server); it ends at the bracket closing one opened before it.
 
+### Changed after the release review (consult round 15, 2026-12-10)
+- Preprint check: a bracket opened before an earlier rejected link still ends a later one in the same
+  word, so an arXiv link after nested brackets is read.
+- `detectKnownPreprintFromText` cuts doi.org links that give no DOI before it reads a server, as the
+  detailed check does; before, it read a server from such a link's query.
+
 ### Decided (documented, behaviour unchanged)
 - `validateDOI` answers about the DOI as written: `10.3389/x.01234/full` is not a registered DOI
   and is `valid: false`, while the lookups ask about `10.3389/x.01234`.

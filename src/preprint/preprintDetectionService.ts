@@ -24,15 +24,22 @@ import { referenceDoiCandidates, referenceDoiRejected } from '../doi/doiShape.js
  * "(https://doi.org/help)https://arxiv.org/..." (round 13: the arXiv link was cut with it).
  * Pinned in docs/relation-links.md.
  */
-function dropRejectedLinks(word: string): string {
-  for (let i = 0; i < word.length; i++) {
+function dropRejectedLinks(word: string, from = 0): string {
+  // Indices stay in the whole word, so a bracket opened before an earlier cut link still ends a
+  // later one (round 15: "((https://doi.org/help)https://doi.org/help)https://arxiv.org/...").
+  for (let i = from; i < word.length; i++) {
     const scheme = /^https?:/iu.test(word.slice(i, i + 6));
-    if (i > 0 && !scheme && /[A-Za-z0-9.%-]/u.test(word[i - 1])) continue;
+    if (i > from && !scheme && /[A-Za-z0-9.%-]/u.test(word[i - 1])) continue;
     if (!parseDoi(word.slice(i)).elsewhere) continue;
     const end = closingBracket(word, i);
-    return word.slice(0, i) + ' ' + (end < 0 ? '' : dropRejectedLinks(word.slice(end)));
+    return word.slice(from, i) + ' ' + (end < 0 ? '' : dropRejectedLinks(word, end));
   }
-  return word;
+  return word.slice(from);
+}
+
+/** Citation text with every doi.org link that gives no DOI cut out (see dropRejectedLinks). */
+function withoutRejectedLinks(text: string): string {
+  return text.replace(/[^\s<>"]+/gu, (word) => dropRejectedLinks(word));
 }
 
 const CLOSES: Record<string, string> = { '(': ')', '[': ']', '{': '}' };
@@ -127,8 +134,11 @@ export function detectKnownPreprintFromDoi(doi: string | null | undefined): stri
 
 export function detectKnownPreprintFromText(text: string | null | undefined): string | null {
   if (!text) return null;
+  // A doi.org link that gives no DOI is no evidence, in this public helper too (0.6.0 review
+  // round 15: it read a server from such a link's query that the detailed check had cut).
+  const read = withoutRejectedLinks(text);
   for (const { pattern, server } of KNOWN_PREPRINT_URL_PATTERNS) {
-    if (pattern.test(text)) return server;
+    if (pattern.test(read)) return server;
   }
   return null;
 }
@@ -307,7 +317,7 @@ export async function checkReferenceForPreprintDetailed(written: ReferenceInput)
     if (doiFieldServer) return heuristic(doiFieldServer, '', doiField);
     // Not from a doi.org link in the text that gives no DOI (0.6.0 review round 7: the link
     // repeated from `url` was read for "arxiv.org" in its discarded path).
-    const text = typeof rawText === 'string' ? rawText.replace(/[^\s<>"]+/gu, dropRejectedLinks) : rawText;
+    const text = typeof rawText === 'string' ? withoutRejectedLinks(rawText) : rawText;
     const textServer = detectKnownPreprintFromText(text);
     return textServer ? heuristic(textServer, '', (rawText as string).slice(0, 80)) : null;
   };
