@@ -990,7 +990,7 @@ describe('venue evidence passed over is named (v0.7.0 release review)', () => {
   });
   it('a held ISSN no name-search hit lists', async () => {
     sources({ display_name: 'Alpha Review', issn_l: '0028-0836', host_organization_name: 'Beta Press' });
-    expect(await passed({ raw_text: 'Smith, J. (2020). A work. Alpha Review. ISSN 1932-6203.', parsed_data: { source: 'Alpha Review' } }, true)).toEqual(['openalex name search: no journal with these ISSNs']);
+    expect(await passed({ raw_text: 'Smith, J. (2020). A work. Alpha Review. ISSN 1932-6203.', parsed_data: { source: 'Alpha Review' } }, true)).toEqual(['openalex name search: none of the top 5 results lists these ISSNs']);
   });
   it('a name-search hit listing the held ISSN gives the publisher, whatever its name', async () => {
     sources({ display_name: 'Alpha Reviews (Online)', issn_l: '1932-6203', host_organization_name: 'Beta Press' });
@@ -1067,5 +1067,31 @@ describe('a leading The, same-name ties and real location lists (consult v0.7.0 
     const biorxiv = { source: { type: 'repository', display_name: 'bioRxiv' } };
     route([['api.openalex.org/works', () => ok({ doi: `https://doi.org/${DOI}`, primary_location: biorxiv, locations: [biorxiv, { source: { type: 'repository', display_name: 'PubMed Central' } }, { source: { type: 'repository', display_name: 'PubMed' } }] })]]);
     expect(await lib.resolveOpenAlexByDOI(DOI)).toEqual({ found: false, locationsPassedOver: 3 });
+  });
+});
+
+describe('ISSN-matched name hits and publisher phrases (consult v0.7.0 round 12)', () => {
+  const sources = (...hits: Record<string, unknown>[]) => route([['api.openalex.org/sources', () => ok({ results: hits.map((h) => ({ type: 'journal', ...h })) })]]);
+  it('a "Publisher Correction:" title is not a publisher, so the held ISSN finds it (Sol r12, 10.1038/s41558-020-0708-1)', async () => {
+    sources({ display_name: 'Nature Climate Change', issn_l: '1758-678X', issn: ['1758-678X', '1758-6798'], host_organization_name: 'Nature Portfolio' });
+    const m = await lib.extractJournalMetadata({ id: 'r', raw_text: 'Publisher Correction: Firing up ambition. (2020). Nature Climate Change, 10, 175. ISSN 1758-678X.', parsed_data: { source: 'Nature Climate Change' } });
+    expect(m.publisher).toBe('Nature Portfolio');
+  });
+  it('a "Publisher:" label still gives the publisher', async () => {
+    const m = await lib.extractJournalMetadata({ id: 'r', raw_text: 'Smith, J. (2020). A work. Alpha Review. Publisher: Alpha Press.', parsed_data: { source: 'Alpha Review' } }, false);
+    expect(m.publisher).toBe('Alpha Press');
+  });
+  it('of two records listing the held ISSN, one naming a publisher is taken before a stub (Sonnet r12)', async () => {
+    sources(
+      { display_name: 'Annals of Internal Medicine', issn_l: '0003-4819', host_organization_name: null },
+      { display_name: 'Annals of Internal Medicine', issn_l: '0003-4819', host_organization_name: 'American College of Physicians' },
+    );
+    const m = await lib.extractJournalMetadata({ id: 'r', raw_text: 'Smith, J. (2020). A work. Annals of Internal Medicine. ISSN 0003-4819.', parsed_data: { source: 'Annals of Internal Medicine' } });
+    expect(m.publisher).toBe('American College of Physicians');
+  });
+  it('the pass-over says only the top results were searched (Sonnet r12)', async () => {
+    sources({ display_name: 'Alpha Review', issn_l: '0028-0836', host_organization_name: 'Beta Press' });
+    const m = await lib.extractJournalMetadata({ id: 'r', raw_text: 'Smith, J. (2020). A work. Alpha Review. ISSN 1932-6203.', parsed_data: { source: 'Alpha Review' } });
+    expect(m.venuePassedOver).toEqual(['openalex name search: none of the top 5 results lists these ISSNs']);
   });
 });

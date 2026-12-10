@@ -83,7 +83,7 @@ export interface JournalMetadata {
    * Evidence not used, by name (0.7.0): a source that shares no ISSN with the venue held, gives
    * another name, or does not confirm it (`"text: no ISSN in common"`, `"openalex doi record:
    * another name"`, `"text: does not confirm the journal"`), a name search that found no journal
-   * listing the ISSNs held (`"openalex name search: no journal with these ISSNs"`), or a reading
+   * listing the ISSNs held (`"openalex name search: none of the top 5 results lists these ISSNs"`), or a reading
    * cap reached (`"text:
    * over 20 ISSN labels"`, `"text: over 10 ISSNs in a list"`). "No ISSN in common" is relative to
    * the ISSNs retained for this extraction, not every ISSN the journal has: a record listing only

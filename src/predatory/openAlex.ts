@@ -127,7 +127,10 @@ export async function searchOpenAlexByJournalName(journalName: string, creds?: M
       // name, or none (0.7.0: extractJournalMetadata asks only for an ISSN it already holds).
       const wanted = (issns ?? []).map((x) => normalizeIssn(x)).filter((x): x is string => x !== null);
       if (issns !== undefined) {
-        const byIssn = results.find((s) => (!s.type || s.type === 'journal') && issnsOf(s).some((x) => wanted.includes(x)));
+        // OpenAlex may split one journal into a record naming its publisher and a stub naming none
+        // (round 12): the first naming one is taken.
+        const listing = results.filter((s) => (!s.type || s.type === 'journal') && issnsOf(s).some((x) => wanted.includes(x)));
+        const byIssn = listing.find((s) => s.host_organization_name) ?? listing[0];
         if (!byIssn) return { found: false };
         return {
           found: true,

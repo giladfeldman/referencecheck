@@ -429,7 +429,8 @@ export async function extractJournalMetadata(reference: ReferenceInput, useOpenA
     // Pattern: "Publisher Name" or "Published by Publisher Name"
     const publisherPatterns = [
       /published\s+by\s+([A-Z][^.,;]{3,50}?)(?:[.,;]|\s+$)/i,
-      /publisher[:\s]+([A-Z][^.,;]{3,50}?)(?:[.,;]|\s+$)/i,
+      // Only a label ("Publisher: X"): "Publisher Correction: <title>" is a notice title (round 12).
+      /\bpublisher\s*:\s*([A-Z][^.,;]{3,50}?)(?:[.,;]|\s+$)/i,
       /©\s*(\d{4})\s+([A-Z][^.,;]{3,50}?)(?:[.,;]|\s+$)/i, // Copyright pattern
     ];
 
@@ -536,7 +537,7 @@ export async function extractJournalMetadata(reference: ReferenceInput, useOpenA
     try {
       const r = await searchOpenAlexByJournalName(out.journal, creds, out.issns);
       if (r.unavailable) unavailableLookup(`journal: ${r.reason ?? 'unavailable'}`);
-      else if (!r.found) passOver('openalex name search: no journal with these ISSNs');
+      else if (!r.found) passOver('openalex name search: none of the top 5 results lists these ISSNs');
       else out.publisher = r.publisher || undefined;
       // Rate limiting: wait 200ms between OpenAlex API calls (polite pool)
       await new Promise(resolve => setTimeout(resolve, 200));

@@ -75,7 +75,7 @@ answer somewhere; a few readers kept private copies that disagreed with the shar
     from Crossref's, so a text publisher of the same journal is kept.
   - The DOI's OpenAlex record is asked whenever Crossref did not give all three fields.
     **The OpenAlex search by journal name no longer supplies an ISSN or a name.** It is asked
-    only when the venue has an ISSN but no publisher (and the DOI's record named no venue), and
+    only when the venue has a name and an ISSN but no publisher (and the DOI's record named no venue), and
     its hit must list one of the ISSNs held; it then gives the publisher. Journals share and
     vary names (OpenAlex lists "Annals of Internal Medicine", American College of Physicians,
     and another publisher's "The Annals of Internal Medicine"; one journal can sit in two
@@ -100,7 +100,7 @@ answer somewhere; a few readers kept private copies that disagreed with the shar
     (`1004-1028`) passes the ISSN check digit and was read as the journal's ISSN; no rule
     tells an unlabelled ISSN from a page range or an article number (two were tried in
     review, and each rejected real ISSNs and accepted page ranges). Unlabelled candidates, and
-    labelled ISSNs the venue does not list, are listed in the new `issnTextRejected`. **A consumer that
+    labelled ISSNs not among those retained for the venue, are listed in the new `issnTextRejected`. **A consumer that
     relied on an unlabelled ISSN in the text now gets none from it.**
   - `resolveOpenAlexByDOI` takes the venue among the work's locations: a repository or an
     ebook platform is where a copy sits, not the journal (before, their name and host were
