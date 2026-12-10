@@ -114,6 +114,14 @@ answer somewhere; a few readers kept private copies that disagreed with the shar
 
 ### Added
 - `compareNoticeDays(a, b)` (see above).
+- `JournalMetadata.venuePassedOver` names every piece of journal evidence not used (a source naming
+  another journal or not confirming the one held, a name-search hit passed over, a reading cap
+  reached), and `OpenAlexResult.locationsPassedOver` counts the locations skipped before the
+  journal. Before, these were dropped without a trace, so a missing ISSN could not be told from
+  one that was found and refused.
+- The OpenAlex name search takes a hit with the very same name (every word counting) before one
+  its looser key equates: "Law Medicine" listed before "Law and Medicine" was taken for it and
+  then refused, losing the ISSN.
 
 ## 0.6.0 — 2026-12-10
 

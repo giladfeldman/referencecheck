@@ -961,3 +961,59 @@ describe('name search and publisher spellings (consult v0.7.0 round 7)', () => {
     expect(m.issn).toBeUndefined();
   });
 });
+
+/**
+ * v0.7.0 /release review (R2, d-ea4bb5): every piece of venue evidence passed over is named in
+ * venuePassedOver, and every location skipped before the venue is counted. One test per reject
+ * path, plus a control with nothing passed over. R1 (d-7b33fa): one key for "the same journal
+ * name", used both to pick a name-search hit and to accept it.
+ */
+describe('venue evidence passed over is named (v0.7.0 release review)', () => {
+  const work = (s: Record<string, unknown>, extra: Record<string, unknown> = {}) => () => ok({ doi: `https://doi.org/${DOI}`, primary_location: { source: s }, ...extra });
+  const sources = (...hits: Record<string, unknown>[]) => route([['api.openalex.org/sources', () => ok({ results: hits.map((h) => ({ type: 'journal', ...h })) })]]);
+  const passed = async (ref: Record<string, unknown>, useOpenAlex = false) => (await lib.extractJournalMetadata({ id: 'r', raw_text: 'Smith, J. (2020). A work.', ...ref }, useOpenAlex)).venuePassedOver;
+  it('control: a text name that confirms Crossref passes nothing over', async () => {
+    expect(await passed({ parsed_data: { source: 'Nature' }, doi_crossref_data: { 'container-title': ['Nature'], ISSN: ['0028-0836'] } })).toBeUndefined();
+  });
+  it('a text name of another journal', async () => {
+    expect(await passed({ parsed_data: { source: 'Science' }, doi_crossref_data: { 'container-title': ['Nature'], ISSN: ['0028-0836'] } })).toEqual(['text: names another journal']);
+  });
+  it('a text name that does not confirm an ISSN-only record', async () => {
+    expect(await passed({ parsed_data: { source: 'Alpha Review' }, doi_crossref_data: { ISSN: ['1932-6203'] } })).toEqual(['text: does not confirm the journal']);
+  });
+  it('an OpenAlex DOI record of another journal', async () => {
+    route([['api.openalex.org/works', work({ type: 'journal', display_name: 'Nature', issn_l: '0028-0836' })]]);
+    expect(await passed({ doi: DOI, doi_crossref_data: { DOI, ISSN: ['1932-6203'] } }, true)).toEqual(['openalex doi record: names another journal']);
+  });
+  it('a name-search hit with another name', async () => {
+    sources({ display_name: 'Alpha Reviews', issn_l: '1932-6203' });
+    expect(await passed({ parsed_data: { source: 'Alpha Review' } }, true)).toEqual(['openalex name search: another name']);
+  });
+  it('a name-search hit of another journal', async () => {
+    sources({ display_name: 'Alpha Review', issn_l: '0028-0836' });
+    expect(await passed({ raw_text: 'Smith, J. (2020). A work. Alpha Review. ISSN 1932-6203.', parsed_data: { source: 'Alpha Review' } }, true)).toEqual(['openalex name search: names another journal']);
+  });
+  it('a name-search hit of another publisher', async () => {
+    sources({ display_name: 'Alpha Review', issn_l: '1932-6203', host_organization_name: 'Beta Press' });
+    expect(await passed({ raw_text: 'Smith, J. (2020). A work. Published by Alpha Press.', parsed_data: { source: 'Alpha Review' } }, true)).toEqual(['openalex name search: another publisher']);
+  });
+  it('more than 20 ISSN labels', async () => {
+    expect(await passed({ raw_text: 'Smith, J. (2020). A work. ' + 'ISSN 1932-6203. '.repeat(21) })).toContain('text: over 20 ISSN labels');
+  });
+  it('more than 10 ISSNs in one list', async () => {
+    expect(await passed({ raw_text: 'Smith, J. (2020). A work. ISSNs 1932-6203' + ', 0028-0836'.repeat(11) + '.' })).toContain('text: over 10 ISSNs in a list');
+  });
+  it('a repository location before the journal is counted once', async () => {
+    route([['api.openalex.org/works', work({ type: 'repository', display_name: 'Repository X' }, { locations: [{ source: { type: 'repository', display_name: 'Repository X' } }, { source: { type: 'journal', display_name: 'Nature', issn_l: '0028-0836' } }] })]]);
+    expect(await lib.resolveOpenAlexByDOI(DOI)).toMatchObject({ found: true, journalTitle: 'Nature', locationsPassedOver: 1 });
+  });
+  it('control: a journal primary location passes nothing over', async () => {
+    route([['api.openalex.org/works', work({ type: 'journal', display_name: 'Nature', issn_l: '0028-0836' })]]);
+    expect((await lib.resolveOpenAlexByDOI(DOI)).locationsPassedOver).toBeUndefined();
+  });
+  it('the name search takes the hit with the very same name over an earlier one the looser key equates (R1)', async () => {
+    sources({ display_name: 'Law Medicine', issn_l: '0028-0836' }, { display_name: 'Law and Medicine', issn_l: '1932-6203' });
+    const m = await lib.extractJournalMetadata({ id: 'r', raw_text: 'Smith, J. (2020). A work.', parsed_data: { source: 'Law and Medicine' } });
+    expect(m).toMatchObject({ journal: 'Law and Medicine', issn: '1932-6203' });
+  });
+});

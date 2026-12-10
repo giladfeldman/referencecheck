@@ -50,6 +50,8 @@ export interface OpenAlexResult {
   eissn?: string;
   /** Every valid ISSN of the source, once each, in order (0.7.0). */
   issns?: string[];
+  /** Locations of the work passed over before the venue was found: a repository, an ebook platform, or nothing readable (0.7.0). */
+  locationsPassedOver?: number;
   url?: string;
   openalexId?: string;
 }
@@ -73,6 +75,14 @@ export interface JournalMetadata {
    * name search's, or the text's own) does not list. An ISSN the venue lists is never listed.
    */
   issnTextRejected?: string[];
+  /**
+   * Evidence not used, by name (0.7.0): a source that names another journal or does not confirm
+   * the one held (`"text: does not confirm the journal"`, `"openalex doi record: names another
+   * journal"`), a name-search hit passed over (`"openalex name search: another name"`, `"...: names
+   * another journal"`, `"...: another publisher"`), or a reading cap reached (`"text: over 20 ISSN
+   * labels"`, `"text: over 10 ISSNs in a list"`). Present only when something was passed over.
+   */
+  venuePassedOver?: string[];
   publisher?: string;
   /**
    * OpenAlex lookups that were wanted and could not be answered (`"doi: rate_limited: 429"`,

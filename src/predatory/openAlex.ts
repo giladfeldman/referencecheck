@@ -13,6 +13,16 @@ function unavailableResult(u: Unavailable): OpenAlexResult {
   return { found: false, unavailable: true, reason: u.detail ? `${u.reason}: ${u.detail}` : u.reason };
 }
 
+/**
+ * The key for "the same journal name" (0.7.0, review R1): case, accents and punctuation aside,
+ * every word counts ("Law and Medicine" is not "Law Medicine"). The one definition used both to
+ * pick a name-search hit and to accept it in extractJournalMetadata.
+ */
+export function journalNameKey(name: string): string {
+  return name.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
+    .replace(/&/g, ' and ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+}
+
 /** Comparison key for a journal name: folded, with the connector words "and"/"the" dropped. */
 export function journalKey(name: string): string {
   return foldForMatch(name).replace(/\b(?:and|the)\b/g, ' ').replace(/\s+/g, ' ').trim();
@@ -96,8 +106,14 @@ export async function searchOpenAlexByJournalName(journalName: string, creds?: M
       const normalizedSearch = journalKey(journalName);
       let bestMatch: OpenAlexSource | null = null;
       let bestScore = 0;
+      // A hit with the very same name (every word counting) comes first: the looser key below
+      // drops "and"/"the", so "Law Medicine" listed before "Law and Medicine" was taken for it
+      // and then refused by extractJournalMetadata (review R1).
+      const sameName = results.find((s) => (!s.type || s.type === 'journal')
+        && typeof s.display_name === 'string' && journalNameKey(s.display_name) === journalNameKey(journalName));
+      if (sameName) { bestMatch = sameName; bestScore = 100; }
 
-      for (const source of results) {
+      for (const source of sameName ? [] : results) {
         // OpenAlex sources can be journals, repositories, etc. - prefer journals
         if (source.type && source.type !== 'journal') continue;
 
@@ -207,7 +223,12 @@ export async function resolveOpenAlexByDOI(doi: string, creds?: MetadataCredenti
           || (typeof s.issn_l === 'string' && normalizeIssn(s.issn_l) !== null)
           || (Array.isArray(s.issn) && s.issn.some((x: unknown) => typeof x === 'string' && normalizeIssn(x) !== null)));
       const locations: unknown[] = [work.primary_location, ...(Array.isArray(work.locations) ? work.locations : [])];
-      const primaryLocation: any = locations.find((l) => isJsonObject(l) && isVenue(l.source)) ?? work.primary_location;
+      const venueAt = locations.findIndex((l) => isJsonObject(l) && isVenue(l.source));
+      const primaryLocation: any = venueAt >= 0 ? locations[venueAt] : work.primary_location;
+      // Every location before the venue was passed over (review R2, d-ea4bb5).
+      const passedOver: unknown[] = (venueAt >= 0 ? locations.slice(0, venueAt) : locations).filter((l) => l !== undefined && l !== null);
+      // OpenAlex repeats the primary location in the list; count each once.
+      const passedOverCount = new Set(passedOver.map((l) => JSON.stringify(l))).size;
       const source = isVenue(primaryLocation?.source) ? primaryLocation.source : undefined;
 
       // A source with nothing readable is no journal (review round 3: `{}` gave found with no
@@ -223,6 +244,7 @@ export async function resolveOpenAlexByDOI(doi: string, creds?: MetadataCredenti
           journalTitle: source.display_name,
           publisher: source.host_organization_name,
           ...readIssns(has('issn_l') ? source.issn_l : undefined, issns),
+          ...(passedOverCount > 0 ? { locationsPassedOver: passedOverCount } : {}),
           url: source.homepage_url || primaryLocation.landing_page_url,
           openalexId: source.id,
         };

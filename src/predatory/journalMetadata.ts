@@ -2,7 +2,7 @@ import type { ReferenceInput } from '../types.js';
 import type { JournalMetadata } from './types.js';
 import type { MetadataCredentials } from '../http/credentials.js';
 import { log } from '../util/log.js';
-import { searchOpenAlexByJournalName, resolveOpenAlexByDOI } from './openAlex.js';
+import { searchOpenAlexByJournalName, resolveOpenAlexByDOI, journalNameKey } from './openAlex.js';
 import { doiIdentityKey, normalizeIssn, PAGE_ENDING, parseDoi } from '../util/normalize.js';
 import { referenceDoi, referenceDoiRejected } from '../doi/doiShape.js';
 import { doiForLookup } from '../doi/shortDoi.js';
@@ -54,8 +54,10 @@ export function isValidReference(reference: ReferenceInput): boolean {
     // Latin-1 (D6). Cased-script surnames only — CJK references have no
     // "Surname, Initial" analogue and must carry parsed_data.authors.
     // A capital inside the surname (McDonald, O'Brien, DeWitt) and a lower-case particle before
-    // it (van Dijk, de la Cruz) are surnames too (0.7.0, d-53987c: they were skipped).
-    /^(?:(?:van|von|de|der|den|del|della|di|da|du|la|le|ten|ter|dos|das)\s+)*\p{Lu}[\p{L}'’-]*\p{Ll}[\p{L}'’-]*,\s*\p{Lu}/u.test(text);
+    // it (van Dijk, de la Cruz) are surnames too (0.7.0, d-53987c: they were skipped). Each run is
+    // bounded: unbounded, the two runs made the test quadratic on a long word with no comma
+    // (v0.7.0 review: 32,000 letters took 2.8 s).
+    /^(?:(?:van|von|de|der|den|del|della|di|da|du|la|le|ten|ter|dos|das)\s+)*\p{Lu}[\p{L}'’-]{0,60}\p{Ll}[\p{L}'’-]{0,60},\s*\p{Lu}/u.test(text);
 
   // A year with a date after it ("(2019, March 3)"), "(in press)" and "(forthcoming)" are years
   // too (0.7.0, d-53987c).
@@ -108,6 +110,11 @@ export async function extractJournalMetadata(reference: ReferenceInput, useOpenA
     if (metadata.issnTextRejected?.length === 0) delete metadata.issnTextRejected;
   };
   let textPublisher: string | undefined;
+  // Every venue source passed over, and every reading cap reached, by name (review R2, d-ea4bb5).
+  const passOver = (what: string) => {
+    const list = (metadata.venuePassedOver ??= []);
+    if (!list.includes(what)) list.push(what);
+  };
 
   // Priority 1: Extract from DOI Crossref data (most reliable). An attached record of another
   // work is no evidence about this one (0.6.0 review: its journal, ISSN and publisher were
@@ -218,7 +225,7 @@ export async function extractJournalMetadata(reference: ReferenceInput, useOpenA
     const raw = reference.raw_text;
     let labels = 0;
     for (const l of raw.matchAll(labelAt)) {
-      if (++labels > 20) break;
+      if (++labels > 20) { passOver('text: over 20 ISSN labels'); break; }
       headRe.lastIndex = (l.index ?? 0) + l[0].length;
       const head = headRe.exec(raw);
       if (!head) continue;
@@ -228,9 +235,11 @@ export async function extractJournalMetadata(reference: ReferenceInput, useOpenA
       if (!normalizeIssn(head[2])) continue;
       const plural = (l[1] ?? '').toLowerCase() === 's';
       nextRe.lastIndex = headRe.lastIndex;
-      for (let n = nextRe.exec(raw), items = 0; n && items < 10; n = nextRe.exec(raw), items++) {
+      let items = 0;
+      for (let n = nextRe.exec(raw); n; n = nextRe.exec(raw)) {
         // n[2]: an edition word before the item; n[4]: an edition parenthetical after it.
         if (!plural && !n[2] && !n[4]) break;
+        if (++items > 10) { passOver('text: over 10 ISSNs in a list'); break; }
         takeLabelled(n[3]);
       }
     }
@@ -455,8 +464,7 @@ export async function extractJournalMetadata(reference: ReferenceInput, useOpenA
   const textVenue: Venue = { journal: metadata.journal, issns: textIssns, publisher: textPublisher };
   // Names compare whole: case, accents and punctuation aside, every word counts ("Law and
   // Medicine" is not "Law Medicine", "Alpha Reviews" is not "Alpha Review").
-  const nameKey = (s: string) => s.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
-    .replace(/&/g, ' and ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  const nameKey = journalNameKey;
   const identifies = (v: Venue | undefined): boolean => !!v && (!!v.journal || v.issns.length > 0);
   const confirms = (a: Venue, b: Venue) => a.issns.some((x) => b.issns.includes(x))
     || (!!a.journal && !!b.journal && nameKey(a.journal) === nameKey(b.journal));
@@ -496,8 +504,11 @@ export async function extractJournalMetadata(reference: ReferenceInput, useOpenA
   if (authority) {
     const base: Venue = { ...authority, issns: [...authority.issns] };
     out = { ...authority, issns: [...authority.issns] };
+    const sourceName = (v: Venue) => (v === crossrefVenue ? 'crossref' : v === recordVenue ? 'openalex doi record' : 'text');
     for (const v of sources) {
-      if (v === authority || !identifies(v) || !confirms(v, base) || contradicts(v, out)) continue;
+      if (v === authority || !identifies(v)) continue;
+      if (contradicts(v, out)) { passOver(`${sourceName(v)}: names another journal`); continue; }
+      if (!confirms(v, base)) { passOver(`${sourceName(v)}: does not confirm the journal`); continue; }
       out.journal ??= v.journal;
       out.publisher ??= v.publisher;
       // A DOI-bound source that confirms adds its ISSNs (a deposit may list only the print
@@ -532,7 +543,10 @@ export async function extractJournalMetadata(reference: ReferenceInput, useOpenA
         const textOnly = !!out.publisher && !doiPublisher.some((p) => nameKey(p) === nameKey(out.publisher!));
         const words = (s: string) => nameKey(s).split(' ').filter((w) => w.length > 2 && !PUBLISHER_FILLER.has(w));
         const samePublisher = !textOnly || (!!hit.publisher && words(hit.publisher).some((w) => words(out.publisher!).includes(w)));
-        if (hit.journal && nameKey(hit.journal) === nameKey(out.journal) && !contradicts(hit, out) && samePublisher) {
+        if (!hit.journal || nameKey(hit.journal) !== nameKey(out.journal)) passOver('openalex name search: another name');
+        else if (contradicts(hit, out)) passOver('openalex name search: names another journal');
+        else if (!samePublisher) passOver('openalex name search: another publisher');
+        else {
           out.publisher ??= hit.publisher;
           if (out.issns.length === 0) out.issns.push(...hit.issns);
         }
