@@ -68,7 +68,8 @@ without a root dot, with or without its final `/`, its host percent-encoded or n
 and with no port, an empty port (`doi.org:/`) or the scheme's own default port (`https` `:443`,
 `http` `:80`, zero-padded too). A doi.org link on any other port, a port that does not match the
 scheme (`http://doi.org:443/`, `https://doi.org:80/`) included, reaches no resolver: it is a link
-that gives no DOI (measured 2026-12-10 with curl and the WHATWG URL parser; Node's). Every reader takes this from one pattern (`RESOLVER_PREFIX_SRC`). An encoded
+that gives no DOI (measured 2026-12-10 with curl and the WHATWG URL parser; Node's). Every reader takes this from one place: the WHATWG URL parser reads the host and port, after any
+`doi:` label is removed, so a label never changes the reading (0.6.0 review round 10). An encoded
 backslash (`%5C`) is part of the handle (measured 2026-12-10), not a separator. In a link an
 empty final `#` is the link's own, except after a SICI check slot (`...CO;2-#`).
 
@@ -76,7 +77,8 @@ Pinned in `tests/parity/consult060r6.test.ts` (seven rejected spellings across e
 DOI-taking check) `tests/parity/consult060r7.test.ts` (doi.org web pages in `url`) and
 `tests/parity/consult060r8.test.ts` (every resolver spelling read the same from `doi` and `url`), and
 `tests/parity/consult060r9.test.ts` (ports that reach no resolver; no `doi.org` pattern outside
-the shared reader, except the two that read something other than a written DOI).
+the shared reader, except the two that read something other than a written DOI), and
+`tests/parity/consult060r10.test.ts` (every resolver spelling crossed with every `doi:` label form).
 
 **Evidence bar for moving a value between classes:** a real record (a Crossref, DataCite or
 OpenCitations response, or doi.org's handle API) or a measured resolver behaviour showing that the

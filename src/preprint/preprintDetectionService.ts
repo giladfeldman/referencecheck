@@ -6,14 +6,14 @@
 import type { ReferenceInput } from '../types.js';
 import { doiRegistrant, OSF_PREPRINT_SLUGS } from '../doi/registrants.js';
 import { crossrefGet } from '../http/crossref.js';
-import { cleanDoiInput, DOI_SHAPE, formatDateParts, parseDoi, RESOLVER_PREFIX_SRC, SHORT_DOI } from '../util/normalize.js';
+import { cleanDoiInput, DOI_SHAPE, formatDateParts, parseDoi, RESOLVER_HOST_SRC, SHORT_DOI } from '../util/normalize.js';
 
 /**
  * A doi.org link in citation text: from its scheme or host to the next space, angle bracket or
  * quote. Not from the text before it: a bracket glued to the link hid it from the DOI reader, and
  * a run of links read as one swallowed the next (0.6.0 review round 8).
  */
-const DOI_LINK_IN_TEXT = new RegExp(String.raw`(?<![A-Za-z0-9.-])${RESOLVER_PREFIX_SRC}(?:\/[^\s<>"]*)?`, 'giu');
+const DOI_LINK_IN_TEXT = new RegExp(String.raw`(?<![A-Za-z0-9.%-])(?:https?:[\/\\]*)?${RESOLVER_HOST_SRC}(?::\d*)?(?:[\/\\?#][^\s<>"]*)?`, 'giu');
 import { sameDoi } from '../abstract/index.js';
 import { classifyRequestError, isJsonObject, isWebAddress, readRecords, relationDoi, type Unavailable } from '../util/unavailable.js';
 import { log } from '../util/log.js';

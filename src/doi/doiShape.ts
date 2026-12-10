@@ -8,7 +8,7 @@
  * while `validateDOI` accepted it — one input, two readings.
  */
 import type { ReferenceInput } from '../types.js';
-import { cleanDoiInput, DOI_SHAPE, parseDoi, RESOLVER_PREFIX_SRC, resolverLinkWritesDoiGivingNone } from '../util/normalize.js';
+import { cleanDoiInput, DOI_SHAPE, parseDoi, resolverLinkWritesDoiGivingNone } from '../util/normalize.js';
 import { doiRegistrant } from './registrants.js';
 import { resolverLinkLeadsElsewhere } from '../util/unavailable.js';
 
@@ -54,8 +54,6 @@ export function doiWithoutVersion(doi: string): string {
   return version ? doi.replace(version, '') : doi;
 }
 
-/** A doi.org resolver link (any scheme, `dx.`/`www.`, a root-dot host): the only `url` a DOI is read from. */
-const RESOLVER_URL = new RegExp(String.raw`^${RESOLVER_PREFIX_SRC}(?:\/|$)`, 'iu');
 
 /**
  * The DOIs a reference carries, in the order every check reads them (0.6.0, d-cc5613): the
@@ -71,7 +69,7 @@ export function referenceDoiCandidates(
   // A doi.org link that leads elsewhere ("https://doi.org/10.1/%2e%2e/help") gives no DOI, in
   // whichever field it is written (0.6.0 review; round 2: in `doi` it was read as 10.1/../help).
   // A link inside a `doi:` label is a link too (0.6.0 review round 4: the label hid it).
-  const isLink = (v: unknown): v is string => typeof v === 'string' && (RESOLVER_URL.test(v.trim()) || parseDoi(v).link);
+  const isLink = (v: unknown): v is string => typeof v === 'string' && parseDoi(v).link;
   const read = (v: unknown) => (isLink(v) && resolverLinkLeadsElsewhere(v) ? undefined : v);
   const url = isLink(reference?.url) ? reference.url : undefined;
   return ([['doi', reference?.doi], ['url', url], ['suggested_doi', reference?.suggested_doi]] as const)

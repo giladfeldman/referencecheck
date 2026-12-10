@@ -197,7 +197,7 @@ record", which several checks reported as clean.
 - Retraction: a readable notice DOI is used when the earliest entry's notice DOI reads as none.
 
 ### Changed after the release review (consult round 8, 2026-12-10)
-- Every reader takes the DOI resolver from one pattern (`RESOLVER_PREFIX_SRC`). A zero-padded
+- Every reader takes the DOI resolver from one place (round 10: the WHATWG URL parser). A zero-padded
   default port (`https://doi.org:0443/10...`) is read as the resolver; a port that does not match
   the scheme (`http://doi.org:443/...`) is not, as at doi.org (measured: no answer).
 - The bare resolver without its final slash (`https://doi.org` in `doi`) gives no DOI and is not
@@ -220,6 +220,19 @@ record", which several checks reported as clean.
   resolver (measured: both reach the record).
 - The bare resolver with a query or fragment (`https://doi.org?utm_source=x`) gives no DOI.
 - A test fails if a source file outside the shared reader writes its own `doi.org` pattern.
+
+### Changed after the release review (consult round 10, 2026-12-10)
+- Whether a written value is a doi.org link is decided by the WHATWG URL parser (as a browser
+  reads it), after any `doi:` label is removed. A label no longer hides a link on a port that
+  reaches nothing (`doi: https://doi.org:8080/10...` was looked up as a whole URL) or a
+  percent-encoded host. An escaped colon in the host (`doi.org%3A443`) is no resolver.
+- A raw backslash right after the resolver host (`https://doi.org\10...`) gives no DOI, in `doi`
+  and in `url`, like a raw backslash later in the path.
+- A Crossref `uri` relation reads every resolver spelling a `doi` relation reads.
+- `resolverLinkLeadsElsewhere` is true for a link that reaches no resolver, as `parseDoi` is.
+- Preprint check: a doi.org link on another port in the citation text gives no server.
+- `RESOLVER_ORIGIN_SRC` and `RESOLVER_PREFIX_SRC` (added in round 8, never released) are removed;
+  `RESOLVER_HOST_SRC` stays.
 
 ### Decided (documented, behaviour unchanged)
 - `validateDOI` answers about the DOI as written: `10.3389/x.01234/full` is not a registered DOI

@@ -1,4 +1,4 @@
-import { cleanDoiInput, DOI_SHAPE, RESOLVER_HOST_SRC, RESOLVER_ORIGIN_SRC, resolverLinkLeadsElsewhere } from './normalize.js';
+import { cleanDoiInput, DOI_SHAPE, parseDoi, RESOLVER_HOST_SRC, resolverLinkLeadsElsewhere } from './normalize.js';
 /**
  * "Could not check" as a value of its own.
  *
@@ -94,8 +94,6 @@ export function europePmcDoiQuery(doi: string): string {
   return `DOI:"${doi.replace(/[\\"]/g, (c) => '\\' + c)}"`;
 }
 
-/** A doi.org (or dx. / www.doi.org) link. Rules for reading one: docs/relation-links.md. */
-export const DOI_RESOLVER_LINK = new RegExp(String.raw`^${RESOLVER_ORIGIN_SRC}(?:\/|$)`, 'iu');
 
 /** The DOI resolver's host, in any form a link writes it (a trailing root dot included). */
 const RESOLVER_HOST = new RegExp(String.raw`^${RESOLVER_HOST_SRC}$`, 'iu');
@@ -147,13 +145,15 @@ export function relationDoi(records: readonly any[]): string | undefined {
     // leads elsewhere ("https://doi.org/10.1/%2e%2e/help", rounds 11-13).
     const type = String(r?.['id-type']).toLowerCase();
     const raw: string = r.id.trim();
-    const isLink = type === 'uri' && DOI_RESOLVER_LINK.test(raw);
+    // Read by the shared reader, so every spelling a `doi` relation reads is read here too (0.6.0
+    // review round 10: a percent-encoded resolver host was read in one and dropped in the other).
+    const isLink = type === 'uri' && parseDoi(raw).link;
     if (type !== 'doi' && !isLink) continue;
     // A root-dot host ("doi.org./10...") is the resolver (round 15); cleanDoiInput reads it.
     const d = cleanDoiInput(raw);
     // A doi.org link that leads elsewhere gives no DOI whichever id-type declares it (0.6.0
     // review round 4: an `id-type: doi` link was read).
-    if ((isLink || DOI_RESOLVER_LINK.test(raw)) && resolverLinkLeadsElsewhere(raw)) continue;
+    if (parseDoi(raw).link && resolverLinkLeadsElsewhere(raw)) continue;
     if (RELATION_DOI.test(d)) return d;
   }
   return undefined;

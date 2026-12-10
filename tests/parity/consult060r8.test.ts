@@ -64,7 +64,8 @@ describe('every resolver spelling reads the same from doi and from url (Sonnet: 
   it.each(table)('%s', (spelling, want) => {
     expect(lib.referenceDoi({ url: spelling })).toBe(want);
     if (want) expect(lib.referenceDoi({ doi: spelling })).toBe(want);
-    expect(unavailable.DOI_RESOLVER_LINK.test(spelling)).toBe(!!want && /^https?:/u.test(spelling));
+    expect(lib.parseDoi(spelling).link).toBe(true);
+    expect(lib.parseDoi(spelling).elsewhere).toBe(!want);
   });
 });
 
