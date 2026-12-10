@@ -234,6 +234,15 @@ record", which several checks reported as clean.
 - `RESOLVER_ORIGIN_SRC` and `RESOLVER_PREFIX_SRC` (added in round 8, never released) are removed;
   `RESOLVER_HOST_SRC` stays.
 
+### Changed after the release review (consult round 11, 2026-12-10)
+- A doi.org link the URL parser refuses (a port above 65535) is a link that reaches nothing: not
+  checked, `NO_DOI_READ`. Round 10 read it as no link, so a DOI written in `url` that way read as
+  no DOI written and the checks reported complete.
+- A tab or line break in a link's scheme or host is dropped, as a browser drops it; inside the DOI
+  it stays and the DOI is reported malformed, as before.
+- Preprint check: each word of the citation text is judged by the shared DOI reader, so a doi.org
+  link with an encoded host or a `user@` prefix that gives no DOI no longer yields a server.
+
 ### Decided (documented, behaviour unchanged)
 - `validateDOI` answers about the DOI as written: `10.3389/x.01234/full` is not a registered DOI
   and is `valid: false`, while the lookups ask about `10.3389/x.01234`.

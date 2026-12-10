@@ -6,14 +6,17 @@
 import type { ReferenceInput } from '../types.js';
 import { doiRegistrant, OSF_PREPRINT_SLUGS } from '../doi/registrants.js';
 import { crossrefGet } from '../http/crossref.js';
-import { cleanDoiInput, DOI_SHAPE, formatDateParts, parseDoi, RESOLVER_HOST_SRC, SHORT_DOI } from '../util/normalize.js';
+import { cleanDoiInput, DOI_SHAPE, formatDateParts, parseDoi, SHORT_DOI } from '../util/normalize.js';
 
 /**
- * A doi.org link in citation text: from its scheme or host to the next space, angle bracket or
- * quote. Not from the text before it: a bracket glued to the link hid it from the DOI reader, and
- * a run of links read as one swallowed the next (0.6.0 review round 8).
+ * A word of citation text that is a doi.org link giving no DOI, read by the shared DOI reader
+ * (0.6.0 review round 11: a pattern of its own missed an encoded host and cut a `user@` prefix).
+ * Brackets and quotes before it are not part of it.
  */
-const DOI_LINK_IN_TEXT = new RegExp(String.raw`(?<![A-Za-z0-9.%-])(?:https?:[\/\\]*)?${RESOLVER_HOST_SRC}(?::\d*)?(?:[\/\\?#][^\s<>"]*)?`, 'giu');
+function rejectedLinkToken(word: string): string {
+  const w = word.replace(/^[(\[{'"‘“]+/u, '');
+  return /doi|%/iu.test(w) && parseDoi(w).elsewhere ? ' ' : word;
+}
 import { sameDoi } from '../abstract/index.js';
 import { classifyRequestError, isJsonObject, isWebAddress, readRecords, relationDoi, type Unavailable } from '../util/unavailable.js';
 import { log } from '../util/log.js';
@@ -273,7 +276,7 @@ export async function checkReferenceForPreprintDetailed(written: ReferenceInput)
     if (doiFieldServer) return heuristic(doiFieldServer, '', doiField);
     // Not from a doi.org link in the text that gives no DOI (0.6.0 review round 7: the link
     // repeated from `url` was read for "arxiv.org" in its discarded path).
-    const text = typeof rawText === 'string' ? rawText.replace(DOI_LINK_IN_TEXT, (m) => (parseDoi(m).elsewhere ? ' ' : m)) : rawText;
+    const text = typeof rawText === 'string' ? rawText.replace(/[^\s<>"]+/gu, rejectedLinkToken) : rawText;
     const textServer = detectKnownPreprintFromText(text);
     return textServer ? heuristic(textServer, '', (rawText as string).slice(0, 80)) : null;
   };

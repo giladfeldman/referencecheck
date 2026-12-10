@@ -71,18 +71,36 @@ const LINK_START = /^(?:https?:[\/\\]*)?([^\/\\?#\s]*)/iu;
  * input is not a doi.org link; else `rest` is what follows the host (one `/` or `\` dropped),
  * `path` the raw path, and `reaches` whether the link reaches the resolver at all.
  */
-function readResolverLink(s: string): { rest: string; path: string; reaches: boolean } | null {
+function readResolverLink(written: string): { rest: string; path: string; reaches: boolean } | null {
+  // A tab or line break in the scheme and host is dropped, as the parser drops it (0.6.0 review
+  // round 11: "https://d<TAB>oi.org/10..." was split at the tab). In the path it stays: whitespace
+  // inside a DOI is reported, never joined (pinned).
+  const s = /^https?:/iu.test(written)
+    ? written.replace(/^https?:[\/\\]*[^\/\\?#]*/iu, (head) => head.replace(/[\t\n\r]/gu, ''))
+    : written;
   const m = LINK_START.exec(s);
   if (!m || !m[1]) return null;
+  const after = s.slice(m[0].length);
+  const rest = after.replace(/^[\/\\]/u, '');
+  const path = after.split(/[?#]/u)[0];
   let u: URL;
   try {
     u = new URL(/^https?:/iu.test(s) ? m[0] : 'https://' + m[1]);
   } catch {
-    return null;
+    // The parser refused the authority (a port above 65535, an encoded ":"). On the resolver's
+    // host it is still a link, one that reaches nothing (0.6.0 review round 11: it read as no
+    // link, so a DOI written in `url` read as no DOI written).
+    const host = m[1].replace(/^.*@/u, '').replace(/:[^:]*$/u, '');
+    let decoded = host;
+    try {
+      decoded = decodeURIComponent(host);
+    } catch {
+      // Left as written.
+    }
+    return RESOLVER_HOSTNAME.test(decoded) ? { rest, path, reaches: false } : null;
   }
   if (!RESOLVER_HOSTNAME.test(u.hostname)) return null;
-  const after = s.slice(m[0].length);
-  return { rest: after.replace(/^[\/\\]/u, ''), path: after.split(/[?#]/u)[0], reaches: u.port === '' };
+  return { rest, path, reaches: u.port === '' };
 }
 
 /**
