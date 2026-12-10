@@ -4,8 +4,8 @@
  */
 
 import type { ReferenceInput } from '../types.js';
-import { referenceDoi } from '../doi/doiShape.js';
-import { doiForLookup } from '../doi/shortDoi.js';
+import { referenceDoi, referenceDoiRejected } from '../doi/doiShape.js';
+import { doiForLookup, NO_DOI_READ } from '../doi/shortDoi.js';
 import { crossrefGet } from '../http/crossref.js';
 import { cleanDoiInput, doiIdentityKey, noticeDay } from '../util/normalize.js';
 import { sameDoi } from '../abstract/index.js';
@@ -218,6 +218,8 @@ export async function checkReferenceForReplies(reference: ReferenceInput): Promi
  * signature can tell them apart. No DOI is not a failure to check: `complete` stays true.
  */
 export async function checkReferenceForRepliesDetailed(reference: ReferenceInput): Promise<RepliesReferenceResult> {
+  // A DOI written as a doi.org link that gives none was not checked (0.6.0 review round 6).
+  if (referenceDoiRejected(reference)) return { issues: [], complete: false, unavailable: NO_DOI_READ };
   if (!referenceDoi(reference)) return { issues: [], complete: true };
   // A shortDOI is expanded through doi.org (0.6.0); one that cannot be gets no answer.
   const { doi, unexpanded } = await doiForLookup(referenceDoi(reference));

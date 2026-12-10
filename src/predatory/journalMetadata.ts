@@ -4,7 +4,7 @@ import type { MetadataCredentials } from '../http/credentials.js';
 import { log } from '../util/log.js';
 import { searchOpenAlexByJournalName, resolveOpenAlexByDOI, journalKey } from './openAlex.js';
 import { doiIdentityKey, normalizeIssn, PAGE_ENDING, parseDoi } from '../util/normalize.js';
-import { referenceDoi } from '../doi/doiShape.js';
+import { referenceDoi, referenceDoiRejected } from '../doi/doiShape.js';
 import { doiForLookup } from '../doi/shortDoi.js';
 
 /**
@@ -104,8 +104,7 @@ export async function extractJournalMetadata(reference: ReferenceInput, useOpenA
   let attachedIsOther = !!attachedDoi && (own.shape === 'full' || own.shape === 'malformed') && attachedKey !== doiIdentityKey(ownDoi);
   // A DOI written as a doi.org link that leads elsewhere was rejected, not absent: nothing then
   // binds an attached record to this work (0.6.0 review round 5: the record was trusted).
-  const writtenRejected = !ownDoi && (['doi', 'url', 'suggested_doi'] as const)
-    .some((f) => typeof reference[f] === 'string' && parseDoi(reference[f]).elsewhere);
+  const writtenRejected = referenceDoiRejected(reference);
   if (writtenRejected && reference.doi_crossref_data) attachedIsOther = true;
   let attachedUnresolved = '';
   if (attachedIsOther && shorterKeys.has(attachedKey)) {

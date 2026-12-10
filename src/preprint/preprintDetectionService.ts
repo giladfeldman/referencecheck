@@ -6,12 +6,12 @@
 import type { ReferenceInput } from '../types.js';
 import { doiRegistrant, OSF_PREPRINT_SLUGS } from '../doi/registrants.js';
 import { crossrefGet } from '../http/crossref.js';
-import { cleanDoiInput, DOI_SHAPE, formatDateParts, SHORT_DOI } from '../util/normalize.js';
+import { cleanDoiInput, DOI_SHAPE, formatDateParts, parseDoi, SHORT_DOI } from '../util/normalize.js';
 import { sameDoi } from '../abstract/index.js';
 import { classifyRequestError, isJsonObject, isWebAddress, readRecords, relationDoi, type Unavailable } from '../util/unavailable.js';
 import { log } from '../util/log.js';
-import { doiResolverLink, referenceForLookup } from '../doi/shortDoi.js';
-import { referenceDoiCandidates } from '../doi/doiShape.js';
+import { doiResolverLink, NO_DOI_READ, referenceForLookup } from '../doi/shortDoi.js';
+import { referenceDoiCandidates, referenceDoiRejected } from '../doi/doiShape.js';
 
 /** The first usable web address, a page before a site's home page (round 14). */
 function pickWebAddress(ids: readonly string[]): string | undefined {
@@ -136,9 +136,12 @@ async function checkPreprintStatus(doi: string): Promise<StatusAnswer> {
     // A declared DOI that is no DOI (a lone surrogate, junk) is unreadable too (0.6.0 review round 4).
     // In either direction (round 5: a `has-preprint` entry was not checked); a shortDOI is no
     // malformed id (round 5: one was called malformed; it is not expanded here, d-logged).
+    // Any entry holding a doi.org link that gives no DOI is unreadable too, whatever its id-type
+    // (round 6: a `uri` entry's link was taken as a web address after the DOI reader rejected it).
     const badDoiId = [...isPreprintOf.records, ...hasPreprint.records].some((r: any) =>
-      String(r?.['id-type']).toLowerCase() === 'doi' && relationDoi([r]) === undefined
-      && !SHORT_DOI.test(cleanDoiInput(typeof r?.id === 'string' ? r.id : '')));
+      (String(r?.['id-type']).toLowerCase() === 'doi' && relationDoi([r]) === undefined
+        && !SHORT_DOI.test(cleanDoiInput(typeof r?.id === 'string' ? r.id : '')))
+      || (typeof r?.id === 'string' && parseDoi(r.id).elsewhere));
     const anyUnreadable = relationBad || isPreprintOf.unreadable || hasPreprint.unreadable || badDoiId;
 
     // Check if this is a preprint
@@ -193,7 +196,8 @@ async function checkPreprintStatus(doi: string): Promise<StatusAnswer> {
       } };
     }
 
-    if (relationBad || hasPreprint.unreadable) return notAnswered('malformed_response', 'Crossref relation has an unreadable entry');
+    // Every unreadable entry found above, not two of them (0.6.0 review round 6).
+    if (anyUnreadable) return notAnswered('malformed_response', 'Crossref relation has an unreadable entry');
     return { answered: true, issue: null };
   } catch (error) {
     const u = classifyRequestError(error, 'not_indexed') as Unavailable;
@@ -251,12 +255,14 @@ export async function checkReferenceForPreprintDetailed(written: ReferenceInput)
   // A server read from a link or the citation text reports no DOI: the decision was not made
   // on one (v0.3.0 review 7: a Zenodo DOI was reported beside an arXiv link's verdict).
   const fromText = (readText: boolean): PreprintIssue[] | null => {
-    const urlServer = detectKnownPreprintFromText(url);
+    // Not from a doi.org link that gives no DOI: "arxiv.org" in its discarded path is no
+    // server (0.6.0 review round 6).
+    const urlServer = typeof url === 'string' && parseDoi(url).elsewhere ? null : detectKnownPreprintFromText(url);
     if (urlServer) return heuristic(urlServer, '', url as string);
     if (!readText) return null;
     // A preprint link written into the `doi` field (no full DOI there) is read like `url`.
     const doiField = typeof reference.doi === 'string' ? reference.doi : '';
-    const doiFieldServer = detectKnownPreprintFromText(doiField);
+    const doiFieldServer = parseDoi(doiField).elsewhere ? null : detectKnownPreprintFromText(doiField);
     if (doiFieldServer) return heuristic(doiFieldServer, '', doiField);
     const textServer = detectKnownPreprintFromText(rawText);
     return textServer ? heuristic(textServer, '', (rawText as string).slice(0, 80)) : null;
@@ -294,9 +300,9 @@ export async function checkReferenceForPreprintDetailed(written: ReferenceInput)
     // preprint" (before 0.5.0 only the doi field was read; consult 2026-12-09).
     const shortWritten = [reference.doi, (reference as any).url, (reference as any).suggested_doi]
       .some((v) => SHORT_DOI.test(cleanDoiInput(typeof v === 'string' ? v : undefined)));
-    return shortWritten
-      ? { issues: [], complete: false, unavailable: unexpanded ?? { reason: 'not_indexed', detail: 'shortDOI not expanded' } }
-      : done([]);
+    if (shortWritten) return { issues: [], complete: false, unavailable: unexpanded ?? { reason: 'not_indexed', detail: 'shortDOI not expanded' } };
+    // A DOI written as a doi.org link that gives none was not checked (0.6.0 review round 6).
+    return referenceDoiRejected(reference) ? { issues: [], complete: false, unavailable: NO_DOI_READ } : done([]);
   }
   const server = detectKnownPreprintFromDoi(suggestedDoi);
   // A suggested DOI doi.org could not resolve is not checked either (0.6.0 review round 3: Crossref

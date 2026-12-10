@@ -99,7 +99,7 @@ export interface ParsedDoi {
   fragment: string;
   /** Written as a doi.org link (also inside a `doi:` label). */
   link: boolean;
-  /** A doi.org link that leads to another page than the DOI read from it (`resolverLinkLeadsElsewhere`): `doi` is then '' and `shape` is `malformed`. */
+  /** A doi.org link that gives no DOI: it leads to another page than the DOI read from it (`resolverLinkLeadsElsewhere`), or to a resolver page that is no DOI (`/help`). `doi` is then '' and `shape` is `malformed`. */
   elsewhere: boolean;
   /** `full`: `DOI_SHAPE`; `short`: a shortDOI (`SHORT_DOI`); `malformed`: anything else written; `empty`: nothing. */
   shape: 'full' | 'short' | 'malformed' | 'empty';
@@ -135,7 +135,9 @@ export function splitDoiFragment(doi: string): { base: string; fragment: string 
  */
 function readDoi(doi: string | null | undefined): { doi: string; link: boolean; elsewhere: boolean } {
   const read = readDoiAsWritten(doi);
-  const elsewhere = read.link && linkLeadsElsewhere((doi as string).trim(), read.doi);
+  // Also a resolver page that is no DOI ("https://doi.org/help", the bare resolver): the link
+  // gives no DOI either (0.6.0 review round 6: its page name was looked up as one).
+  const elsewhere = read.link && (!/^10[./]/u.test(read.doi) || linkLeadsElsewhere((doi as string).trim(), read.doi));
   return { doi: elsewhere ? '' : read.doi, link: read.link, elsewhere };
 }
 

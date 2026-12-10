@@ -114,7 +114,9 @@ export function isWebAddress(link: string): boolean {
     return false;
   }
   if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
-  if (RESOLVER_HOST.test(u.hostname)) return /^\/10\/[A-Za-z0-9]+$/u.test(u.pathname) && !u.search && !u.hash;
+  // Judged on the link as written: the parser's normalized path ("/10/a/../x" -> "/10/x") is
+  // not where the DOI reader looked (0.6.0 review round 6).
+  if (RESOLVER_HOST.test(u.hostname)) return /^\/10\/[A-Za-z0-9]+$/u.test(u.pathname) && !u.search && !u.hash && !resolverLinkLeadsElsewhere(link);
   return true;
 }
 

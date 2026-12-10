@@ -1493,7 +1493,8 @@ async function lookupRetraction(
             retractionDate: dateUsable ? relationDate(relation) : undefined,
             retractionReason: relation.label || UPDATE_TYPE_WORDING[type],
             // The cleaned DOI: a padded deposit is not a different link (review round 8).
-            retractionNoticeUrl: noticeDoi ? doiResolverLink(cleanDoiInput(noticeDoi)) : undefined,
+            // None when the notice DOI reads as none (0.6.0 review round 6: the bare resolver).
+            retractionNoticeUrl: noticeDoi && cleanDoiInput(noticeDoi) ? doiResolverLink(cleanDoiInput(noticeDoi)) : undefined,
             originalPaperDOI: cleanDOI,
             source: 'crossref',
             },

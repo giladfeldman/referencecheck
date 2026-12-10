@@ -4,8 +4,8 @@
  */
 
 import type { ReferenceInput } from '../types.js';
-import { referenceDoi } from '../doi/doiShape.js';
-import { doiForLookup } from '../doi/shortDoi.js';
+import { referenceDoi, referenceDoiRejected } from '../doi/doiShape.js';
+import { doiForLookup, NO_DOI_READ } from '../doi/shortDoi.js';
 import axios from 'axios';
 import { sameDoi } from '../abstract/index.js';
 import { DEFAULT_POLITE_EMAIL, type MetadataCredentials } from '../http/credentials.js';
@@ -129,6 +129,8 @@ export async function checkReferenceForOpenAccessDetailed(
   reference: ReferenceInput,
   creds?: MetadataCredentials,
 ): Promise<OpenAccessReferenceResult> {
+  // A DOI written as a doi.org link that gives none was not checked (0.6.0 review round 6).
+  if (referenceDoiRejected(reference)) return { issues: [], complete: false, unavailable: NO_DOI_READ };
   if (!referenceDoi(reference)) return { issues: [], complete: true };
   // A shortDOI is expanded through doi.org (0.6.0); one that cannot be gets no answer.
   const { doi, unexpanded } = await doiForLookup(referenceDoi(reference), creds);

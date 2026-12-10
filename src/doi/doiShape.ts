@@ -82,6 +82,17 @@ export function referenceDoiCandidates(
 }
 
 /**
+ * True when the reference has no DOI to check but one was written: a `doi`, `url` or
+ * `suggested_doi` that is a doi.org link giving no DOI (`parseDoi(v).elsewhere`). Such a
+ * reference was not checked; it is not "no DOI, nothing to check" (0.6.0 review round 6: the
+ * open-access, replies, expression-of-concern, preprint and journal checks read it as clean).
+ */
+export function referenceDoiRejected(reference: Pick<ReferenceInput, 'doi' | 'suggested_doi' | 'url'>): boolean {
+  if (referenceDoi(reference)) return false;
+  return [reference?.doi, reference?.url, reference?.suggested_doi].some((v) => typeof v === 'string' && parseDoi(v).elsewhere);
+}
+
+/**
  * The DOI a reference is checked under, cleaned: the first of `referenceDoiCandidates` (`doi`,
  * a doi.org `url`, `suggested_doi`) with the full DOI shape (`DOI_SHAPE`); else the first short
  * DOI (`10/abc`); else the first one written, so the lookup still runs and reports what it

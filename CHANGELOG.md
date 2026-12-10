@@ -170,6 +170,22 @@ record", which several checks reported as clean.
   `complete: false`, as an `is-preprint-of` entry does; a shortDOI link in either is not called
   malformed (it is not expanded).
 
+### Changed after the release review (consult round 6, 2026-12-10)
+- A DOI that was written but gives none is no longer "no DOI, nothing to check". New
+  `referenceDoiRejected(reference)`: the open-access, replies, expression-of-concern and preprint
+  checks report `complete: false` (`NO_DOI_READ`) for such a reference, where they reported
+  `complete: true`, and journal screening does not use its attached Crossref record.
+- A doi.org link to a resolver page that is no DOI (`https://doi.org/help`, the bare resolver)
+  gives no DOI in every reader (`parseDoi(v).elsewhere`), not only in a reference's `url`.
+- A retraction notice DOI that reads as none gives no `retractionNoticeUrl` (it gave the bare
+  resolver, `https://doi.org/`).
+- OpenCitations citing works: a row whose citing id is a doi.org link that gives no DOI is
+  not kept, and the list is `complete: false`.
+- Preprint check: a relation entry of any id-type holding such a link is unreadable (a `uri`
+  entry was suggested as the preprint's address), the answer with no finding keeps every
+  unreadable entry, and no preprint server is read from such a link's path.
+- `validateDOI` with a non-string input reports it invalid instead of a TypeError.
+
 ### Decided (documented, behaviour unchanged)
 - `validateDOI` answers about the DOI as written: `10.3389/x.01234/full` is not a registered DOI
   and is `valid: false`, while the lookups ask about `10.3389/x.01234`.

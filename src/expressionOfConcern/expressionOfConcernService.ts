@@ -23,8 +23,8 @@
  */
 
 import type { ReferenceInput } from '../types.js';
-import { referenceDoi } from '../doi/doiShape.js';
-import { doiForLookup } from '../doi/shortDoi.js';
+import { referenceDoi, referenceDoiRejected } from '../doi/doiShape.js';
+import { doiForLookup, NO_DOI_READ } from '../doi/shortDoi.js';
 import axios, { AxiosError } from 'axios';
 import { crossrefGet } from '../http/crossref.js';
 import { cleanDoiInput, doiIdentityKey, noticeDay } from '../util/normalize.js';
@@ -314,6 +314,10 @@ export async function checkReferenceForEOCDetailed(
   // No DOI is not a failure to check — there is nothing to look up. `complete`
   // stays true so a bibliography of DOI-less references is not reported as
   // partially checked; the CALLER decides whether such a reference is in scope.
+  // A DOI written as a doi.org link that gives none was not checked (0.6.0 review round 6).
+  if (referenceDoiRejected(reference)) {
+    return { issues: [], sourcesChecked: [], complete: false, sourcesUnavailable: SOURCES.map((s) => ({ source: s.name, ...NO_DOI_READ })) };
+  }
   if (!written) {
     return { issues: [], sourcesChecked: [], sourcesUnavailable: [], complete: true };
   }

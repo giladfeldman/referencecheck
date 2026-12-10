@@ -3,7 +3,19 @@
  */
 
 import { describe, it, expect, beforeEach, jest } from '@jest/globals';
-import { checkReferenceForOpenAccess, getSummaryData } from '../../src/openAccess/openAccessFinderService.js';
+
+// Offline: before 2026-12-10 the two DOI tests asked the real Unpaywall and timed out whenever
+// the network did. Every request now fails as a network error; the tests assert the shape only.
+const axiosGetMock: any = jest.fn<any>();
+jest.unstable_mockModule('axios', () => {
+  const api = { get: axiosGetMock, head: axiosGetMock, post: axiosGetMock, isAxiosError: (e: any) => !!e?.isAxiosError };
+  return { default: api, ...api };
+});
+const { checkReferenceForOpenAccess, getSummaryData } = await import('../../src/openAccess/openAccessFinderService.js');
+beforeEach(() => {
+  axiosGetMock.mockReset();
+  axiosGetMock.mockRejectedValue(Object.assign(new Error('getaddrinfo ENOTFOUND'), { isAxiosError: true, code: 'ENOTFOUND' }));
+});
 import type { ReferenceInput } from '../../src/types.js';
 
 describe('Open Access Finder Service', () => {

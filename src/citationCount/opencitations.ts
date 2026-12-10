@@ -10,7 +10,7 @@
 
 import { doiForLookup, NO_DOI_READ } from '../doi/shortDoi.js';
 import axios from 'axios';
-import { cleanDoiInput, DOI_SHAPE, doiIdentityKey } from '../util/normalize.js';
+import { cleanDoiInput, DOI_SHAPE, doiIdentityKey, parseDoi } from '../util/normalize.js';
 
 /**
  * Does an OpenCitations `cited` (or `citing`) field name this DOI? The field may carry one
@@ -227,7 +227,9 @@ export async function getCitingWorksDetailed(doi: string, creds?: MetadataCreden
     // Each row must cite the DOI asked about and name the citing work. The rows that do are
     // kept; any other row makes the list incomplete (review round 3: one bad row erased all).
     const key = doiIdentityKey(cleanDOI);
-    const good = data.filter((item: any) => namesDoi(item.cited, key) && typeof item.citing === 'string' && item.citing.trim() !== '');
+    // A citing doi.org link that gives no DOI names no citing work (0.6.0 review round 6).
+    const good = data.filter((item: any) => namesDoi(item.cited, key) && typeof item.citing === 'string' && item.citing.trim() !== ''
+      && !parseDoi(item.citing).elsewhere);
     const bad = data.length - good.length;
     return {
       ...(bad > 0
