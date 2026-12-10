@@ -196,6 +196,7 @@ async function checkPreprintStatus(doi: string): Promise<StatusAnswer> {
     // malformed id (round 5: one was called malformed; it is not expanded here, d-logged).
     // Any entry holding a doi.org link that gives no DOI is unreadable too, whatever its id-type
     // (round 6: a `uri` entry's link was taken as a web address after the DOI reader rejected it).
+    // reason: Crossref relation records are untyped JSON; `id` and `id-type` are type-checked below.
     const badDoiId = [...isPreprintOf.records, ...hasPreprint.records].some((r: any) =>
       (String(r?.['id-type']).toLowerCase() === 'doi' && relationDoi([r]) === undefined
         && !SHORT_DOI.test(cleanDoiInput(typeof r?.id === 'string' ? r.id : '')))
@@ -289,6 +290,7 @@ export async function checkReferenceForPreprintDetailed(written: ReferenceInput)
   // Every shortDOI the reference holds (doi, suggested_doi, a doi.org url) is expanded through
   // doi.org first (0.6.0); before, a shortDOI was never looked up.
   const { reference, unexpanded, unexpandedReasons } = await referenceForLookup(written);
+  // reason: raw_text and url are optional fields some callers add beyond the declared input type.
   const rawText = (reference as any).raw_text as string | undefined;
   const url = (reference as any).url as string | undefined;
   const { authorDoi, suggestedDoi } = preprintDois(reference);
@@ -360,6 +362,7 @@ export async function checkReferenceForPreprintDetailed(written: ReferenceInput)
     // Crossref (it answers 404 for 10%2Fabc): nothing was checked, so this is not "not a
     // preprint" (before 0.5.0 only the doi field was read; consult 2026-12-09).
     // In `url` only a doi.org link: a bare "10/abc" there is no DOI written (0.6.0 review round 8).
+    // reason: url and suggested_doi are optional fields some callers add beyond the declared input type.
     const url = (reference as any).url;
     const shortWritten = [reference.doi, typeof url === 'string' && parseDoi(url).link ? url : undefined, (reference as any).suggested_doi]
       .some((v) => SHORT_DOI.test(cleanDoiInput(typeof v === 'string' ? v : undefined)));

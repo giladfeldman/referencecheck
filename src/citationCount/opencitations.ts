@@ -239,6 +239,7 @@ export async function getCitingWorksDetailed(doi: string, creds?: MetadataCreden
     // A citing field whose only DOI is a doi.org link that gives none names no citing work
     // (0.6.0 review round 6), read per identifier (round 7: a `coci =>` prefix hid the link, and
     // a rejected `url:` identifier beside a readable DOI dropped the row).
+    // reason: OpenCitations rows are untyped JSON; each field read is checked before use.
     const good = data.filter((item: any) => namesDoi(item.cited, key) && typeof item.citing === 'string' && item.citing.trim() !== ''
       && !namesRejectedDoiOnly(item.citing));
     const bad = data.length - good.length;

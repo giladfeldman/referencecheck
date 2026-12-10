@@ -439,6 +439,7 @@ export async function referenceForLookup<T extends DoiFields>(
   // Every field left as written because doi.org could not say which DOI it is (0.6.0 review
   // round 2: the preprint check could not tell whether its DOI was one of them).
   const unexpandedFields: Array<'doi' | 'suggested_doi' | 'url'> = [];
+  // reason: copies a caller-typed reference and writes back only the DOI fields it read.
   const out: any = { ...reference };
   for (const field of ['doi', 'suggested_doi', 'url'] as const) {
     const value = reference?.[field];

@@ -44,3 +44,14 @@ same round found list fields read without checking each entry is a record (`[nul
 reply), and a shortDOI matched against no record at all. Before writing the 404 rule for a source,
 request an unknown DOI from it and record the status, content type and body in the code comment;
 read every list entry through `readRecordList`; compare DOIs only through `doiIdentityKey`.
+
+## 2026-12-10 - hand-written URL patterns lose one spelling per review round; let the URL parser decide (review v0.6.0 rounds 1-17)
+Recognising a doi.org link with hand-written patterns missed one spelling per round (a port, an
+encoded dot, a fullwidth letter, a tab inside the scheme, `user@`), and each fix let through the
+next. Round 10 handed host and port to the WHATWG URL parser in one shared reader (`parseDoi`) that
+every check calls, and a gate test fails on any doi.org pattern outside it. Where a rejected link
+ends inside citation text then moved with every round (rounds 11-16, each fixing the last one's
+regression) until it was pinned as table rows T1-T6 with an evidence bar
+(`docs/relation-links.md`). After that the next round found nothing. A link that gives no DOI is
+reported as "could not read a DOI" (`NO_DOI_READ`), never as a clean result. Any text boundary that
+two review rounds disagree about gets its table before the next fix, as in v0.5.0.
