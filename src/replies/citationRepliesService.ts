@@ -108,14 +108,15 @@ async function checkForReplies(doi: string, creds?: MetadataCredentials): Promis
       if (key) seen.add(key);
       notices.push(u);
     }
-    const correctionDois = notices.map((u: any) => cleanDoiInput(u?.DOI)).filter(Boolean);
-
     // Check for errata
     if (notices.length > 0) {
-      const earliest = notices
-        .map((u: any) => noticeDay(u?.updated))
-        .filter(Boolean)
-        .sort(compareNoticeDays)[0];
+      // The DOI and the date of one notice, the earliest (0.7.0: before, the first listed DOI
+      // was paired with the earliest date, which could be another notice's; consult 2026-12-10,
+      // v0.7.0 round 1). A stable sort: undated notices keep their order, after the dated ones.
+      const first = notices
+        .map((u: any) => ({ doi: cleanDoiInput(u?.DOI) || undefined, day: noticeDay(u?.updated) }))
+        .sort((a: { day?: string }, b: { day?: string }) => compareNoticeDays(a.day, b.day))[0];
+      const earliest = first?.day;
       issues.push({
         type: 'citation-replies',
         severity: 'warning',
@@ -127,7 +128,7 @@ async function checkForReplies(doi: string, creds?: MetadataCredentials): Promis
           doi,
           replyType: 'errata',
           replyCount: notices.length,
-          replyDOI: correctionDois[0] as string | undefined,
+          replyDOI: first?.doi as string | undefined,
           replyDate: earliest,
           source: 'CrossRef',
         },

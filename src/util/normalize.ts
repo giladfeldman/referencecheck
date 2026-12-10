@@ -630,10 +630,12 @@ export function compareNoticeDays(a: string | null | undefined, b: string | null
   const key = (s: string | null | undefined): [number, number] => {
     const m = typeof s === 'string' ? /^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$/.exec(s) : null;
     if (!m) return [Infinity, 3];
-    const y = Number(m[1]);
-    if (m[3]) return [Date.UTC(y, Number(m[2]) - 1, Number(m[3])), 0];
-    if (m[2]) return [Date.UTC(y, Number(m[2]), 0), 1];
-    return [Date.UTC(y, 12, 0), 2];
+    // A plain number per period end (yyyymmdd, 99 past a month's or year's last day): Date.UTC
+    // reads years 0-99 as 1900-1999 (consult 2026-12-10, v0.7.0 round 1).
+    const y = Number(m[1]) * 10000;
+    if (m[3]) return [y + Number(m[2]) * 100 + Number(m[3]), 0];
+    if (m[2]) return [y + Number(m[2]) * 100 + 99, 1];
+    return [y + 9999, 2];
   };
   const [ea, ra] = key(a);
   const [eb, rb] = key(b);
@@ -673,20 +675,13 @@ export function formatRawDateParts(parts: unknown): string | undefined {
  * 10.1037//0882-7974.17.4.677 for 10.1037/0882-7974.17.4.677). A doubled slash inside the
  * suffix is kept: 10.1234/a//b is not 10.1234/a/b (consult 2026-12-09).
  *
- * Escapes left after cleaning are decoded until none is left, so a DOI and its cleaned form key
- * alike (0.7.0, d-7b14bd): "https://doi.org/10.1000/a%2525b" cleans to 10.1000/a%25b, and keying
- * that cleaned DOI decoded it again, so validateDOI rejected Crossref's correct record. The
- * lookup itself still asks for the DOI decoded once; only the comparison key goes further.
+ * Escapes are decoded once, as `cleanDoiInput` decodes them. Decoding until none is left was
+ * tried for 0.7.0 and dropped: it made distinct DOIs one (10.1000/a/b and a record of
+ * 10.1000/a%252Fb) and broke the match of a DOI holding %20 with its own record (consult
+ * 2026-12-10, v0.7.0 round 1).
  */
 export function doiIdentityKey(doi: string | null | undefined): string {
-  let d = cleanDoiInput(doi);
-  for (let i = 0; i < 8 && /%[0-9a-f]{2}/i.test(d); i++) {
-    let next: string;
-    try { next = decodeURIComponent(d); } catch { break; }
-    if (next === d) break;
-    d = next;
-  }
-  return d
+  return cleanDoiInput(doi)
     .replace(/[A-Z]/g, (c) => c.toLowerCase())
     .replace(/^(10\.[^/]+)\/{2,}/, '$1/');
 }

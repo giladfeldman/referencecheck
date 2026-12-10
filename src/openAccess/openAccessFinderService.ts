@@ -111,7 +111,10 @@ async function checkOpenAccessStatus(doi: string, creds?: MetadataCredentials): 
     // own 404 says that: its framework's default page, the same for every unknown DOI (measured
     // 2026-12-10). A proxy's page or a gateway's JSON 404 is no answer about the DOI (d-ee7580).
     const body = (error as any)?.response?.data;
-    const ownMiss = typeof body === 'string' && body.includes('The requested URL was not found on the server');
+    // The page as a whole, title and text: a plain-text proxy message quoting the same sentence
+    // is not it (consult 2026-12-10, v0.7.0 round 1).
+    const ownMiss = typeof body === 'string' && body.includes('<title>404 Not Found</title>')
+      && body.includes('The requested URL was not found on the server');
     const unavailable = (ownMiss || (error as any)?.response?.status !== 404
       ? classifyRequestError(error, 'not_indexed')
       : { reason: 'http_error', detail: '404 that is not Unpaywall answering' }) as Unavailable;

@@ -160,6 +160,10 @@ describe('Unpaywall: only its own 404 is "no record" (d-ee7580)', () => {
     route([['api.unpaywall.org', miss('<!DOCTYPE html><html><body>Please sign in to the network</body></html>')]]);
     expect(await lib.checkReferenceForOpenAccessDetailed(ref())).toMatchObject({ complete: false, unavailable: { reason: 'http_error' } });
   });
+  it('a plain-text 404 quoting the same sentence is http_error (consult v0.7.0 round 1)', async () => {
+    route([['api.unpaywall.org', miss('The requested URL was not found on the server (proxy)')]]);
+    expect(await lib.checkReferenceForOpenAccessDetailed(ref())).toMatchObject({ complete: false, unavailable: { reason: 'http_error' } });
+  });
   it('a gateway JSON 404 is http_error', async () => {
     route([['api.unpaywall.org', miss({ message: 'Route not found' })]]);
     expect(await lib.checkReferenceForOpenAccessDetailed(ref())).toMatchObject({ complete: false, unavailable: { reason: 'http_error' } });
@@ -167,31 +171,25 @@ describe('Unpaywall: only its own 404 is "no record" (d-ee7580)', () => {
 });
 
 /**
- * d-7b14bd: a DOI's escapes were decoded again whenever an already-cleaned DOI was keyed, so
- * "https://doi.org/10.1000/a%2525b" (DOI 10.1000/a%25b) keyed as a%b on one side and a%25b on
- * the other, and validateDOI rejected Crossref's correct record as "another DOI" (Sol, consult
- * 2026-12-10 round 1, finding 10). The key must be the same for a DOI and its cleaned form.
+ * d-7b14bd stays open: making the key decode until stable (tried for 0.7.0) made distinct DOIs one
+ * and broke a DOI holding %20 (consult 2026-12-10, v0.7.0 round 1, Sol 1-2). These pin the
+ * decode-once key. The validateDOI case the item named already passed on v0.6.0.
  */
-describe('DOI keys are idempotent (d-7b14bd)', () => {
-  it.each([
-    'https://doi.org/10.1000/a%2525b', '10.1000/a%25b', 'https://doi.org/10.1000/a%252541', '10.1000/A%2fB', 'doi:10.1000/x%2520y',
-  ])('doiIdentityKey(cleanDoiInput(%s)) equals doiIdentityKey of the input', (x) => {
-    expect(lib.doiIdentityKey(lib.cleanDoiInput(x))).toBe(lib.doiIdentityKey(x));
+describe("DOI key decodes once (consult v0.7.0 round 1)", () => {
+  it("a record of 10.1000/a%252Fb is not the record of 10.1000/a/b", async () => {
+    route([["api.crossref.org", () => ok({ message: { DOI: "10.1000/a%252Fb", title: ["Another work"] } })]]);
+    expect(await lib.validateDOI("10.1000/a/b")).toMatchObject({ valid: false, unavailable: { reason: "malformed_response" } });
   });
-  it('validateDOI accepts Crossref\'s record of a DOI holding an encoded percent', async () => {
-    route([['api.crossref.org', () => ok({ message: { DOI: '10.1000/a%25b', title: ['x'] } })]]);
-    const r = await lib.validateDOI('https://doi.org/10.1000/a%2525b');
-    expect(r.valid).toBe(true);
+  it("a DOI holding %20 keys as its cleaned form", () => {
+    expect(lib.doiIdentityKey("10.1000/a%20b")).toBe(lib.doiIdentityKey(lib.cleanDoiInput("10.1000/a%20b")));
   });
-  it('control: the lookup still asks for the DOI decoded once', async () => {
-    // A DOI no earlier test validated (validateDOI caches for 30 minutes).
-    route([['api.crossref.org', () => ok({ message: { DOI: '10.1000/c%25d', title: ['x'] } })]]);
-    await lib.validateDOI('https://doi.org/10.1000/c%2525d');
-    const url = String(axiosGetMock.mock.calls[0][0]);
-    expect(decodeURIComponent(url.split('/works/')[1])).toBe('10.1000/c%25d');
+  it("Unpaywall: the record of a DOI holding %20 is its answer", async () => {
+    route([["api.unpaywall.org", () => ok({ doi: "10.1000/a%20b", is_oa: false })]]);
+    expect(await lib.checkReferenceForOpenAccessDetailed({ id: "r", raw_text: "x", doi: "10.1000/a%20b" })).toMatchObject({ complete: true });
   });
-  it('control: different DOIs keep different keys', () => {
-    expect(lib.doiIdentityKey('10.1000/ab')).not.toBe(lib.doiIdentityKey('10.1000/a%25b'));
+  it("validateDOI accepts the Crossref record of a DOI holding an encoded percent (pinned)", async () => {
+    route([["api.crossref.org", () => ok({ message: { DOI: "10.1000/a%25b", title: ["x"] } })]]);
+    expect((await lib.validateDOI("https://doi.org/10.1000/a%2525b")).valid).toBe(true);
   });
 });
 
@@ -355,6 +353,9 @@ describe('notice dates: earliest at the precision both carry (d-afd1d7)', () => 
     expect(lib.noticeDay(upd([2020], '2020-03-05T10:00:00Z'))).toBe('2020-03-05');
     expect(lib.noticeDay(upd([2020, 3], '2020-03-05T10:00:00Z'))).toBe('2020-03-05');
   });
+  it('compareNoticeDays orders years before 100 as years (consult v0.7.0 round 1)', () => {
+    expect(['1951', '0050', '1900'].sort(lib.compareNoticeDays)).toEqual(['0050', '1900', '1951']);
+  });
   it('control: a date-time outside the parts\' period does not replace them', () => {
     expect(lib.noticeDay(upd([2020], '2021-03-05T10:00:00Z'))).toBe('2020');
     expect(lib.noticeDay(upd([2020, 3, 4], '2020-03-05T10:00:00Z'))).toBe('2020-03-04');
@@ -363,7 +364,7 @@ describe('notice dates: earliest at the precision both carry (d-afd1d7)', () => 
   it('replies: a year-only correction does not sort before a dated one of the same year', async () => {
     route([['api.crossref.org', () => ok({ message: { DOI, relation: {}, 'updated-by': [notice(1, [2020]), notice(2, [2020, 3, 5])] } })]]);
     const r = await lib.checkReferenceForRepliesDetailed(ref());
-    expect(r.issues.find((i: any) => i.code === 'HAS_ERRATA')?.metadata.replyDate).toBe('2020-03-05');
+    expect(r.issues.find((i: any) => i.code === 'HAS_ERRATA')?.metadata).toMatchObject({ replyDate: '2020-03-05', replyDOI: '10.1234/c2' });
   });
   it('replies control: an earlier year still comes first', async () => {
     route([['api.crossref.org', () => ok({ message: { DOI, relation: {}, 'updated-by': [notice(2, [2020, 3, 5]), notice(1, [2019])] } })]]);
@@ -403,6 +404,23 @@ describe('ISSN from reference text (d-5dfb65)', () => {
   it('control: an unlabelled ISSN that is no page range is still read', async () => {
     expect((await meta('Smith, J. (2020). A work. PLoS ONE 1932-6203, 3, e1.')).issn).toBe('1932-6203');
   });
+  // consult v0.7.0 round 1: a numeric range rule rejected real ISSNs; where it stands decides.
+  it.each([
+    ['Smith, J. (2010). A work. Am Nat 175:1-10. 0003-0147', '0003-0147'],
+    ['Smith, J. (2010). A work. Nature Neuroscience, 1546-1726', '1546-1726'],
+    ['Smith, J. (2020). A work. Experimental Animals 1341-1357.', '1341-1357'],
+  ])('a real unlabelled ISSN is read: %s', async (raw, issn) => {
+    expect((await meta(raw)).issn).toBe(issn);
+  });
+  it.each([
+    'Smith, J. (2020). A work. Journal of Things, 3, pp. 1000-1301.',
+    'Smith, J. (2020). A work. Journal of Things, 3(2), 1004-1028.',
+    'Smith, J. (2020). A work. Journal of Things 3:1004-1028.',
+  ])('a page range is no ISSN: %s', async (raw) => {
+    const m = await meta(raw);
+    expect(m.issn).toBeUndefined();
+    expect(m.issnTextRejected?.length).toBe(1);
+  });
   it('DOAJ: an invalid ISSN is could-not-check with its reason (pinned)', async () => {
     expect(await lib.checkDOAJ('1004-1029')).toMatchObject({ found: false, unavailable: true, reason: 'invalid_issn' });
   });
@@ -439,6 +457,11 @@ describe('journal metadata binds fields of one journal (d-afd63b)', () => {
     route([['api.openalex.org', () => ok({ doi: `https://doi.org/${DOI}`, primary_location: { source: { display_name: 'Real Journal of Things', issn_l: '0028-0836', host_organization_name: 'Real Publisher' } } })]]);
     const m = await lib.extractJournalMetadata({ id: 'r', raw_text: 'Smith, J. (2020). A work. Journal of Guesswork, 3, 1-2.', doi: DOI });
     expect(m).toMatchObject({ journal: 'Real Journal of Things', issn: '0028-0836', publisher: 'Real Publisher' });
+  });
+  it("the record ISSN replaces one read from the text when the record names the journal (consult v0.7.0 round 1)", async () => {
+    route([['api.openalex.org', () => ok({ doi: `https://doi.org/${DOI}`, primary_location: { source: { display_name: 'Nature', issn_l: '0028-0836', host_organization_name: 'Nature Publisher' } } })]]);
+    const m = await lib.extractJournalMetadata({ id: 'r', raw_text: 'Smith, J. (2020). A work. Journal of Guesswork, 3, 1932-6203.', doi: DOI });
+    expect(m).toMatchObject({ journal: 'Nature', issn: '0028-0836', publisher: 'Nature Publisher' });
   });
 });
 

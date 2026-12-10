@@ -439,7 +439,7 @@ function classifyRequestFailure(
   // Any other status (400, 401, 403, a 206 from expect200): the source answered and refused.
   // Before 0.7.0 it fell through to `network`.
   if (typeof status === 'number') return { source, reason: 'http_error', detail: String(status) };
-  const fault = typeof status === 'number' ? null : codeFault(error);
+  const fault = codeFault(error);
   if (fault) return { source, reason: 'internal_error', detail: fault };
   const code = error?.code;
   if (code === 'ECONNABORTED' || /timeout/i.test(String(error?.message ?? ''))) {

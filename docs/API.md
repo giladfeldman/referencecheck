@@ -99,7 +99,9 @@ answer: an HTML page, an empty body, a record of ANOTHER work, or a field of the
 From 0.7.0:
 
 - Only a 200 is a whole answer. A 206 (partial content), 203 or 204 is `http_error` with the
-  status as `detail`. Every source applies this (before, any 2xx was read as the answer).
+  status as `detail`. Every source applies this (before, any 2xx was read as the answer). DOAJ
+  and OpenAlex name the status in their `reason` string as they name every status (`http_206`);
+  an abstract source's attempt is `outcome: 'error'` with `detail: 'HTTP 206'`.
 - `internal_error` is a fault in this library or its setup, not the network: a `TypeError`,
   `ReferenceError`, `RangeError` or `SyntaxError` that is not a request error, with
   `"<name>: <message>"` as `detail` (before, it read as `network`). A `TypeError` that carries
@@ -549,7 +551,7 @@ record's first request.
 `Promise<CitationRepliesIssue[]>` from one Crossref record: `updated-by` entries of type
 `correction`, `erratum` or `corrigendum` (`HAS_ERRATA`; not `addendum`; `replyDOI` is the first
 notice, `replyCount` the distinct notices other than the work's own DOI, none of them meaning no `HAS_ERRATA`, `replyDate` the earliest notice date as ISO
-`YYYY-MM-DD`), and the relations `has-reply` (`HAS_AUTHOR_REPLY`), `has-comment`
+`YYYY-MM-DD`; from 0.7.0 `replyDOI` and `replyDate` are the same notice's: the earliest by `compareNoticeDays`), and the relations `has-reply` (`HAS_AUTHOR_REPLY`), `has-comment`
 (`HAS_COMMENTS`) and `is-reply-to` (`IS_RESPONSE`). Before 0.3.0 `HAS_ERRATA` and
 `IS_RESPONSE` read relation types Crossref does not serve and never fired. `[]` for no DOI
 and on a network failure: an empty list does not distinguish "none" from "could not check".
@@ -560,7 +562,7 @@ Prefer `checkReferenceForRepliesDetailed` wherever the result is shown to a user
 `Promise<RepliesReferenceResult>`: `{ issues: CitationRepliesIssue[]; complete: boolean; unavailable?: { reason: RepliesUnavailableReason; detail? } }`.
 `complete: false` means Crossref was not read, so empty `issues` is not an all-clear;
 `unavailable.reason` is one of `not_indexed` (Crossref 404), `rate_limited`, `server_error`,
-`http_error` (any other status, such as 400 or 403), `timeout`, `network`, `malformed_response`. No DOI gives `{ issues: [], complete: true }`.
+`http_error` (any other status, such as 400 or 403), `timeout`, `network`, `malformed_response`, `internal_error` (a fault in this library, 0.7.0). No DOI gives `{ issues: [], complete: true }`.
 The DOI checked is `referenceDoi(reference)` (above). `creds` (0.7.0) as for the
 expression-of-concern check.
 

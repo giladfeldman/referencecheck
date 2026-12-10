@@ -19,8 +19,8 @@ answer somewhere; a few readers kept private copies that disagreed with the shar
   network failure) stays `network`.
 - Unpaywall: only Unpaywall's own 404 page means "no record" (`not_indexed`). Measured
   2026-12-10, Unpaywall answers every unknown DOI with its web framework's default "Not Found"
-  HTML page. Any other 404 (a proxy's page, a gateway's JSON) is `http_error`. Before, every 404
-  was `not_indexed`.
+  HTML page; the page's title and text are both required. Any other 404 (a proxy's page, a
+  gateway's JSON) is `http_error`. Before, every 404 was `not_indexed`.
 - Retraction: a reply that is not the source's answer is named as every other check names it.
   A 200 that is not the answer (no work record, a record of another DOI, an `updated-by` that is
   not a list, an OpenRetractions 200 without a JSON `retracted`) is `malformed_response`; a 404
@@ -35,26 +35,28 @@ answer somewhere; a few readers kept private copies that disagreed with the shar
 - `checkReferenceForEOC(Detailed)` and `checkReferenceForReplies(Detailed)` take an optional
   `creds`, so their Crossref and doi.org requests send the caller's contact address. Before, they
   always sent the default address.
-- `doiIdentityKey` decodes escapes left after cleaning until none is left, so a DOI and its
-  cleaned form key alike. `validateDOI("https://doi.org/10.1000/a%2525b")` rejected Crossref's
-  correct record of `10.1000/a%25b` as "another DOI". The lookup still asks for the DOI decoded
-  once.
 - Abstracts: Europe PMC takes the hit whose abstract is long enough to use, else the longest.
   Before, a short first hit ("Erratum.") hid a usable second record of the same DOI.
 - Notice dates: `noticeDay` takes the `date-time`'s day when the `date-parts` give only its year
   or month (`[[2020]]` with `2020-03-05T...` is `2020-03-05`); the retraction date reads the same
   way. The expression-of-concern and replies checks pick their earliest notice with the new
-  `compareNoticeDays`, which orders at the precision both dates carry. Before, a text sort put a
-  year-only `2020` before `2020-03-05`, though it may be later.
-- `formatDateParts` reads a date part written as digit text (`["2019", "3", "5"]`) as the number;
-  any other text stays no date. The retraction date reader now uses it (it kept its own copy).
+  `compareNoticeDays`, which orders by the last day of the period each date names, then the
+  finer date first. Before, a text sort put a year-only `2020` before `2020-03-05`, though it
+  may be later. Neither order can tell which of two overlapping dates came first; the new one
+  is stable. The replies check's `replyDOI` and `replyDate` now name the same notice, the
+  earliest; before, the first listed DOI was paired with the earliest date.
+- `formatDateParts` and `formatRawDateParts` read a date part written as digit text
+  (`["2019", "3", "5"]`) as the number; any other text stays no date. The retraction date
+  reader now uses them (it kept its own copy).
 - Journal metadata:
   - An ISSN labelled `ISSN` in the reference text wins. An unlabelled candidate counts only when
-    it passes the check digit and is no page or year range: about 1 in 11 page ranges
+    it passes the check digit and does not stand where pages or years stand (after `pp.`, a
+    volume such as `3, ` or `3(2), ` or `3:`, or an opening bracket): about 1 in 11 page ranges
     (`1004-1028`) passes the check digit and was read as the journal's ISSN. Candidates passed
     over are listed in the new `issnTextRejected`.
-  - The DOI's journal record replaces a journal name guessed from the text, so its ISSN and
-    publisher are no longer paired with another journal's name.
+  - The DOI's journal record replaces a journal name guessed from the text, and when it names
+    the journal its ISSN and publisher replace ones read from the text, so the three describe
+    one journal (the text ISSN moves to `issnTextRejected`).
   - The copyright pattern (`(c) 2019 Elsevier Ltd.`) gives the publisher, not the year.
   - OpenAlex ISSNs go through `normalizeIssn`: the first valid ISSN of `issn_l` and the `issn`
     list, in the one form. Before, `issn_l` or the first listed ISSN was returned as written.
