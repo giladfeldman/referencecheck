@@ -61,7 +61,8 @@ describe('normalizeIssn: the check digit', () => {
   it('checkDOAJ does not ask DOAJ for a non-ISSN, and says so', async () => {
     expect(await checkDOAJ('1648-1655')).toEqual({ found: false, unavailable: true, reason: 'invalid_issn' });
     expect(axiosGetMock).not.toHaveBeenCalled();
-    expect(await checkDOAJ('')).toEqual({ found: false });
+    // 0.7.0 (consult round 3): an empty ISSN is not-asked, not "not listed".
+    expect(await checkDOAJ('')).toEqual({ found: false, unavailable: true, reason: 'no_issn' });
   });
 });
 
