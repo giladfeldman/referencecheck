@@ -14,13 +14,16 @@
 
 /** Optional word before a notice name: "Publisher Correction", "Author Correction", "Editorial Expression of Concern". */
 const LEAD = String.raw`(?:(?:Publisher(?:['’]s)?|Authors?['’]?|Editorial|Editors?['’]?)\s+)?`;
-/** What may follow a notice name in a notice title: a colon, "to", a bracket or quote, a dash, or the end. */
+/** What may follow a notice name in a notice title: a colon, "to", a bracket or quote, a dash,
+ * or the end. Not "of" / "for": "Withdrawal of antiepileptic drugs", "Retraction of fibrin
+ * clots" and "Correction for attenuation" are works (consult round 2). */
 const FOLLOW = String.raw`(?:\s*:|\s+to\b|\s*[\[(“"‘'—–]|\s+-\s|\s*\.?\s*$)`;
-/** A title that opens as a notice. "Correction for attenuation" or "Retraction Watch" is not one:
- * the name must be followed by FOLLOW (a retraction also by "of" / "for"). */
+/** A title that opens as a notice. "Notice of Retraction:" is not one: IEEE puts it before the
+ * retracted ARTICLE's own title, and SciELO puts "RETRATAÇÃO:" before both the article and its
+ * notice, so neither marks a notice (consult round 2). */
 const NOTICE_START = new RegExp(
-  String.raw`^${LEAD}(?:(?:Erratum|Errata|Corrigendum|Corrigenda|Correction|Addendum|Expression\s+of\s+Concern)${FOLLOW}` +
-    String.raw`|(?:(?:Retraction|Withdrawal)(?:\s+(?:Note|Notice|Statement))?|Notice\s+of\s+(?:Retraction|Withdrawal))(?:${FOLLOW}|\s+(?:of|for)\b))`,
+  String.raw`^${LEAD}(?:Erratum|Errata|Corrigendum|Corrigenda|Correction|Addendum|Expression\s+of\s+Concern` +
+    String.raw`|(?:Retraction|Withdrawal)(?:\s+(?:Note|Notice|Statement))?)${FOLLOW}`,
   'iu',
 );
 /** A title that closes as a notice: "Actual Causes of Death in the United States, 2000—Correction". */
@@ -30,10 +33,11 @@ const NOTICE_END_IN_TEXT = /[—–]\s*(?:Correction|Erratum|Corrigendum|Retract
 
 /**
  * A note linking a reference to a notice about it, as PubMed and NLM style write it after the
- * reference: "... 2004;291(10):1238-45. Erratum in: JAMA. 2005;293(3):293-4." The note is not
- * part of the reference: its year and its "Erratum" are the notice's.
+ * reference: "... 2004;291(10):1238-45. Erratum in: JAMA. 2005;293(3):293-4.", and AMA style as
+ * "Published correction appears in JAMA. 2005;293(3):293." The note is not part of the
+ * reference: its year and its "Erratum" are the notice's.
  */
-const LINKED_NOTE = /[.;]\s*(?:Erratum|Errata|Corrigendum|Retraction|Retracted|Partial\s+retraction|Comment|Comments|Update|Updated|Corrected\s+and\s+republished|Republished|Expression\s+of\s+concern|Summary\s+for\s+patients)\s+(?:in|for|on|of|from|to)\s*:/iu;
+const LINKED_NOTE = /(?:[.;]\s*(?:Erratum|Errata|Corrigendum|Retraction|Retracted|Partial\s+retraction|Comment|Comments|Update|Updated|Corrected\s+and\s+republished|Republished|Expression\s+of\s+concern|Summary\s+for\s+patients)\s+(?:in|for|on|of|from|to)\s*:|[.;]\s*Published\s+(?:correction|erratum|retraction)s?\s+appears?\s+in\b|[[(]\s*(?:Erratum|Correction|Retraction|Retracted)\s+(?:appears?\s+in|in)\b)/iu;
 
 /** The reference without a trailing linked-notice note ("Erratum in: ..."). */
 export function withoutLinkedNotes(text: string): string {

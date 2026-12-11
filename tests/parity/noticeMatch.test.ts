@@ -15,6 +15,7 @@ jest.unstable_mockModule('axios', () => {
   return { default: api, ...api };
 });
 const lib: any = await import('../../src/index.js');
+const notices: any = await import('../../src/util/notices.js');
 
 const date = (y: number, m: number, d: number) => ({ 'date-parts': [[y, m, d]] });
 const rec = (DOI: string, title: string, author: Array<{ given: string; family: string }>, y: number, m: number, d: number) => ({
@@ -61,6 +62,28 @@ describe('a notice matches only a reference to a notice, and a work only a refer
     const work = rec('10.1000/kong', 'Relationship between coronary microvascular dysfunction (CMD) and left ventricular diastolic function in patients with symptoms of myocardial ischemia with non-obstructive coronary artery disease (INOCA) by cardiovascular magnetic resonance feature-tracking', [{ given: 'H.', family: 'Kong' }], 2024, 7, 1);
     const notice = rec('10.1000/kong-w', 'Withdrawal notice to ‘Relationship between coronary microvascular dysfunction (CMD) and left ventricular diastolic function in patients with symptoms of myocardial ischemia with non-obstructive coronary artery disease (INOCA) by cardiovascular magnetic resonance feature-tracking’ ClinRad Volume 79, Issue 7, July 2024, Pages 536-543', [{ given: 'H.', family: 'Kong' }], 2024, 9, 1);
     expect(await found('Kong, H. (2024). Relationship between coronary microvascular dysfunction (CMD) and left ventricular diastolic function in patients with symptoms of myocardial ischemia with non-obstructive coronary artery disease (INOCA) by cardiovascular magnetic resonance feature-tracking. Clinical Radiology.', [notice, work])).toBe('10.1000/kong');
+  });
+  // Consult round 2 (Sonnet, Sol; 2026-12-11).
+  it('an AMA "Published correction appears in" note is not part of the reference (JAMA 2004)', async () => {
+    const ama = 'Mokdad AH, Marks JS, Stroup DF, Gerberding JL. Actual causes of death in the United States, 2000. JAMA. 2004;291(10):1238-1245. Published correction appears in JAMA. 2005;293(3):293-294.';
+    expect(await found(ama, [mokdadCorrection2, mokdad])).toBe('10.1001/jama.291.10.1238');
+    expect(await found(ama, [mokdadCorrection2])).toBe(null);
+  });
+  it('"Notice of Retraction:" is the retracted IEEE paper itself, not a notice (10.1109/iccet.2010.5485993)', async () => {
+    // Crossref's own record of the paper, with IEEE's title prefix and its author fields as given.
+    const paper = rec('10.1109/iccet.2010.5485993', 'Notice of Retraction: Cockroach Swarm Optimization', [{ given: '', family: 'Chen ZhaoHui' }, { given: '', family: 'Tang HaiYan' }], 2010, 4, 1);
+    expect(notices.isNoticeTitle('Notice of Retraction: Cockroach Swarm Optimization')).toBe(false);
+    axiosGetMock.mockResolvedValue({ status: 200, data: { message: { items: [paper] } } });
+    const o = await lib.findDOIFromReferenceDetailed('Chen, Z., & Tang, H. (2010). Cockroach swarm optimization. In 2010 2nd International Conference on Computer Engineering and Technology (Vol. 6, pp. V6-652). IEEE.');
+    expect(o.rejected.map((r: any) => r.reason).join(' | ')).not.toMatch(/Notice mismatch/);
+  });
+  it('a work whose title opens "Retraction of" / "Withdrawal of" is not a notice (10.1055/s-0038-1652164)', () => {
+    expect(notices.isNoticeTitle('Retraction Of Fibrin Clots By Cultured Endothelial Cells')).toBe(false);
+    expect(notices.isNoticeTitle('Withdrawal of antiepileptic drugs in seizure-free patients')).toBe(false);
+    // controls: notices stay notices
+    expect(notices.isNoticeTitle('Retraction Notice: News Recommendation Systems')).toBe(true);
+    expect(notices.isNoticeTitle('Retraction—Ileal-lymphoid-nodular hyperplasia, non-specific colitis, and pervasive developmental disorder in children')).toBe(true);
+    expect(notices.isNoticeTitle('RETRACTED: Ileal-lymphoid-nodular hyperplasia, non-specific colitis, and pervasive developmental disorder in children')).toBe(false);
   });
   it('the rejection says why', async () => {
     axiosGetMock.mockResolvedValue({ status: 200, data: { message: { items: [mokdadCorrection] } } });

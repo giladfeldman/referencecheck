@@ -41,6 +41,10 @@ rejects the right DOI. The 0.3.0 attempt failed review six times and was withdra
   Withdrawal notices count too (`Withdrawal notice to '...'`). This also fixes two known errors of
   the labelled set (a `Corrigendum: <title>` notice and an Elsevier withdrawal notice accepted for
   their articles).
+  It is a title-pattern rule: IEEE's `Notice of Retraction: ...` (put on the retracted paper's own
+  record) and titles opening `Retraction of` / `Withdrawal of` are works, and an AMA `Published
+  correction appears in ...` note is not part of the reference (consult round 2). A notice that
+  repeats its article's title with no notice word is still not told apart.
 - **A quoted title ends at its closing quote.** `"Faux Reality Detector", 10th International
   Conference ...` read the venue as title words and rejected the right record (a real publication
   list entry); the opening quote also ended the title at its first word.
@@ -58,6 +62,7 @@ rejects the right DOI. The 0.3.0 attempt failed review six times and was withdra
 
 ### Evidence
 - Red run on v0.7.0: the new `tests/parity/yearSets.test.ts` failed 13 tests (every year, `compareYear` and Vancouver case) and passed its 14 controls (an access year, a year two away, main-text sentences, the 0.2.x scores).
+- Red run on the consult round 2 commit (99122a0): the three new round-2 tests in `tests/parity/noticeMatch.test.ts` failed (the AMA correction note, IEEE `Notice of Retraction:`, `Retraction of` / `Withdrawal of` titles); the withdrawal-notice test failed on 95b535f.
 - Red run on the first 0.8.0 commit (8c63554): the new `tests/parity/noticeMatch.test.ts` failed 13
   tests (the JAMA correction and ApJ erratum pairs, the quoted title, three non-English access
   dates, month ranges, IEEE entries, the table caption) and passed its 6 controls. The records in

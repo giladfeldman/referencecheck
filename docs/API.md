@@ -219,12 +219,16 @@ Detector", 10th International Conference ...`: the venue is not read as title wo
 **Notices (0.8.0).** A correction, erratum, retraction or expression-of-concern notice shares the
 authors, title and often a year (within one) of the work it is about, so the three checks cannot
 separate them. A record whose title opens or closes as a notice (`Correction: ...`, `Erratum:
-"..."`, `Publisher Correction: ...`, `Retraction Note to: ...`, `Notice of Retraction`, `Withdrawal notice to ...`, `Editorial
-retraction`, `...—Correction`) matches only a reference that writes its notice word (`correction`,
-`erratum`, `retraction` ...); a linked-notice note (`Erratum in: ...`) does not count. A record
-that is not a notice does not match a reference whose title opens as one. Either way the title
-check is `mismatched` and the reason starts `Notice mismatch:`. `Correction for attenuation ...`
-and `Retraction Watch ...` are ordinary titles.
+"..."`, `Publisher Correction: ...`, `Retraction Note to: ...`, `Withdrawal notice to ...`, `Editorial retraction`, `...—Correction`)
+matches only a reference that writes its notice word (`correction`, `erratum`, `retraction` ...);
+a linked-notice note (`Erratum in: ...`, `Published correction appears in ...`) does not count. A
+record that is not a notice does not match a reference whose title opens as one. Either way the
+title check is `mismatched`; the reason starts `Notice mismatch:` unless a year or author mismatch
+is reported first. This is a title-pattern rule, not a full notice detector: it reads only these
+title shapes. `Correction for attenuation ...`, `Retraction of fibrin clots ...`, `Withdrawal of
+...` and `Retraction Watch ...` are ordinary titles, and so is IEEE's `Notice of Retraction: ...`,
+which IEEE puts on the retracted paper's own record. A notice that repeats its article's title with
+no notice word (some NLM retractions, SciELO's `RETRATAÇÃO:` on both records) is not told apart.
 
 ### `findDOIFromReferenceDetailed(referenceText, creds?)` — preferred
 
