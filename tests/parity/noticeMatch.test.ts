@@ -268,3 +268,24 @@ describe('notices: consult round 5 (real records and citations)', () => {
     expect(notices.withoutLinkedNotes('[Correction in article by Bonanad et al. "Coronavirus"]. Rev Esp Cardiol. 2021;74:205-206.')).toContain('Correction in article');
   });
 });
+
+describe('notices: consult round 6 (real records and citations)', () => {
+  const yaf = [{ given: 'Abolfazl', family: 'Younesi' }, { given: 'Mohsen', family: 'Ansari' }, { given: 'Mohammadamin', family: 'Fazli' }, { given: 'Alireza', family: 'Ejlali' }];
+  const T = 'A Comprehensive Survey of Convolutions in Deep Learning: Applications, Challenges, and Future Trends';
+  const iArt = rec('10.1109/access.2024.3376441', T, yaf, 2024, 1, 1);
+  const iCor = rec('10.1109/access.2024.3430149', `Corrections to “${T}”`, yaf, 2024, 1, 1);
+  it('IEEE "Corrections to ..." is a notice: not returned for the article, returned for its own citation (IEEE Access 2024)', async () => {
+    const art = `A. Younesi, M. Ansari, M. Fazli, A. Ejlali, M. Shafique, and J. Henkel, "${T}," IEEE Access, vol. 12, pp. 41180–41218, 2024.`;
+    expect(await found(art, [iCor, iArt])).toBe('10.1109/access.2024.3376441');
+    const own = `A. Younesi, M. Ansari, M. Fazli, A. Ejlali, M. Shafique, and J. Henkel, "Corrections to “${T}”," IEEE Access, vol. 12, p. 112180, 2024.`;
+    expect(await found(own, [iArt, iCor])).toBe('10.1109/access.2024.3430149');
+  });
+  it('a closing physics ". Erratum: <journal> <vol>, <page> (<year>)" note is not part of the reference (EPJ C 2022, ref. 13)', () => {
+    const ref = "M. Bañados, P.G. Ferreira, Eddington's theory of gravity and its progeny. Phys. Rev. Lett. 105, 011101 (2010). Erratum: Phys. Rev. Lett. 113, 119901 (2014)";
+    expect(notices.withoutLinkedNotes(ref)).not.toContain('2014');
+    expect(notices.referenceIsNotice(ref)).toBe(false);
+    // The erratum's own reference keeps its title.
+    const own = "M. Bañados, P.G. Ferreira, Erratum: Eddington's theory of gravity and its progeny, Phys. Rev. Lett. 113, 119901 (2014)";
+    expect(notices.withoutLinkedNotes(own)).toContain('Erratum: Eddington');
+  });
+});

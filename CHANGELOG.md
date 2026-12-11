@@ -59,7 +59,10 @@ rejects the right DOI. The 0.3.0 attempt failed review six times and was withdra
   correction 10.1089/jchc.2022.29022.correx passed the notice check for the 2020 article);
   `[Erratum: Phys. Rev. Lett. ... (2014)]` and `[errata in West J Med ...]` are linked notes, so
   their year no longer joins the reference's years; ICMJE's `[retraction of Garey CE, ...]` marks a
-  reference to the notice again. A reference saying it is the notice (`Retraction of: ...`, `(Retraction of 351,
+  reference to the notice again. Consult round 6: IEEE's plural `Corrections to "..."` is a notice
+  (10.1109/access.2024.3430149 had passed for the article 10.1109/access.2024.3376441), and a
+  closing physics `. Erratum: Phys. Rev. Lett. 113, 119901 (2014)` is a linked note, so the 2010
+  article's reference is no longer read as a reference to its erratum. A reference saying it is the notice (`Retraction of: ...`, `(Retraction of 351,
   637, 1998)`) no longer matches the article, and AMA `Published correction appears in ...` notes,
   trailing or in brackets after the title, are not part of the reference (consult rounds 2-3). The
   reason is `Notice mismatch: ...` unless a year or author mismatch is reported first.
@@ -80,6 +83,7 @@ rejects the right DOI. The 0.3.0 attempt failed review six times and was withdra
 
 ### Evidence
 - Red run on v0.7.0: the new `tests/parity/yearSets.test.ts` failed 13 tests (every year, `compareYear` and Vancouver case) and passed its 14 controls (an access year, a year two away, main-text sentences, the 0.2.x scores).
+- Red run on the consult round 5 commit (2c70de4): the two consult round 6 tests failed (IEEE `Corrections to`, the closing physics `Erratum:` note).
 - Red run on the consult round 4 commit (1b3b47b): the three consult round 5 tests failed (the `Correctional` journal name, the ICMJE `[retraction of Garey CE, ...]` entry, the physics `[Erratum: ...]` note).
 - Red run on the consult round 3 commit (3bf3d44): the five consult round 4 tests in `tests/parity/noticeMatch.test.ts` failed (PubMed's bracketed `[Retraction of processes ...]`, the Bonanad bracketed title, the mBio `Erratum for` erratum, the NEJM `(retracted)` citation, the `retractor` article).
 - Red run without the root comparison: the Spandidos test (`[Retracted] Pediatric sarcomas (Review)`, 10.3892/ol.2018.7943, against its own reference) failed; 18 right-DOI rows of the labelled set had been rejected the same way.

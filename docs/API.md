@@ -219,7 +219,7 @@ Detector", 10th International Conference ...`: the venue is not read as title wo
 **Notices (0.8.0).** A correction, erratum, retraction or expression-of-concern notice shares the
 authors, title and often a year (within one) of the work it is about, so the three checks cannot
 separate them. A record is a notice when its title opens or closes as one (`Correction: ...`,
-`Erratum: "..."`, `Erratum for <authors>, <title>`, `Publisher Correction: ...`, `Retraction Note
+`Erratum: "..."`, `Erratum for <authors>, <title>`, IEEE's `Corrections to "..."`, `Publisher Correction: ...`, `Retraction Note
 to: ...`, `Withdrawal notice to ...`, `Editorial retraction`, `...—Correction`), or when its
 Crossref `update-to` names ANOTHER work as retracted, withdrawn, removed or of concern (this finds
 `Withdrawal of <title>`, `Retraction of articles`, and notices that repeat the article's title). A
@@ -227,7 +227,8 @@ notice matches only a reference that writes its notice word as a whole word (a p
 and `corrigenda` count; `Correctional` does not), more often than the record's title does apart
 from its notice mark, outside a linked-notice note (`Erratum in: ...`, `Published correction
 appears in ...`, `[published correction appears in ...]`, `[Erratum in: ...]`, `[errata in West J
-Med ...]`, `[Erratum: Phys. Rev. Lett. 113, 119901 (2014)]`); or that says it is the notice
+Med ...]`, `[Erratum: Phys. Rev. Lett. 113, 119901 (2014)]`, or a closing `. Erratum: Phys. Rev.
+Lett. 113, 119901 (2014)` that gives only a journal, volume, page and year); or that says it is the notice
 (`Retraction of: ...`, `(Retraction of 351, 637, 1998)`, `[retraction of Garey CE, ...]`); or,
 for a notice titled `[Retracted] <title>` (Spandidos), that writes `Retracted` just before that
 title, bracketed or not. The
