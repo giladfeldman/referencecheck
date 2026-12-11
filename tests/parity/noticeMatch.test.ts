@@ -212,3 +212,36 @@ describe('isValidReference: figure and table labels, month ranges, IEEE list num
     expect(lib.isValidReference({ id: 'r', raw_text: text })).toBe(false);
   });
 });
+
+describe('notices: consult round 4 (real records and citations)', () => {
+  const upd = (r: any, DOI: string, type = 'retraction') => ({ ...r, 'update-to': [{ DOI, type, label: type }] });
+  it('a bracketed translated title opening "Retraction of" is not a notice (PubMed 3390581)', () => {
+    expect(notices.referenceIsNotice('[Retraction of processes of remaining cells of the leech nervous system caused by neuron destruction]. 1988.')).toBe(false);
+    expect(notices.referenceIsNotice('Wakefield AJ, et al. Ileal-lymphoid-nodular hyperplasia. Lancet. 2010;375(9713):445 (Retraction of 351, 637, 1998).')).toBe(true);
+  });
+  it('a bracketed translated title opening "Correction in article by" is kept (10.1016/j.recesp.2020.09.041)', () => {
+    const ref = '[Correction in article by Bonanad et al. "Coronavirus: the geriatric emergency of 2020"]. Rev Esp Cardiol (Engl Ed). 2021 Feb;74(2):205-206.';
+    expect(notices.withoutLinkedNotes(ref)).toContain('Correction in article by Bonanad');
+  });
+  const fc = [{ given: 'Ferric C.', family: 'Fang' }, { given: 'Arturo', family: 'Casadevall' }];
+  const mArt = rec('10.1128/mbio.00422-16', 'Research Funding: the Case for a Modified Lottery', fc, 2016, 5, 4);
+  const mErr = upd(rec('10.1128/mbio.00694-16', 'Erratum for Fang and Casadevall, Research Funding: the Case for a Modified Lottery', fc, 2016, 7, 6), '10.1128/mbio.00422-16', 'correction');
+  it('an "Erratum for <authors>, <title>" erratum matches its own citation and not the article\'s (mBio 2016)', async () => {
+    const own = 'Fang FC, Casadevall A. 2016. Erratum for Fang and Casadevall, Research funding: the case for a modified lottery. mBio 7:e00694-16.';
+    expect(await found(own, [mArt, mErr])).toBe('10.1128/mbio.00694-16');
+    const art = 'Fang FC, Casadevall A. 2016. Research funding: the case for a modified lottery. mBio 7:e00422-16.';
+    expect(await found(art, [mErr, mArt])).toBe('10.1128/mbio.00422-16');
+  });
+  const mdk = [{ given: 'Mandeep R.', family: 'Mehra' }, { given: 'Sapan S.', family: 'Desai' }, { given: 'SreyRam', family: 'Kuy' }];
+  const nArt = rec('10.1056/nejmoa2007621', 'RETRACTED: Cardiovascular Disease, Drug Therapy, and Mortality in Covid-19', mdk, 2020, 6, 18);
+  const nRet = upd(rec('10.1056/nejmc2021225', 'Retraction: Cardiovascular Disease, Drug Therapy, and Mortality in Covid-19. N Engl J Med. DOI: 10.1056/NEJMoa2007621.', mdk, 2020, 6, 25), '10.1056/nejmoa2007621');
+  it('"(retracted)" after an article title does not make the retraction notice a match (NEJM 2020, Turabian)', async () => {
+    const ref = 'Mehra, Mandeep R., Sapan S. Desai, SreyRam Kuy, et al. "Cardiovascular Disease, Drug Therapy, and Mortality in Covid-19 (retracted)." New England Journal of Medicine 382, no. 25 (2020): e102.';
+    expect(await found(ref, [nRet])).toBeNull();
+  });
+  it('an article title holding "retractor" is not a reference to the retraction notice (Paediatr Anaesth 2015)', () => {
+    const notice = upd({ DOI: '10.1111/pan.13304', title: ['Retraction'], author: [], issued: { 'date-parts': [[2017, 12, 28]] } }, '10.1111/pan.12656');
+    const ref = 'Nakayama R, Mihara T, Miyamoto Y, Ka K. The association of hypotension with the insertion of an abdominal retractor during lower abdominal surgery in pediatric patients: a retrospective observational study. Paediatr Anaesth. 2015;25(8):824-8.';
+    expect(notices.noticeMismatch(ref, notice)).toBe(true);
+  });
+});

@@ -22,8 +22,9 @@ const FOLLOW = String.raw`(?:\s*:|\s+to\b|\s*[\[(“"‘'—–]|\s+-\s|\s*\.?\s
  * retracted ARTICLE's own title, and SciELO puts "RETRATAÇÃO:" before both the article and its
  * notice, so neither marks a notice (consult round 2). */
 const NOTICE_START = new RegExp(
-  String.raw`^${LEAD}(?:Erratum|Errata|Corrigendum|Corrigenda|Correction|Addendum|Expression\s+of\s+Concern` +
-    String.raw`|(?:Retraction|Withdrawal)(?:\s+(?:Note|Notice|Statement))?)${FOLLOW}`,
+  String.raw`^${LEAD}(?:(?:Erratum|Errata|Corrigendum|Corrigenda)\s+for\b` +
+    String.raw`|(?:Erratum|Errata|Corrigendum|Corrigenda|Correction|Addendum|Expression\s+of\s+Concern` +
+    String.raw`|(?:Retraction|Withdrawal)(?:\s+(?:Note|Notice|Statement))?)${FOLLOW})`,
   'iu',
 );
 /** A title that closes as a notice: "Actual Causes of Death in the United States, 2000—Correction". */
@@ -39,15 +40,20 @@ const NOTICE_END_IN_TEXT = /[—–]\s*(?:Correction|Erratum|Corrigendum|Retract
  */
 const LINKED_NOTE = /(?:[.;]\s*(?:Erratum|Errata|Corrigendum|Retraction|Retracted|Partial\s+retraction|Comment|Comments|Update|Updated|Corrected\s+and\s+republished|Republished|Expression\s+of\s+concern|Summary\s+for\s+patients)\s+(?:in|for|on|of|from|to)\s*:|[.;]\s*Published\s+(?:correction|erratum|retraction)s?\s+appears?\s+in\b)/iu;
 /** The same note in brackets, anywhere in the reference: AMA's "[published correction appears in
- * JAMA. 1996;275:446]" between the title and the journal (Wiley AMA Style Manual; consult round 3). */
-const BRACKETED_NOTE = /\s*\[\s*(?:published\s+)?(?:erratum|correction|retraction)s?\s+(?:appears?\s+)?in\b[^\]]*\]/giu;
+ * JAMA. 1996;275:446]" between the title and the journal (Wiley AMA Style Manual; consult round 3),
+ * or "[Erratum in: ...]". "appears in" or "in:" is required: PubMed's English title of a Spanish
+ * erratum is "[Correction in article by Bonanad et al. ...]" (10.1016/j.recesp.2020.09.041), a
+ * title, not a note (consult round 4). */
+const BRACKETED_NOTE = /\s*\[\s*(?:published\s+)?(?:erratum|correction|retraction)s?\s+(?:appears?\s+in\b|in\s*:)[^\]]*\]/giu;
 
 /**
  * A note saying the reference IS a notice about another work: NLM's "Retraction of: <the
- * article>" after a notice's own reference, or "(Retraction of 351, 637, 1998)". A colon or a
- * bracket is required: "Correction for attenuation" opens an ordinary title.
+ * article>" after a notice's own reference, or "(Retraction of 351, 637, 1998)". A colon, or a
+ * bracket with a volume number, is required: "Correction for attenuation" opens an ordinary
+ * title, and PubMed brackets translated titles ("[Retraction of processes of remaining cells of
+ * the leech nervous system ...]", PMID 3390581; consult round 4).
  */
-const NOTE_OF = /(?:[.;]\s*(?:Retraction|Erratum|Errata|Corrigendum|Correction|Withdrawal|Expression\s+of\s+concern)\s+(?:of|for)\s*:|[([]\s*(?:Retraction|Erratum|Errata|Corrigendum|Correction|Withdrawal|Expression\s+of\s+concern)\s+(?:of|for)\b)/iu;
+const NOTE_OF = /(?:[.;]\s*(?:Retraction|Erratum|Errata|Corrigendum|Correction|Withdrawal|Expression\s+of\s+concern)\s+(?:of|for)\s*:|[([]\s*(?:Retraction|Erratum|Errata|Corrigendum|Correction|Withdrawal|Expression\s+of\s+concern)\s+(?:of|for)\s*(?::|\d))/iu;
 
 /** The reference without its linked-notice notes ("Erratum in: ...", "[published correction appears in ...]"). */
 export function withoutLinkedNotes(text: string): string {
@@ -126,11 +132,20 @@ export function noticeMismatch(referenceText: string, item: unknown): boolean {
   // The title's own notice word when it has one ("Withdrawal of ..."), else the update's.
   const word = (notice !== undefined ? NOTICE_WORD.exec(notice.replace(/<[^>]+>/g, ''))?.[1] : LEADING_NOTICE_WORD.exec(titles[0] ?? '')?.[1]) ?? byUpdate;
   if (!word) return !referenceIsNotice(referenceText);
-  // A notice's own reference may carry the adjective instead (Spandidos titles a retraction notice
-  // "[Retracted] <the article's title>", 10.3892/ol.2018.7943), so retraction and withdrawal are
-  // compared by their root. Corrections keep the whole word: "correct" also opens ordinary words.
-  const stem = word.toLowerCase().replace(/^corrigend.*/, 'corrigend').replace(/^retraction$/, 'retract').replace(/^withdrawal$/, 'withdr');
-  if (new RegExp(String.raw`(?<![\p{L}])${stem}`, 'iu').test(withoutLinkedNotes(referenceText))) return false;
+  // The reference must write the notice word more often than the record's title does apart from
+  // its notice marker: a notice repeating an article title that holds the word ("Gingival
+  // retraction ...") is not matched by a reference to the article. Whole words only: "(retracted)"
+  // after an article's title (Turabian) and "retractor" are not the notice (consult round 4).
+  const stem = word.toLowerCase().replace(/^corrigend.*/, 'corrigend');
+  const wordRe = new RegExp(String.raw`(?<![\p{L}])${stem}`, 'giu');
+  const source = (notice ?? titles[0] ?? '').replace(/<[^>]+>/g, '');
+  const marked = notice !== undefined || LEADING_NOTICE_WORD.test(titles[0] ?? '');
+  const inTitle = Math.max(0, (source.match(wordRe) ?? []).length - (marked ? 1 : 0));
+  if ((withoutLinkedNotes(referenceText).match(wordRe) ?? []).length > inTitle) return false;
+  // Spandidos titles a retraction notice "[Retracted] <the article's title>" (10.3892/ol.2018.7943):
+  // its own reference carries the mark just before the title, bracketed or not.
+  const mark = /^\s*\[\s*(Retracted|Withdrawn)\s*\][^\p{L}]*(\p{L}+)/iu.exec(titles[0] ?? '');
+  if (mark && new RegExp(String.raw`(?<![\p{L}])${mark[1]}[^\p{L}]+${mark[2]}(?![\p{L}])`, 'iu').test(referenceText)) return false;
   // NLM writes a notice's own reference with "Retraction of: <the article>" after it.
   return !NOTE_OF.test(referenceText);
 }
