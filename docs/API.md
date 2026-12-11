@@ -248,8 +248,11 @@ way the title check is `mismatched`; the reason starts `Notice mismatch:` unless
 mismatch is reported first. These are title, note and `update-to` patterns, not a full notice
 detector. `Correction for attenuation ...`, `Retraction of fibrin clots ...` (no `update-to`) and
 `Retraction Watch ...` are ordinary titles, and so is IEEE's `Notice of Retraction: ...`, whose
-`update-to` names the paper itself. A correction notice is recognised by its title only (a
-corrected-and-republished article carries a correction `update-to` and is a work).
+`update-to` names the paper itself. A correction notice is recognised by its title, plus a
+`Corrections` title with a correction `update-to` naming another work; a correction `update-to`
+alone does not make a notice (a corrected-and-republished article carries one and is a work).
+Known limit: a corrected-and-republished article titled `Corrections to: ...` (10.1177/0748233710386410)
+is classed as a notice, though a reference that writes that title still finds it.
 
 ### `findDOIFromReferenceDetailed(referenceText, creds?)` — preferred
 

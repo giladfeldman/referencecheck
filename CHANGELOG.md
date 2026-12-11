@@ -78,7 +78,8 @@ rejects the right DOI. The 0.3.0 attempt failed review six times and was withdra
   returned for its article 10.1002/rnc.4067; Nature 10.1038/525439a, Hepatology 10.1002/hep.31021,
   CHEST 10.1378/chest.141.6.1645), and `Corrections to <Surname> et al.` is a notice title; a
   sub-entry `(b) Erratum (1997) ...` keeps its citation, and (round 11) does not make the grouped
-  reference a reference to a notice, so its `(a)` article is still matched;
+  reference a reference to a notice, so its `(a)` article passes the notice check (the lookup of
+  such a grouped entry still fails on its author list, as before 0.8.0);
   and the 0.2.x year pick no longer reads an erratum note, so a 2014 erratum
   candidate no longer passes the year check for a 2010 reference that carries the note.
   A reference saying it is the notice (`Retraction of: ...`, `(Retraction of 351,
