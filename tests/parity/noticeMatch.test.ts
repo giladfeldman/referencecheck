@@ -339,3 +339,27 @@ describe('notices: consult round 9 (real records and citations)', () => {
     expect(notices.referenceIsNotice(ref)).toBe(false);
   });
 });
+
+describe('notices: consult round 10 (real records and citations)', () => {
+  const upd = (r: any, doi: string, type = 'correction') => ({ ...r, 'update-to': [{ DOI: doi, type }] });
+  it('a "Corrections: <title>" record with a correction update-to is a notice, so the article lookup returns the article (Wiley IJRNC)', async () => {
+    const zt = [{ given: 'Yao', family: 'Zhang' }, { given: 'Shengjing', family: 'Tang' }, { given: 'Jie', family: 'Guo' }];
+    const T = 'Adaptive terminal angle constraint interception against maneuvering targets with fast fixed-time convergence';
+    const art = rec('10.1002/rnc.4067', T, zt, 2018, 3, 1);
+    const cor = upd(rec('10.1002/rnc.4799', `Corrections: ${T}`, [{ given: 'Yao', family: 'Zhang' }], 2019, 10, 30), '10.1002/rnc.4067');
+    expect(notices.recordIsNotice(cor)).toBe(true);
+    const ref = `Zhang Y, Tang S, Guo J. ${T}. Int J Robust Nonlinear Control. 2018;28(8):2996-3014.`;
+    expect(await found(ref, [cor, art])).toBe('10.1002/rnc.4067');
+  });
+  it('bare "Corrections" with an update-to is a notice (Nature 2015, Hepatology 2019); without one it is not (a textbook)', () => {
+    expect(notices.recordIsNotice(upd(rec('10.1038/525439a', 'Corrections', [], 2015, 9, 1), '10.1038/525289a'))).toBe(true);
+    expect(notices.recordIsNotice(upd(rec('10.1002/hep.31021', 'Corrections', [], 2019, 11, 15), '10.1002/hep.30228'))).toBe(true);
+    expect(notices.recordIsNotice(upd(rec('10.1378/chest.141.6.1645', 'Corrections to Table Title and Text: Perioperative Management of Antithrombotic Therapy', [], 2012, 6, 1), '10.1378/chest.11-2296', 'erratum'))).toBe(true);
+    expect(notices.recordIsNotice({ ...rec('x', 'Corrections: From Research, to Policy, to Practice', [], 2012, 1, 1), type: 'book' })).toBe(false);
+    expect(notices.isNoticeTitle('Corrections to Clayton et al.')).toBe(true);
+  });
+  it('a sub-entry "(b) Erratum (1997) ..." keeps its citation (Fournier and Boroukhovskaia 2004, ref. 11)', () => {
+    const ref = '(a) Perdew JP, Burke K, Ernzerhof M (1996) Phys Rev Lett 77: 3865; (b) Erratum (1997) Phys Rev Lett 78: 1396';
+    expect(notices.withoutLinkedNotes(ref)).toBe(ref);
+  });
+});

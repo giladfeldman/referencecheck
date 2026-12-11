@@ -28,7 +28,7 @@ const FOLLOW = String.raw`(?:\s*:|\s+to\b|\s*[\[(“"‘'—–]|\s+-\s|\s*\.?\s
  * Research, to Policy, to Practice" are works (consult rounds 7 and 9). */
 const NOTICE_START = new RegExp(
   String.raw`^${LEAD}(?:(?:Erratum|Errata|Corrigendum|Corrigenda)\s+for\b` +
-    String.raw`|Corrections\s+to\s*[:“"‘'\[(]|(?:Erratum|Errata|Corrigendum|Corrigenda|Correction|Addendum|Expression\s+of\s+Concern` +
+    String.raw`|Corrections\s+to\s*[:“"‘'\[(]|Corrections\s+to\s+\p{Lu}[\p{L}'’-]+\s+et\s+al\b|(?:Erratum|Errata|Corrigendum|Corrigenda|Correction|Addendum|Expression\s+of\s+Concern` +
     String.raw`|(?:Retraction|Withdrawal)(?:\s+(?:Note|Notice|Statement))?)${FOLLOW})`,
   'iu',
 );
@@ -50,11 +50,12 @@ const LINKED_NOTE = /(?:[.;]\s*(?:Erratum|Errata|Corrigendum|Retraction|Retracte
  * no lowercase word, so an erratum's own reference ("Erratum: Eddington's theory ...") is kept; and
  * what comes before it must already cite something (a number), so an erratum titled just "Erratum"
  * ("WYSESSION, M. Erratum. Nature 381, 562 (1996).", 10.1038/381562b0) is kept too (consult round 8). */
-const PHYSICS_ERRATUM = /(?:[.;]|(?<=[\p{N})])\s)\s*(?:Erratum|Errata|Corrigendum|Addendum)\s*[:-]?\s*/gu;
+const PHYSICS_ERRATUM = /(?:[.;]|(?<=\p{N}|(?<!\(\p{L})\))\s)\s*(?:Erratum|Errata|Corrigendum|Addendum)\s*[:-]?\s*/gu;
 function physicsErratumAt(t: string): number {
   for (const m of t.matchAll(PHYSICS_ERRATUM)) {
     // "105 (2010) 011101 Erratum: [Phys. Rev. Lett. 113 (2014) no.11, 119901]" (EPJ C 2018, consult
-    // round 9): the note may follow the page with no period, in brackets, with an issue "no.".
+    // round 9): the note may follow the page with no period, in brackets, with an issue "no.". A
+    // sub-entry label "(b) Erratum (1997) ..." is not that page (consult round 10).
     const rest = t.slice(m.index + m[0].length).replace(/\bibid\b\.?|\bno\.\s*|[[\]]/gu, '');
     if (/\d/u.test(t.slice(0, m.index)) && rest.length <= 80 && /\b(?:1[89]|20)\d{2}\b/u.test(rest) && /\d/u.test(rest.replace(/\b(?:1[89]|20)\d{2}\b/u, '')) && !/(?<![\p{L}])\p{Ll}/u.test(rest.replace(/\(E\)/gu, ''))) return m.index;
   }
@@ -111,8 +112,8 @@ const NOTICE_UPDATES: Readonly<Record<string, string>> = {
  * or of concern. Some notices have no notice title: "Withdrawal of <article title>" (ACS),
  * "Retraction of articles" (IUCr), or the article's own title (Springer, Wolters Kluwer). IEEE's
  * "Notice of Retraction: <title>" record points to itself and is the paper (consult round 3).
- * Corrections are read from the title only: a corrected-and-republished article carries a
- * correction `update-to` and is a citable work. */
+ * Corrections are read from the title: a corrected-and-republished article carries a correction
+ * `update-to` and is a citable work, so the update counts only with a plural "Corrections" title. */
 function updateNoticeWord(item: unknown): string | undefined {
   const own = String((item as any)?.DOI ?? '').toLowerCase();
   const updates = (item as any)?.['update-to'];
@@ -122,8 +123,22 @@ function updateNoticeWord(item: unknown): string | undefined {
     const target = String(u?.DOI ?? '').toLowerCase();
     if (word && target && target !== own) return word;
   }
+  // A plural "Corrections" title is a notice only with a correction `update-to` naming another
+  // work: Nature's and Hepatology's "Corrections" (10.1038/525439a, 10.1002/hep.31021), Wiley's
+  // "Corrections: Adaptive terminal ..." (10.1002/rnc.4799), CHEST's "Corrections to Table Title
+  // and Text: ..." (10.1378/chest.141.6.1645). Without one the title is a work's: Wegner's
+  // "Corrections to Scaling Laws", the textbook "Corrections: From Research, to Policy, to
+  // Practice" (consult round 10).
+  const title = (Array.isArray((item as any)?.title) ? (item as any).title[0] : '') ?? '';
+  if (typeof title === 'string' && /^\s*Corrections(?![\p{L}])/u.test(title.replace(/<[^>]+>/g, ''))) {
+    for (const u of updates) {
+      const target = String(u?.DOI ?? '').toLowerCase();
+      if (CORRECTION_UPDATES.has(String(u?.type ?? '').toLowerCase()) && target && target !== own) return 'correction';
+    }
+  }
   return undefined;
 }
+const CORRECTION_UPDATES: ReadonlySet<string> = new Set(['correction', 'erratum', 'corrigendum', 'addendum', 'clarification']);
 
 /** A Crossref record that is a notice: by its title, or by an `update-to` naming another work as
  * retracted, withdrawn, removed or of concern. */

@@ -219,8 +219,9 @@ Detector", 10th International Conference ...`: the venue is not read as title wo
 **Notices (0.8.0).** A correction, erratum, retraction or expression-of-concern notice shares the
 authors, title and often a year (within one) of the work it is about, so the three checks cannot
 separate them. A record is a notice when its title opens or closes as one (`Correction: ...`,
-`Erratum: "..."`, `Erratum for <authors>, <title>`, the plural `Corrections to "..."` / `Corrections to: ...` (only `Corrections to` before a quote,
-colon or bracket: `Corrections to Scaling Laws` and `Corrections: Policy, Practice and Research` are works), `Publisher Correction: ...`, `Retraction Note
+`Erratum: "..."`, `Erratum for <authors>, <title>`, the plural `Corrections to "..."` / `Corrections to: ...` / `Corrections to <Surname> et al.`, or any
+title opening `Corrections` on a record with a correction `update-to` naming another work
+(`Corrections to Scaling Laws` and the textbook `Corrections: From Research, ...` have none and are works), `Publisher Correction: ...`, `Retraction Note
 to: ...`, `Withdrawal notice to ...`, `Editorial retraction`, `...—Correction`), or when its
 Crossref `update-to` names ANOTHER work as retracted, withdrawn, removed or of concern (this finds
 `Withdrawal of <title>`, `Retraction of articles`, and notices that repeat the article's title). A
@@ -231,7 +232,9 @@ appears in ...`, `[published correction appears in ...]`, `[Erratum in: ...]`, `
 Med ...]`, `[Erratum: Phys. Rev. Lett. 113, 119901 (2014)]`, or a closing `. Erratum: Phys. Rev.
 Lett. 113, 119901 (2014)`, `. Erratum: Phys. Rev. Lett. 113 (2014) 119901.` or `. Erratum- ibid.
 71:129901(2005).`, when the text before it already cites something (holds a number) and what
-follows has no word starting in lowercase, at most 80 characters, a year and another number); or that says it is the notice
+follows, once brackets, `ibid.` and an issue `no.` are set aside, has no word starting in lowercase,
+at most 80 characters, a year and another number; a sub-entry label such as `(b)` does not count as
+the citation before it); or that says it is the notice
 (`Retraction of: ...`, `(Retraction of 351, 637, 1998)`, `[retraction of Garey CE, ...]`); or,
 for a notice titled `[Retracted] <title>` (Spandidos), that writes `Retracted` just before that
 title, bracketed or not. The

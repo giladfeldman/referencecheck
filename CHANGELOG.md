@@ -73,6 +73,11 @@ rejects the right DOI. The 0.3.0 attempt failed review six times and was withdra
   `Erratum` keeps its own citation (`WYSESSION, M. Erratum. Nature 381, 562 (1996).` had been cut
   to the author); an erratum note may also follow the page with no period, in brackets, with an
   issue `no.` (EPJ C 2018: `105 (2010) 011101 Erratum: [Phys. Rev. Lett. 113 (2014) no.11, 119901]`);
+  Consult round 10: a record titled `Corrections`, `Corrections: ...` or `Corrections to ...` is a
+  notice when Crossref links it as a correction of another work (Wiley 10.1002/rnc.4799 had been
+  returned for its article 10.1002/rnc.4067; Nature 10.1038/525439a, Hepatology 10.1002/hep.31021,
+  CHEST 10.1378/chest.141.6.1645), and `Corrections to <Surname> et al.` is a notice title; a
+  sub-entry `(b) Erratum (1997) ...` keeps its citation;
   and the 0.2.x year pick no longer reads an erratum note, so a 2014 erratum
   candidate no longer passes the year check for a 2010 reference that carries the note.
   A reference saying it is the notice (`Retraction of: ...`, `(Retraction of 351,
@@ -96,6 +101,7 @@ rejects the right DOI. The 0.3.0 attempt failed review six times and was withdra
 
 ### Evidence
 - Red run on v0.7.0: the new `tests/parity/yearSets.test.ts` failed 13 tests (every year, `compareYear` and Vancouver case) and passed its 14 controls (an access year, a year two away, main-text sentences, the 0.2.x scores).
+- Red run on the consult round 9 commit (1fdbbeb): the three consult round 10 tests failed (the Wiley `Corrections:` notice returned for its article, the `update-to` plural titles not notices, the `(b) Erratum` sub-entry cut).
 - Red run on the consult round 8 commit (d895088): the two consult round 9 tests failed (`Corrections:` opening a journal and a textbook title read as a notice, the EPJ C `011101 Erratum: [... no.11, 119901]` note kept).
 - Red run on the consult round 7 commit (656b61d): the three consult round 8 tests failed (the Nature `Erratum` citation cut, `Corrections to:` not a notice, the erratum note's `(2014)` in the year set).
 - Red run on the consult round 6 commit (dd9dfd6): the two consult round 7 tests failed (Wegner's `Corrections to Scaling Laws` read as a notice, the PNAS `Erratum- ibid.` note kept).
