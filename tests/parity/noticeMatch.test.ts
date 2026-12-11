@@ -372,3 +372,13 @@ describe('notices: consult round 11 (real records and citations)', () => {
     expect(notices.noticeMismatch(ref, art)).toBe(false);
   });
 });
+
+describe('notices: consult round 12 (a sub-entry label before a notice)', () => {
+  it('reads "(a) Erratum: ..." as citing a notice, as it reads the same reference without the label', () => {
+    expect(notices.referenceIsNotice('Erratum: Phys. Rev. Lett. 78, 1396 (1997)')).toBe(true);
+    expect(notices.referenceIsNotice('(a) Erratum: Phys. Rev. Lett. 78, 1396 (1997)')).toBe(true);
+  });
+  it('still reads a labelled article with a (b) erratum as citing the article', () => {
+    expect(notices.referenceIsNotice('(a) Perdew JP, Burke K, Ernzerhof M (1996) Phys Rev Lett 77: 3865; (b) Erratum (1997) Phys Rev Lett 78: 1396')).toBe(false);
+  });
+});

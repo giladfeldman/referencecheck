@@ -150,7 +150,9 @@ export function recordIsNotice(item: unknown): boolean {
 /** A reference that cites a notice: a sentence or quoted title in it opens as one, or its title closes as one. */
 export function referenceIsNotice(text: string): boolean {
   if (typeof text === 'string' && NOTE_OF.test(text)) return true;
-  const t = withoutLinkedNotes(text);
+  // A leading one-letter label is not part of the citation: "(a) Erratum: ..." reads as "Erratum: ..."
+  // (consult round 12).
+  const t = withoutLinkedNotes(text).replace(/^\s*\(\p{L}\)\s+/u, '');
   // A one-letter sub-entry label opens a second citation, not this reference's title: "(a) Perdew
   // JP ... 77: 3865; (b) Erratum (1997) ..." cites the article in (a) (consult round 11).
   for (const m of t.matchAll(/(?:^|[.?!\]]\s+|(?<!\(\p{L})\)\s+|[“"‘]\s*)(?=\S)/gu)) {

@@ -281,7 +281,7 @@ export async function extractJournalMetadata(reference: ReferenceInput, useOpenA
     // Format: "Author (Year). Title. Journal Name, Volume(Issue), Pages"
     // Or: "Author (Year). Title. Journal Name, Volume, Pages"
     if (!metadata.journal) {
-      // The 0.2.x year anchor, kept as it was (2026-11-19); see extractYearFromReference.
+      // The 0.2.x year anchor, kept as it was (2026-11-19); the year sets are read by referenceYears in src/util/years.ts.
       const yearMatch = rawText.match(/\((\d{4}[a-z]?)\)/);
 
       if (yearMatch && yearMatch.index !== undefined) {
