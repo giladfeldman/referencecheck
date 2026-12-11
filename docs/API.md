@@ -219,7 +219,7 @@ Detector", 10th International Conference ...`: the venue is not read as title wo
 **Notices (0.8.0).** A correction, erratum, retraction or expression-of-concern notice shares the
 authors, title and often a year (within one) of the work it is about, so the three checks cannot
 separate them. A record whose title opens or closes as a notice (`Correction: ...`, `Erratum:
-"..."`, `Publisher Correction: ...`, `Retraction Note to: ...`, `Notice of Retraction`, `Editorial
+"..."`, `Publisher Correction: ...`, `Retraction Note to: ...`, `Notice of Retraction`, `Withdrawal notice to ...`, `Editorial
 retraction`, `...—Correction`) matches only a reference that writes its notice word (`correction`,
 `erratum`, `retraction` ...); a linked-notice note (`Erratum in: ...`) does not count. A record
 that is not a notice does not match a reference whose title opens as one. Either way the title

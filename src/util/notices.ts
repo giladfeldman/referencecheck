@@ -20,11 +20,11 @@ const FOLLOW = String.raw`(?:\s*:|\s+to\b|\s*[\[(“"‘'—–]|\s+-\s|\s*\.?\s
  * the name must be followed by FOLLOW (a retraction also by "of" / "for"). */
 const NOTICE_START = new RegExp(
   String.raw`^${LEAD}(?:(?:Erratum|Errata|Corrigendum|Corrigenda|Correction|Addendum|Expression\s+of\s+Concern)${FOLLOW}` +
-    String.raw`|(?:Retraction(?:\s+(?:Note|Notice|Statement))?|Notice\s+of\s+Retraction)(?:${FOLLOW}|\s+(?:of|for)\b))`,
+    String.raw`|(?:(?:Retraction|Withdrawal)(?:\s+(?:Note|Notice|Statement))?|Notice\s+of\s+(?:Retraction|Withdrawal))(?:${FOLLOW}|\s+(?:of|for)\b))`,
   'iu',
 );
 /** A title that closes as a notice: "Actual Causes of Death in the United States, 2000—Correction". */
-const NOTICE_END = /[—–]\s*(?:Correction|Erratum|Corrigendum|Retraction)\s*\.?\s*$/iu;
+const NOTICE_END = /[—–]\s*(?:Correction|Erratum|Corrigendum|Retraction|Withdrawal)\s*\.?\s*$/iu;
 /** The same close inside a reference, before the punctuation that ends the title. */
 const NOTICE_END_IN_TEXT = /[—–]\s*(?:Correction|Erratum|Corrigendum|Retraction)(?=\s*[.,;”"’]|\s*$)/iu;
 
@@ -67,7 +67,7 @@ export function referenceIsNotice(text: string): boolean {
 }
 
 /** The notice word of a notice title ("Correction", "Erratum", "Retraction", "Concern", ...). */
-const NOTICE_WORD = /(?<![\p{L}])(erratum|errata|corrigend\p{L}*|correction|addendum|concern|retraction)/iu;
+const NOTICE_WORD = /(?<![\p{L}])(erratum|errata|corrigend\p{L}*|correction|addendum|concern|retraction|withdrawal)/iu;
 
 /**
  * A notice record against a reference that is not one, or the reverse. When the record is the

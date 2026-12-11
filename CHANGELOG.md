@@ -35,11 +35,12 @@ rejects the right DOI. The 0.3.0 attempt failed review six times and was withdra
   as sets let "Mokdad AH, ... Actual causes of death in the United States, 2000. JAMA. 2004 ...
   Erratum in: JAMA. 2005 ..." (the NLM example) be matched to the 2005 correction, and a reference
   to the 2025 ApJ erratum of a 2019 article be matched to the article. A record titled as a notice
-  (`Correction: ...`, `Erratum: "..."`, `Editorial retraction`, `...—Correction`) now needs the
+  (`Correction: ...`, `Erratum: "..."`, `Editorial retraction`, `Withdrawal notice to ...`, `...—Correction`) now needs the
   notice word in the reference, and a reference whose title opens as a notice no longer matches an
   ordinary record. The rejection is a title `mismatched` with the reason `Notice mismatch: ...`.
-  This also fixes a known error of the labelled set (a `Corrigendum: <title>` notice accepted for
-  its article).
+  Withdrawal notices count too (`Withdrawal notice to '...'`). This also fixes two known errors of
+  the labelled set (a `Corrigendum: <title>` notice and an Elsevier withdrawal notice accepted for
+  their articles).
 - **A quoted title ends at its closing quote.** `"Faux Reality Detector", 10th International
   Conference ...` read the venue as title words and rejected the right record (a real publication
   list entry); the opening quote also ended the title at its first word.
@@ -62,7 +63,7 @@ rejects the right DOI. The 0.3.0 attempt failed review six times and was withdra
   dates, month ranges, IEEE entries, the table caption) and passed its 6 controls. The records in
   it are the real Crossref metadata of the cited DOIs.
 - The labelled release set (1,658 rows built from real Crossref records): 21 false merges, 4 missed
-  merges, 26 wrong accepts (27 in 0.7.0: the notice rule fixed one), 1 right reject.
+  merges, 25 wrong accepts (27 in 0.7.0: the notice rule fixed two), 1 right reject.
 
 ## 0.7.0 — 2026-12-10
 

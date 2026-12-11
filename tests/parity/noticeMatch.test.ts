@@ -57,6 +57,11 @@ describe('a notice matches only a reference to a notice, and a work only a refer
   it('the article listed first is not returned for its erratum (ApJ 2025)', async () => {
     expect(await found(ROBINSON_ERRATUM, [apj, apjErratum])).toBe('10.3847/1538-4357/adb96c');
   });
+  it('a withdrawal notice is a notice (Elsevier "Withdrawal notice to ...", in the labelled set)', async () => {
+    const work = rec('10.1000/kong', 'Relationship between coronary microvascular dysfunction (CMD) and left ventricular diastolic function in patients with symptoms of myocardial ischemia with non-obstructive coronary artery disease (INOCA) by cardiovascular magnetic resonance feature-tracking', [{ given: 'H.', family: 'Kong' }], 2024, 7, 1);
+    const notice = rec('10.1000/kong-w', 'Withdrawal notice to ‘Relationship between coronary microvascular dysfunction (CMD) and left ventricular diastolic function in patients with symptoms of myocardial ischemia with non-obstructive coronary artery disease (INOCA) by cardiovascular magnetic resonance feature-tracking’ ClinRad Volume 79, Issue 7, July 2024, Pages 536-543', [{ given: 'H.', family: 'Kong' }], 2024, 9, 1);
+    expect(await found('Kong, H. (2024). Relationship between coronary microvascular dysfunction (CMD) and left ventricular diastolic function in patients with symptoms of myocardial ischemia with non-obstructive coronary artery disease (INOCA) by cardiovascular magnetic resonance feature-tracking. Clinical Radiology.', [notice, work])).toBe('10.1000/kong');
+  });
   it('the rejection says why', async () => {
     axiosGetMock.mockResolvedValue({ status: 200, data: { message: { items: [mokdadCorrection] } } });
     const o = await lib.findDOIFromReferenceDetailed(MOKDAD_NLM);
