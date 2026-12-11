@@ -57,12 +57,19 @@ export function isValidReference(reference: ReferenceInput): boolean {
     // it (van Dijk, de la Cruz) are surnames too (0.7.0, d-53987c: they were skipped). Each run is
     // bounded: unbounded, the two runs made the test quadratic on a long word with no comma
     // (v0.7.0 review: 32,000 letters took 2.8 s).
-    /^(?:(?:van|von|de|der|den|del|della|di|da|du|la|le|ten|ter|dos|das)\s+)*\p{Lu}[\p{L}'’-]{0,60}\p{Ll}[\p{L}'’-]{0,60},\s*\p{Lu}/u.test(text);
+    /^(?:(?:van|von|de|der|den|del|della|di|da|du|la|le|ten|ter|dos|das)\s+)*\p{Lu}[\p{L}'’-]{0,60}\p{Ll}[\p{L}'’-]{0,60},\s*\p{Lu}/u.test(text) ||
+    // Vancouver "Surname I," / "Surname IJ." (0.8.0, d-511edd: "Smith J, Jones K. T. Lancet.
+    // 2019;393:1" was rejected, as in 0.2.x).
+    /^(?:(?:van|von|de|der|den|del|della|di|da|du|la|le|ten|ter|dos|das)\s+)*\p{Lu}[\p{L}'’-]{0,60}\p{Ll}[\p{L}'’-]{0,60}\s\p{Lu}{1,3}(?:[,.]|\s+et al\b)/u.test(text);
 
   // A year with a date after it ("(2019, March 3)"), "(in press)" and "(forthcoming)" are years
   // too (0.7.0, d-53987c).
   const hasYear = !!reference.parsed_data?.year ||
-    /\((?:\d{4}[a-z]?(?:,\s*[^()]{1,30})?|n\.d\.|in press|forthcoming)\)/i.test(text);
+    /\((?:\d{4}[a-z]?(?:,\s*[^()]{1,30})?|n\.d\.|in press|forthcoming)\)/i.test(text) ||
+    // The Vancouver year slot ("Lancet. 2019;393:1", "2019 Mar 3;12(1)") and a closing IEEE year
+    // (", 2015.") are years too (0.8.0, d-511edd).
+    /(?<![\p{L}\p{N}])(?:1[5-9]\d{2}|20\d{2})(?:\s+\p{Lu}\p{Ll}{2}(?:\s+\d{1,2})?)?\s*[;:]\s*\d/u.test(text) ||
+    /,\s*(?:1[5-9]\d{2}|20\d{2})\.?\s*$/.test(text);
 
   const hasTitle = !!reference.parsed_data?.title;
 

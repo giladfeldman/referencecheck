@@ -3,6 +3,7 @@ import type { ReferenceInput } from '../types.js';
 import type { DeduplicationConfig } from './types.js';
 import { DOI_SHAPE, PAGE_ENDING, SHORT_DOI, doiIdentityKey, splitDoiFragment, foldForMatch, parseName, parseDoi, splitAuthorList } from '../util/normalize.js';
 import type { ParsedName } from '../util/normalize.js';
+import { closestYearGap, valueYears } from '../util/years.js';
 import { doiWithoutVersion } from '../doi/doiShape.js';
 import {
   crossScript, isParticle, looseInitial, looseSurnameMatch, sameSurname, scriptsComparable, surnameKey,
@@ -290,28 +291,19 @@ export function compareYear(
   year1: string | number | null | undefined,
   year2: string | number | null | undefined
 ): number {
-  // The 0.2.x year rule, kept as it was (2026-11-19): a shared year reader regressed against
-  // it in review (e.g. "1781/1998" no longer matched "1781"); the redesign waits for a
-  // release of its own.
-  if (!year1 || !year2) {
-    // If both are missing, neutral match
-    if (!year1 && !year2) return 0.5;
-    // If only one is missing, low similarity
-    return 0.0;
+  // Years as sets (0.8.0, d-83c186, d-29fd37): every year a value gives ("1781/1998" gives 1781
+  // and 1998, "(2019)" and "c. 1984" give their year; 0.2.x read none of the last two), plus the
+  // number 0.2.x read, so no pair scores lower than in 0.2.x. A value giving no year ("in press",
+  // "n.d.") counts as missing.
+  const a = valueYears(year1);
+  const b = valueYears(year2);
+  if (a.length === 0 || b.length === 0) {
+    // Both missing: neutral. One missing: low similarity.
+    return a.length === 0 && b.length === 0 ? 0.5 : 0.0;
   }
-
-  // Extract year numbers
-  const y1 = parseInt(year1.toString(), 10);
-  const y2 = parseInt(year2.toString(), 10);
-
-  if (isNaN(y1) || isNaN(y2)) {
-    return 0.0;
-  }
-
   // Exact match = 1.0, off by 1 = 0.5, off by 2+ = 0.0
-  if (y1 === y2) return 1.0;
-  if (Math.abs(y1 - y2) === 1) return 0.5;
-  return 0.0;
+  const gap = closestYearGap(a, b);
+  return gap === 0 ? 1.0 : gap === 1 ? 0.5 : 0.0;
 }
 
 /**
@@ -334,7 +326,7 @@ export function scoreMetadataCompleteness(ref: ReferenceInput): number {
   totalFields += 1;
 
   // A year counts only when compareYear can read one: "in press" is no year (0.7.0, d-b2e959).
-  if (ref.normalized_year && !isNaN(parseInt(String(ref.normalized_year), 10))) {
+  if (valueYears(ref.normalized_year).length > 0) {
     score += 1;
   }
   totalFields += 1;

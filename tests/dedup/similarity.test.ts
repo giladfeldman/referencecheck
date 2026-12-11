@@ -47,7 +47,9 @@ describe('compareYear', () => {
   it('both missing neutral, one missing 0, non-numeric 0', () => {
     expect(compareYear(null, null)).toBe(0.5);
     expect(compareYear('2020', null)).toBe(0.0);
-    expect(compareYear('abcd', 'efgh')).toBe(0.0);
+    // 0.8.0: two values giving no year are neutral, as two empty years (0.2.x scored 0).
+    expect(compareYear('abcd', 'efgh')).toBe(0.5);
+    expect(compareYear('abcd', '2020')).toBe(0.0);
   });
 });
 

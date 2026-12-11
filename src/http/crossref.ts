@@ -9,6 +9,7 @@ import type { MetadataCredentials } from './credentials.js';
 import { DEFAULT_POLITE_EMAIL } from './credentials.js';
 import { cleanDoiInput, DOI_SHAPE, doiIdentityKey, foldForMatch, formatDateParts, parseDoi } from '../util/normalize.js';
 import { log } from '../util/log.js';
+import { closestYearGap, crossrefYears, referenceYears } from '../util/years.js';
 import { classifyRequestError, expect200, type Unavailable } from '../util/unavailable.js';
 import { NO_DOI_READ } from '../doi/shortDoi.js';
 import { expandShortDoi } from '../doi/shortDoi.js';
@@ -294,29 +295,6 @@ function isUnpublishableWork(referenceText: string): boolean {
   ];
 
   return unpublishablePatterns.some(pattern => pattern.test(lowerText));
-}
-
-/**
- * Extract year from reference text
- */
-function extractYearFromReference(referenceText: string): number | null {
-  // The 0.2.x rule, kept as it was (2026-11-19). A new shared reader was tried in this
-  // release and read a wrong year where this rule read the right one (dates with a later
-  // access year, numbers glued to letters, dated parentheticals in titles), and a wrong
-  // year rejects the right DOI. The redesign waits for a release of its own.
-  // Common patterns: (2019), 2019., (2019a), etc.
-  const yearPatterns = [
-    /\((\d{4})[a-z]?\)/,  // (2019) or (2019a)
-    /\b(19\d{2}|20\d{2})\b/,  // standalone year
-  ];
-
-  for (const pattern of yearPatterns) {
-    const match = referenceText.match(pattern);
-    if (match) {
-      return parseInt(match[1], 10);
-    }
-  }
-  return null;
 }
 
 /**
@@ -981,15 +959,6 @@ function checkTitle(referenceText: string, item: any, authors: readonly string[]
   return best ?? { check: 'not_comparable', words: 0, share: 0 };
 }
 
-function crossrefYearOf(item: any): number | null {
-  for (const key of ['published', 'published-online', 'published-print']) {
-    const y = item?.[key]?.['date-parts']?.[0]?.[0];
-    // Only a whole number is a year: "garbage" gave a NaN difference, read as a match (round 3).
-    if (typeof y === 'number' && Number.isInteger(y) && y > 0) return y;
-  }
-  return null;
-}
-
 /** Initials of written names: "J. A." and "JA" give j, a; "Jean-Paul" gives j, p. */
 function initialsOf(text: string): Set<string> {
   const out = new Set<string>();
@@ -1201,12 +1170,16 @@ function validateDOIMatch(rawReferenceText: string, crossrefResult: any): MatchV
   // The list number is not part of the reference: "15. Mansournia MA, Nazemipour M" read with
   // it gave the authors "MA" and "AI" (round 30; a real reference list).
   const referenceText = rawReferenceText.replace(LIST_NUMBER, '');
-  const refYear = extractYearFromReference(referenceText);
-  const crossrefYear = crossrefYearOf(crossrefResult);
-  // Year validation: must match within ±1 year (to account for in-press/early access)
-  const yearCheck: DoiMatchCheck = !refYear || !crossrefYear
+  // Years as sets (0.8.0, d-83c186): any year the reference may give within one of any of the
+  // record's dates (published, online, print, issued). A single picked year was wrong for some
+  // real shape whatever the rule (a year in the title, an access date, online-first vs print),
+  // and a wrong year rejects the right DOI. The 0.2.x pick is in the set, so nothing 0.2.x
+  // accepted is rejected; the author and title checks still decide among same-year candidates.
+  const refYears = referenceYears(referenceText);
+  const recordYears = crossrefYears(crossrefResult);
+  const yearCheck: DoiMatchCheck = refYears.length === 0 || recordYears.length === 0
     ? 'not_comparable'
-    : Math.abs(refYear - crossrefYear) > 1 ? 'mismatched' : 'matched';
+    : closestYearGap(refYears, recordYears) > 1 ? 'mismatched' : 'matched';
 
   const read = extractAuthorsFromReference(referenceText);
   // A surname of the uncertain reading with a word that is a word of this record's title may be
@@ -1299,7 +1272,7 @@ function validateDOIMatch(rawReferenceText: string, crossrefResult: any): MatchV
   const checks = { authorCheck, yearCheck, titleCheck };
 
   if (yearCheck === 'mismatched') {
-    return { isValid: false, reason: `Year mismatch: reference has ${refYear}, but DOI result has ${crossrefYear}`, ...checks };
+    return { isValid: false, reason: `Year mismatch: reference has ${refYears.join(', ')}, but DOI result has ${recordYears.join(', ')}`, ...checks };
   }
   if (authorCheck === 'mismatched') {
     return {

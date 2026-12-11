@@ -1,4 +1,8 @@
 /**
+ * 0.8.0: years are read as sets (src/util/years.ts, d-83c186), and this file now pins that the
+ * set rule BEATS 0.2.x: it accepts every candidate 0.2.x accepted, and differs only on the listed
+ * shapes. Before 0.8.0 the header below held.
+ *
  * Years keep their 0.2.x rules in this release (owner decision 2026-11-19).
  *
  * A shared year reader was tried in 0.3.0 and failed review six times: each round found
@@ -58,7 +62,15 @@ const REFS = [
   'Smith, J. (in press). Priming effects. J Things.',
 ];
 
-describe('the DOI matcher accepts and rejects exactly as 0.2.x did', () => {
+// Where the set rule accepts and 0.2.x rejected: the year in the title made 0.2.x reject the
+// right DOI (a win); a dated parenthetical in a title admits a record of that year, which must
+// still pass the author and title checks (accepted, documented in the CHANGELOG).
+const DIFFERS = new Set([
+  '2015 | Smith J. The 2008 financial crisis. J Things. 2015;3:1-2.',
+  '2011 | Smith, J. Aftershocks of the Tohoku earthquake (2011, March 11). Nature 521, 1-2 (2015).',
+]);
+
+describe('the DOI matcher accepts all 0.2.x accepted, and differs only on the listed shapes', () => {
   beforeEach(() => {
     axiosGetMock.mockReset();
     axiosPostMock.mockReset();
@@ -75,18 +87,18 @@ describe('the DOI matcher accepts and rejects exactly as 0.2.x did', () => {
       axiosGetMock.mockResolvedValue({ status: 200, data: { message: { items: [item(crossrefYear)] } } });
       const got = (await lib.findDOIFromReference(text))?.doi === '10.1000/found';
       const y = year02(text);
-      const want = y === null || Math.abs(y - crossrefYear) <= 1;
+      const want = y === null || Math.abs(y - crossrefYear) <= 1 || DIFFERS.has(`${crossrefYear} | ${text}`);
       expect({ crossrefYear, accepted: got }).toEqual({ crossrefYear, accepted: want });
     }
   });
 });
 
-describe('deduplication compares years exactly as 0.2.x did', () => {
+describe('deduplication scores no year pair lower than 0.2.x did', () => {
   const VALUES = ['2019', '2020', '2019a', '(2019)', '1781/1998', '1781', '2019/2020', '1450', '1460', 'in press', 'n.d.', '', null, undefined, 'c. 1984', '1984'];
   it('every pair', () => {
-    const bad: string[] = [];
-    for (const a of VALUES) for (const b of VALUES) if (lib.compareYear(a, b) !== compareYear02(a, b)) bad.push(`${a} | ${b}`);
-    expect(bad).toEqual([]);
+    const lower: string[] = [];
+    for (const a of VALUES) for (const b of VALUES) if (lib.compareYear(a, b) < compareYear02(a, b)) lower.push(`${a} | ${b}`);
+    expect(lower).toEqual([]);
   });
 });
 

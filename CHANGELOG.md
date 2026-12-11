@@ -1,5 +1,44 @@
 # Changelog
 
+## 0.8.0 — 2026-12-11
+
+Years, read as a set. Every earlier attempt read ONE year from a reference, and a reference holds
+other year-like numbers (a year in the title, an access date, a page number, an erratum's date);
+whichever single number a rule picked, some real shape picked the wrong one, and a wrong year
+rejects the right DOI. The 0.3.0 attempt failed review six times and was withdrawn.
+
+### Changed
+- **The DOI matcher's year check compares sets.** A candidate passes when any year the reference
+  gives is within one year of any of the record's dates: `published`, `published-online`,
+  `published-print` and now `issued`. Before, the reference's first year-like number was compared
+  with the record's first date only, so "Smith J. The 2008 financial crisis. J Things. 2015;3:1-2."
+  rejected the right 2015 record (the title's 2008 was read), and an online-first date rejected
+  the print year a reference cites. A year after `Accessed`, `cited`, `Retrieved`, `viewed`,
+  `updated`, `modified` or `downloaded` is not counted, unless it is the year the 0.2.x rule reads.
+  Standalone years from 1500 are read (a bare `1859` was not a year), and a number glued to letters
+  (`HiSeq2000`, `NCI-H1975`) or a decade (`1990s`) is not. A record dated only by `issued` is now
+  compared rather than passed as `not_comparable`. The rejection reason names every year compared:
+  `Year mismatch: reference has 2008, 2015, but DOI result has 2011, 2012`.
+  **Every candidate 0.2.x accepted on a year it read is still accepted** (the 0.2.x pick is always in the set;
+  `tests/parity/yearRules02.test.ts` checks it over the shapes six review rounds raised). **What a
+  consumer may see:** a candidate is now accepted where a dated parenthetical in a title gives its
+  year ("Aftershocks of the Tohoku earthquake (2011, March 11). Nature 521 (2015)" admits a 2011
+  record), if its authors and title also match; and a reference with only a pre-1900 bare year, or
+  a record dated only by `issued`, can now be rejected on the year.
+- **`compareYear` compares every year each value gives.** `"(2019)"` and `"2019"`, `"c. 1984"` and
+  `"1984"`, `"1781/1998"` and `"1998"` now score 1 (they scored 0); any two values giving no year
+  (`"in press"` against `"in press"`, or `"n.d."`) score 0.5 like two empty years (they scored 0). No pair scores lower than before.
+  `scoreMetadataCompleteness` counts a year by the same reading.
+- **`isValidReference` reads a Vancouver reference.** Authors written `Smith J,` or `Smith JA.` and
+  a year in the Vancouver slot (`Lancet. 2019;393:1`, `2019 Mar 3;393`) or a closing IEEE `, 2015.`
+  now count; "Smith J, Jones K. Trial outcomes. Lancet. 2019;393:1" was rejected as not a
+  reference (as in 0.2.x).
+
+### Evidence
+- Red run on v0.7.0: the new `tests/parity/yearSets.test.ts` failed 13 tests (every year, `compareYear` and Vancouver case) and passed its 14 controls (an access year, a year two away, main-text sentences, the 0.2.x scores).
+- The labelled release set (1,658 rows built from real Crossref records) gives the same counts as
+  0.7.0: 21 false merges, 4 missed merges, 27 wrong accepts, 1 right reject.
+
 ## 0.7.0 — 2026-12-10
 
 Answers that are not whole answers, and the shared readers. A partial web answer, a fault in this
