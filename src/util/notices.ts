@@ -20,14 +20,15 @@ const LEAD = String.raw`(?:(?:Publisher(?:['’]s)?|Authors?['’]?|Editorial|Ed
 const FOLLOW = String.raw`(?:\s*:|\s+to\b|\s*[\[(“"‘'—–]|\s+-\s|\s*\.?\s*$)`;
 /** A title that opens as a notice. "Notice of Retraction:" is not one: IEEE puts it before the
  * retracted ARTICLE's own title, and SciELO puts "RETRATAÇÃO:" before both the article and its
- * notice, so neither marks a notice (consult round 2). The plural "Corrections to" counts only
- * before a quote or colon: IEEE's "Corrections to “A Comprehensive Survey ...”", an export's
- * "Corrections to :A Metaheuristic ...", Springer's "Corrections to: Enhanced lincomycin ..."
- * (consult round 8). Wegner's "Corrections to Scaling Laws" (10.1103/PhysRevB.5.4529) is an
- * article (consult round 7). */
+ * notice, so neither marks a notice (consult round 2). The plural counts only as "Corrections to"
+ * before a quote, colon or bracket: IEEE's "Corrections to “A Comprehensive Survey ...”", an
+ * export's "Corrections to :A Metaheuristic ...", Springer's "Corrections to: Enhanced lincomycin
+ * ..." (consult round 8). Wegner's "Corrections to Scaling Laws" (10.1103/PhysRevB.5.4529), the
+ * journal "Corrections: Policy, Practice and Research" and the textbook "Corrections: From
+ * Research, to Policy, to Practice" are works (consult rounds 7 and 9). */
 const NOTICE_START = new RegExp(
   String.raw`^${LEAD}(?:(?:Erratum|Errata|Corrigendum|Corrigenda)\s+for\b` +
-    String.raw`|Corrections(?:\s+to\s*[:“"‘'\[(]|\s*:|\s*[\[(“"‘'—–]|\s+-\s|\s*\.?\s*$)|(?:Erratum|Errata|Corrigendum|Corrigenda|Correction|Addendum|Expression\s+of\s+Concern` +
+    String.raw`|Corrections\s+to\s*[:“"‘'\[(]|(?:Erratum|Errata|Corrigendum|Corrigenda|Correction|Addendum|Expression\s+of\s+Concern` +
     String.raw`|(?:Retraction|Withdrawal)(?:\s+(?:Note|Notice|Statement))?)${FOLLOW})`,
   'iu',
 );
@@ -49,10 +50,12 @@ const LINKED_NOTE = /(?:[.;]\s*(?:Erratum|Errata|Corrigendum|Retraction|Retracte
  * no lowercase word, so an erratum's own reference ("Erratum: Eddington's theory ...") is kept; and
  * what comes before it must already cite something (a number), so an erratum titled just "Erratum"
  * ("WYSESSION, M. Erratum. Nature 381, 562 (1996).", 10.1038/381562b0) is kept too (consult round 8). */
-const PHYSICS_ERRATUM = /[.;]\s*(?:Erratum|Errata|Corrigendum|Addendum)\s*[:-]?\s*/gu;
+const PHYSICS_ERRATUM = /(?:[.;]|(?<=[\p{N})])\s)\s*(?:Erratum|Errata|Corrigendum|Addendum)\s*[:-]?\s*/gu;
 function physicsErratumAt(t: string): number {
   for (const m of t.matchAll(PHYSICS_ERRATUM)) {
-    const rest = t.slice(m.index + m[0].length).replace(/\bibid\b\.?/gu, '');
+    // "105 (2010) 011101 Erratum: [Phys. Rev. Lett. 113 (2014) no.11, 119901]" (EPJ C 2018, consult
+    // round 9): the note may follow the page with no period, in brackets, with an issue "no.".
+    const rest = t.slice(m.index + m[0].length).replace(/\bibid\b\.?|\bno\.\s*|[[\]]/gu, '');
     if (/\d/u.test(t.slice(0, m.index)) && rest.length <= 80 && /\b(?:1[89]|20)\d{2}\b/u.test(rest) && /\d/u.test(rest.replace(/\b(?:1[89]|20)\d{2}\b/u, '')) && !/(?<![\p{L}])\p{Ll}/u.test(rest.replace(/\(E\)/gu, ''))) return m.index;
   }
   return -1;
@@ -89,7 +92,7 @@ export function withoutLinkedNotes(text: string): string {
   const m = LINKED_NOTE.exec(t);
   const cut = m ? t.slice(0, m.index + 1) : t;
   const at = physicsErratumAt(cut);
-  return at >= 0 ? cut.slice(0, at + 1) : cut;
+  return at >= 0 ? cut.slice(0, at + 1).trimEnd() : cut;
 }
 
 /** A title (of a record) that names a correction, erratum, retraction or expression-of-concern notice. */

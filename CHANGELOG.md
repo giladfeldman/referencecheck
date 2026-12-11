@@ -21,7 +21,8 @@ rejects the right DOI. The 0.3.0 attempt failed review six times and was withdra
   (`HiSeq2000`, `NCI-H1975`) or a decade (`1990s`) is not. A record dated only by `issued` is now
   compared rather than passed as `not_comparable`. The rejection reason names every year compared:
   `Year mismatch: reference has 2008, 2015, but DOI result has 2011, 2012`.
-  **Every candidate 0.2.x accepted on a year it read is still accepted** (the 0.2.x pick is always in the set;
+  **Every candidate 0.2.x accepted on a year it read is still accepted**, except on a year it read in a
+  linked erratum note (the 0.2.x pick, read without that note, is always in the set;
   `tests/parity/yearRules02.test.ts` checks it over the shapes six review rounds raised). **What a
   consumer may see:** a candidate is now accepted where a dated parenthetical in a title gives its
   year ("Aftershocks of the Tohoku earthquake (2011, March 11). Nature 521 (2015)" admits a 2011
@@ -66,10 +67,13 @@ rejects the right DOI. The 0.3.0 attempt failed review six times and was withdra
   counts only before a quoted title, so Wegner's article `Corrections to Scaling Laws`
   (10.1103/PhysRevB.5.4529) is not a notice; the closing erratum note may also give the year before
   the page (`Phys. Rev. Lett. 113 (2014) 119901`) or cite `ibid.` (`Erratum- ibid. 71:129901(2005)`).
-  Consult round 8: the plural also counts before a colon (Springer `Corrections to: ...`,
-  10.1007/s10295-018-2036-2, had passed for its article) or alone; an erratum titled just
+  Consult round 8: the plural also counts as `Corrections to:` (Springer, 10.1007/s10295-018-2036-2,
+  had passed for its article), but not as `Corrections:` (round 9: the journal `Corrections: Policy,
+  Practice and Research` and a textbook of that name are works); an erratum titled just
   `Erratum` keeps its own citation (`WYSESSION, M. Erratum. Nature 381, 562 (1996).` had been cut
-  to the author); and the 0.2.x year pick no longer reads an erratum note, so a 2014 erratum
+  to the author); an erratum note may also follow the page with no period, in brackets, with an
+  issue `no.` (EPJ C 2018: `105 (2010) 011101 Erratum: [Phys. Rev. Lett. 113 (2014) no.11, 119901]`);
+  and the 0.2.x year pick no longer reads an erratum note, so a 2014 erratum
   candidate no longer passes the year check for a 2010 reference that carries the note.
   A reference saying it is the notice (`Retraction of: ...`, `(Retraction of 351,
   637, 1998)`) no longer matches the article, and AMA `Published correction appears in ...` notes,
@@ -92,6 +96,7 @@ rejects the right DOI. The 0.3.0 attempt failed review six times and was withdra
 
 ### Evidence
 - Red run on v0.7.0: the new `tests/parity/yearSets.test.ts` failed 13 tests (every year, `compareYear` and Vancouver case) and passed its 14 controls (an access year, a year two away, main-text sentences, the 0.2.x scores).
+- Red run on the consult round 8 commit (d895088): the two consult round 9 tests failed (`Corrections:` opening a journal and a textbook title read as a notice, the EPJ C `011101 Erratum: [... no.11, 119901]` note kept).
 - Red run on the consult round 7 commit (656b61d): the three consult round 8 tests failed (the Nature `Erratum` citation cut, `Corrections to:` not a notice, the erratum note's `(2014)` in the year set).
 - Red run on the consult round 6 commit (dd9dfd6): the two consult round 7 tests failed (Wegner's `Corrections to Scaling Laws` read as a notice, the PNAS `Erratum- ibid.` note kept).
 - Red run on the consult round 5 commit (2c70de4): the two consult round 6 tests failed (IEEE `Corrections to`, the closing physics `Erratum:` note).

@@ -28,7 +28,7 @@ const ACCESS_DATE = /(?<![\p{L}])(?:accessed|cited|retrieved|viewed|updated|modi
 const ACCESS_WINDOW = 30;
 
 /** The 0.2.x rule (`(2019)` or `(2019a)` first, then a standalone 19xx/20xx), kept so its pick is
- * always in the set. */
+ * in the set (read without a linked-notice note). */
 function year02(text: string): number | null {
   for (const re of [/\((\d{4})[a-z]?\)/, /\b(19\d{2}|20\d{2})\b/]) {
     const m = text.match(re);

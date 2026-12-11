@@ -313,9 +313,8 @@ describe('notices: consult round 8 (real records and citations)', () => {
     expect(notices.withoutLinkedNotes(ref)).toBe(ref);
     expect(notices.referenceIsNotice(ref)).toBe(true);
   });
-  it('plural "Corrections to:" / "Corrections to :" / "Corrections" are notices (Springer 2018, an IEEE citation export, Wiley in PubMed)', () => {
+  it('plural "Corrections to:" / "Corrections to :" are notices (Springer 2018, an IEEE citation export)', () => {
     expect(notices.isNoticeTitle('Corrections to: Enhanced lincomycin production by co‑overexpression of <i>metK1</i> and <i>metK2</i> in <i>Streptomyces lincolnensis</i>')).toBe(true);
-    expect(notices.isNoticeTitle('Corrections')).toBe(true);
     expect(notices.referenceIsNotice('Alanazi F, Bilal M, Armghan A. Corrections to :A Metaheuristic Approach Based Feasibility Assessment and Design of Solar, Wind, and Grid Powered Charging of Electric Vehicles. IEEE Access. 2026;14:126199.')).toBe(true);
     expect(notices.isNoticeTitle('Corrections to Scaling Laws')).toBe(false);
   });
@@ -323,5 +322,20 @@ describe('notices: consult round 8 (real records and citations)', () => {
     const years: any = await import('../../src/util/years.js');
     expect(years.referenceYears("M. Bañados and P. G. Ferreira, Eddington's theory of gravity and its progeny, Phys. Rev. Lett. 105, 011101, 2010. Erratum: Phys. Rev. Lett. 113, 119901 (2014).")).toEqual([2010]);
     expect(years.referenceYears("M. Bañados and P. G. Ferreira, Eddington's theory of gravity and its progeny, Phys. Rev. Lett. 105, 011101, 2010 [Erratum: Phys. Rev. Lett. 113, 119901 (2014)].")).toEqual([2010]);
+  });
+});
+
+describe('notices: consult round 9 (real records and citations)', () => {
+  it('"Corrections:" opening a journal or book title is a work (Corrections: Policy, Practice and Research; Stohr and Walsh textbook)', async () => {
+    expect(notices.isNoticeTitle('Corrections: From Research, to Policy, to Practice')).toBe(false);
+    const ref = 'McNeeley, S. (2023). Racial disparities in use of force against incarcerated people. Corrections: Policy, Practice and Research, 8(5), 435-454.';
+    expect(notices.referenceIsNotice(ref)).toBe(false);
+    const art = rec('10.1080/23774657.2021.1900757', 'Racial disparities in use of force against incarcerated people', [{ given: 'Susan', family: 'McNeeley' }], 2023, 1, 1);
+    expect(notices.noticeMismatch(ref, art)).toBe(false);
+  });
+  it('an erratum note after the page with no period, in brackets, with "no." (EPJ C 2018, ref. 15) is not part of the reference', () => {
+    const ref = "M. Bañados and P. G. Ferreira, Phys. Rev. Lett. 105 (2010) 011101 Erratum: [Phys. Rev. Lett. 113 (2014) no.11, 119901]";
+    expect(notices.withoutLinkedNotes(ref)).toBe('M. Bañados and P. G. Ferreira, Phys. Rev. Lett. 105 (2010) 011101');
+    expect(notices.referenceIsNotice(ref)).toBe(false);
   });
 });

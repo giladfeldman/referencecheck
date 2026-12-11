@@ -170,7 +170,7 @@ Finds the DOI of a free-text reference, or `null`, with Crossref's bibliographic
 checks, each `matched`, `mismatched` or `not_comparable` (`DoiMatchCheck`); a candidate is
 rejected if any check is `mismatched`, in this order:
 
-- **year**: any year the reference gives (a parenthetical year, or a standalone 1500-2099 year, not one within about 30 characters after an access word in the same clause (`Accessed`, `cited`, `Retrieved`, `viewed`, `updated`, `modified`, `downloaded`, and `Consulté`, `Consultado`, `Abgerufen`, `Zugriff`, `Geraadpleegd` and the like; a dotted date such as `01.07.2020` stays in the clause), nor one in a linked-notice note after the reference (`Erratum in: JAMA. 2005;...`), unless it is the only one the 0.2.x rule would read) within one year of any of the record's dates (`published`, `published-online`, `published-print`, `issued`). Years are read as a set (0.8.0): a year in the title (`The 2008 financial crisis ... 2015`) no longer rejects the right record, and an online date no longer rejects the print year cited. Every candidate the 0.2.x rule accepted on a year it read is still accepted (it read no year before 1900 outside parentheses, and no `issued` date). The reason names every year compared (`Year mismatch: reference has 2008, 2015, but DOI result has 2011, 2012`);
+- **year**: any year the reference gives (a parenthetical year, or a standalone 1500-2099 year, not one within about 30 characters after an access word in the same clause (`Accessed`, `cited`, `Retrieved`, `viewed`, `updated`, `modified`, `downloaded`, and `Consulté`, `Consultado`, `Abgerufen`, `Zugriff`, `Geraadpleegd` and the like; a dotted date such as `01.07.2020` stays in the clause), nor one in a linked-notice note after the reference (`Erratum in: JAMA. 2005;...`), unless it is the only one the 0.2.x rule would read) within one year of any of the record's dates (`published`, `published-online`, `published-print`, `issued`). Years are read as a set (0.8.0): a year in the title (`The 2008 financial crisis ... 2015`) no longer rejects the right record, and an online date no longer rejects the print year cited. Every candidate the 0.2.x rule accepted on a year it read is still accepted, except on a year in a linked-notice note (it read no year before 1900 outside parentheses, and no `issued` date). The reason names every year compared (`Year mismatch: reference has 2008, 2015, but DOI result has 2011, 2012`);
 - **author**: at least one surname matches. Surnames are read as `Surname, I.` (a surname may be
   up to three capitalised words, with name particles such as `van der`, `de la`, `Mc`) or
   Vancouver `Surname IJ` / `Surname J-H` (only name particles before it); compared as whole
@@ -219,8 +219,8 @@ Detector", 10th International Conference ...`: the venue is not read as title wo
 **Notices (0.8.0).** A correction, erratum, retraction or expression-of-concern notice shares the
 authors, title and often a year (within one) of the work it is about, so the three checks cannot
 separate them. A record is a notice when its title opens or closes as one (`Correction: ...`,
-`Erratum: "..."`, `Erratum for <authors>, <title>`, the plural `Corrections to "..."` / `Corrections to: ...` / `Corrections` (only before a quote
-or colon: `Corrections to Scaling Laws` is an article), `Publisher Correction: ...`, `Retraction Note
+`Erratum: "..."`, `Erratum for <authors>, <title>`, the plural `Corrections to "..."` / `Corrections to: ...` (only `Corrections to` before a quote,
+colon or bracket: `Corrections to Scaling Laws` and `Corrections: Policy, Practice and Research` are works), `Publisher Correction: ...`, `Retraction Note
 to: ...`, `Withdrawal notice to ...`, `Editorial retraction`, `...—Correction`), or when its
 Crossref `update-to` names ANOTHER work as retracted, withdrawn, removed or of concern (this finds
 `Withdrawal of <title>`, `Retraction of articles`, and notices that repeat the article's title). A
