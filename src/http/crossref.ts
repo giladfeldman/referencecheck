@@ -10,6 +10,7 @@ import { DEFAULT_POLITE_EMAIL } from './credentials.js';
 import { cleanDoiInput, DOI_SHAPE, doiIdentityKey, foldForMatch, formatDateParts, parseDoi } from '../util/normalize.js';
 import { log } from '../util/log.js';
 import { closestYearGap, crossrefYears, referenceYears } from '../util/years.js';
+import { noticeMismatch, recordIsNotice } from '../util/notices.js';
 import { classifyRequestError, expect200, type Unavailable } from '../util/unavailable.js';
 import { NO_DOI_READ } from '../doi/shortDoi.js';
 import { expandShortDoi } from '../doi/shortDoi.js';
@@ -850,7 +851,13 @@ function ownTitle(referenceText: string, item: any, titleStems: ReadonlySet<stri
     if (depth === 0 && opens === 0) cur.push(token);
     else if (depth === 0 && /^[([]/u.test(token) === false) cur.push(token.replace(/[([].*$/u, ''));
     depth = Math.max(0, depth + opens - closes);
-    if (endsSentence(token)) { sentences.push(cur); cur = []; depth = 0; }
+    // A closing quote ends a quoted title ('"Faux Reality Detector", 10th International
+    // Conference ...', IEEE style): the words after it are the venue, not the title (0.8.0,
+    // consult round 1: a real publication-list entry was rejected for its own record).
+    // An opening quote alone does not end the sentence it opens.
+    const opensOnly = /^[‘“"]/u.test(token) && !/.[’”"][,.;:]?$/u.test(token);
+    const closesQuote = /^[‘“"]/u.test(cur[0] ?? '') && /[’”"][,.;:]$/u.test(token);
+    if ((endsSentence(token) && !opensOnly) || closesQuote) { sentences.push(cur); cur = []; depth = 0; }
   }
   if (cur.length) sentences.push(cur);
   const names = new Set(authors.flatMap((n) => foldForMatch(n).split(' ')));
@@ -1262,11 +1269,17 @@ function validateDOIMatch(rawReferenceText: string, crossrefResult: any): MatchV
 
   const title = checkTitle(referenceText, crossrefResult, read.names);
   let titleCheck = title.check;
+  // A notice (correction, erratum, retraction) and the work it is about share authors, a title
+  // and often a year within one: only a notice matches a reference to a notice, and only a work
+  // matches a reference to a work (0.8.0, consult round 1: JAMA 2004 and its 2005 correction,
+  // the ApJ 2019 article and its 2025 erratum, each passed for the other's reference).
+  const notNotice = noticeMismatch(referenceText, crossrefResult);
+  if (notNotice) titleCheck = 'mismatched';
   // A short title (two or three distinctive words) that shares some but too few words, for
   // a candidate whose author AND year matched: the title cannot decide (one changed word is
   // a third or half of it), so it is `not_comparable`, not a rejection (round 11). A short
   // title sharing no word still rejects.
-  if (titleCheck === 'mismatched' && title.words <= 3 && title.share > 0 && authorCheck === 'matched' && yearCheck === 'matched') {
+  if (titleCheck === 'mismatched' && !notNotice && title.words <= 3 && title.share > 0 && authorCheck === 'matched' && yearCheck === 'matched') {
     titleCheck = 'not_comparable';
   }
   const checks = { authorCheck, yearCheck, titleCheck };
@@ -1280,6 +1293,9 @@ function validateDOIMatch(rawReferenceText: string, crossrefResult: any): MatchV
       reason: `Author mismatch: reference authors [${refAuthors.map(foldForMatch).join(', ')}] don't match DOI authors [${crossrefAuthors.map(foldForMatch).join(', ')}]`,
       ...checks,
     };
+  }
+  if (notNotice) {
+    return { isValid: false, reason: `Notice mismatch: ${recordIsNotice(crossrefResult) ? `"${crossrefTitle(crossrefResult)}" is a notice and the reference is not` : 'the reference cites a notice and the record is not one'}`, ...checks };
   }
   if (titleCheck === 'mismatched') {
     return { isValid: false, reason: `Title mismatch: the reference does not contain the words of "${crossrefTitle(crossrefResult)}"`, ...checks };

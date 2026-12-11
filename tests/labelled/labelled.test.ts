@@ -37,7 +37,6 @@ const results = await scoreRows(lib, (items) => {
 const KNOWN: Array<{ cls: string; note?: string; has?: string; why: string }> = [
   { cls: 'dedup/neg:part-i-vs-part-ii', why: 'titles one character apart; nothing in the metadata separates Part I from Part II' },
   { cls: 'dedup/neg:correction-notice', why: 'a correction notice repeats the work\'s title and authors, one year later' },
-  { cls: 'doi/wrong:correction-notice', why: 'a notice titled "Corrigendum: <title>" carries every word of the title' },
   { cls: 'doi/owner:preprint-for-published', why: 'same authors, title and year; the matcher does not read the record type or venue' },
   { cls: 'doi/wrong:editorial', note: 'retraction-notice.json "Editorial"', why: 'a one-word title gives no title evidence (not_comparable)' },
   { cls: 'doi/wrong:editorial', note: 'retraction-notice.json "Introduction"', why: 'a one-word title gives no title evidence (not_comparable)' },

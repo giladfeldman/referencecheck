@@ -14,7 +14,9 @@ rejects the right DOI. The 0.3.0 attempt failed review six times and was withdra
   with the record's first date only, so "Smith J. The 2008 financial crisis. J Things. 2015;3:1-2."
   rejected the right 2015 record (the title's 2008 was read), and an online-first date rejected
   the print year a reference cites. A year after `Accessed`, `cited`, `Retrieved`, `viewed`,
-  `updated`, `modified` or `downloaded` is not counted, unless it is the year the 0.2.x rule reads.
+  `updated`, `modified` or `downloaded` (or `Consulté`, `Consultado`, `Abgerufen`, `Zugriff`,
+  `Geraadpleegd` and the like) within about 30 characters in the same clause is not counted, nor a
+  year in a linked-notice note (`Erratum in: JAMA. 2005;...`), unless it is the year the 0.2.x rule reads.
   Standalone years from 1500 are read (a bare `1859` was not a year), and a number glued to letters
   (`HiSeq2000`, `NCI-H1975`) or a decade (`1990s`) is not. A record dated only by `issued` is now
   compared rather than passed as `not_comparable`. The rejection reason names every year compared:
@@ -24,7 +26,23 @@ rejects the right DOI. The 0.3.0 attempt failed review six times and was withdra
   consumer may see:** a candidate is now accepted where a dated parenthetical in a title gives its
   year ("Aftershocks of the Tohoku earthquake (2011, March 11). Nature 521 (2015)" admits a 2011
   record), if its authors and title also match; and a reference with only a pre-1900 bare year, or
-  a record dated only by `issued`, can now be rejected on the year.
+  a record dated only by `issued`, can now be rejected on the year. A page or article number from
+  1500 to 2099 (`2019;393:1789-1858`) also enters the set; it can only admit a record whose
+  authors and title match too.
+- **A notice is matched only to a reference to a notice, and a work only to a reference to a
+  work.** A correction, erratum or retraction notice shares the authors, the title and often a year
+  within one of the work it is about, and the search returned whichever came first: reading years
+  as sets let "Mokdad AH, ... Actual causes of death in the United States, 2000. JAMA. 2004 ...
+  Erratum in: JAMA. 2005 ..." (the NLM example) be matched to the 2005 correction, and a reference
+  to the 2025 ApJ erratum of a 2019 article be matched to the article. A record titled as a notice
+  (`Correction: ...`, `Erratum: "..."`, `Editorial retraction`, `...—Correction`) now needs the
+  notice word in the reference, and a reference whose title opens as a notice no longer matches an
+  ordinary record. The rejection is a title `mismatched` with the reason `Notice mismatch: ...`.
+  This also fixes a known error of the labelled set (a `Corrigendum: <title>` notice accepted for
+  its article).
+- **A quoted title ends at its closing quote.** `"Faux Reality Detector", 10th International
+  Conference ...` read the venue as title words and rejected the right record (a real publication
+  list entry); the opening quote also ended the title at its first word.
 - **`compareYear` compares every year each value gives.** `"(2019)"` and `"2019"`, `"c. 1984"` and
   `"1984"`, `"1781/1998"` and `"1998"` now score 1 (they scored 0); any two values giving no year
   (`"in press"` against `"in press"`, or `"n.d."`) score 0.5 like two empty years (they scored 0). No pair scores lower than before.
@@ -32,12 +50,19 @@ rejects the right DOI. The 0.3.0 attempt failed review six times and was withdra
 - **`isValidReference` reads a Vancouver reference.** Authors written `Smith J,` or `Smith JA.` and
   a year in the Vancouver slot (`Lancet. 2019;393:1`, `2019 Mar 3;393`) or a closing IEEE `, 2015.`
   now count; "Smith J, Jones K. Trial outcomes. Lancet. 2019;393:1" was rejected as not a
-  reference (as in 0.2.x).
+  reference (as in 0.2.x). Month ranges (`2019 Jan/Feb;27(1)`), capitalised particles (`De Marchis
+  GM`), IEEE authors (`A. Smith and B. Jones,`) and a bracketed list number (`[12] `) are read
+  too, and a figure or table label with a letter (`Table A.`, `Figure S2`) is main text: the CDC
+  caption "Table A. Life expectancy at birth ...: United States, 2019" had passed as a reference.
 
 ### Evidence
 - Red run on v0.7.0: the new `tests/parity/yearSets.test.ts` failed 13 tests (every year, `compareYear` and Vancouver case) and passed its 14 controls (an access year, a year two away, main-text sentences, the 0.2.x scores).
-- The labelled release set (1,658 rows built from real Crossref records) gives the same counts as
-  0.7.0: 21 false merges, 4 missed merges, 27 wrong accepts, 1 right reject.
+- Red run on the first 0.8.0 commit (8c63554): the new `tests/parity/noticeMatch.test.ts` failed 13
+  tests (the JAMA correction and ApJ erratum pairs, the quoted title, three non-English access
+  dates, month ranges, IEEE entries, the table caption) and passed its 6 controls. The records in
+  it are the real Crossref metadata of the cited DOIs.
+- The labelled release set (1,658 rows built from real Crossref records): 21 false merges, 4 missed
+  merges, 26 wrong accepts (27 in 0.7.0: the notice rule fixed one), 1 right reject.
 
 ## 0.7.0 — 2026-12-10
 

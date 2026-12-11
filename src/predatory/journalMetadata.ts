@@ -17,7 +17,9 @@ export function isValidReference(reference: ReferenceInput): boolean {
     return false; // Too short to be a real reference
   }
 
-  const text = reference.raw_text.trim();
+  // A list number in brackets ("[12] A. Smith, ...", IEEE) is not part of the entry (0.8.0,
+  // consult round 1: the bracket rule below rejected every raw IEEE entry).
+  const text = reference.raw_text.trim().replace(/^\[\d{1,4}\]\s+(?=\S)/, '');
 
   // Skip if it looks like part of the main text (not a reference entry)
   const mainTextIndicators = [
@@ -29,8 +31,9 @@ export function isValidReference(reference: ReferenceInput): boolean {
     /^Our\s+(study|experiment|analysis|findings)/i,
     /^Note\./i,
     /^\[/i, // Starts with bracket (likely a confidence interval or note)
-    /^Figure\s+\d+/i,
-    /^Table\s+\d+/i,
+    // A figure or table label is a number, a letter or both ("Table A.", "Table S2", "Fig. 3";
+    // 0.8.0, consult round 1: "Table A. Life expectancy ..., United States, 2019" passed).
+    /^(?:Figure|Fig\.?|Table)\s+(?:[A-Z]?\d+|[A-Z])\b/i,
     /^See\s+/i,
     /^Cf\./i,
     /^e\.g\./i,
@@ -54,13 +57,15 @@ export function isValidReference(reference: ReferenceInput): boolean {
     // Latin-1 (D6). Cased-script surnames only — CJK references have no
     // "Surname, Initial" analogue and must carry parsed_data.authors.
     // A capital inside the surname (McDonald, O'Brien, DeWitt) and a lower-case particle before
-    // it (van Dijk, de la Cruz) are surnames too (0.7.0, d-53987c: they were skipped). Each run is
+    // it (van Dijk, de la Cruz; De Marchis capitalised, consult round 1) are surnames too (0.7.0, d-53987c: they were skipped). Each run is
     // bounded: unbounded, the two runs made the test quadratic on a long word with no comma
     // (v0.7.0 review: 32,000 letters took 2.8 s).
-    /^(?:(?:van|von|de|der|den|del|della|di|da|du|la|le|ten|ter|dos|das)\s+)*\p{Lu}[\p{L}'’-]{0,60}\p{Ll}[\p{L}'’-]{0,60},\s*\p{Lu}/u.test(text) ||
+    /^(?:(?:[vV]an|[vV]on|[dD]e|[dD]er|[dD]en|[dD]el|[dD]ella|[dD]i|[dD]a|[dD]u|[lL]a|[lL]e|[tT]en|[tT]er|[dD]os|[dD]as)\s+)*\p{Lu}[\p{L}'’-]{0,60}\p{Ll}[\p{L}'’-]{0,60},\s*\p{Lu}/u.test(text) ||
     // Vancouver "Surname I," / "Surname IJ." (0.8.0, d-511edd: "Smith J, Jones K. T. Lancet.
     // 2019;393:1" was rejected, as in 0.2.x).
-    /^(?:(?:van|von|de|der|den|del|della|di|da|du|la|le|ten|ter|dos|das)\s+)*\p{Lu}[\p{L}'’-]{0,60}\p{Ll}[\p{L}'’-]{0,60}\s\p{Lu}{1,3}(?:[,.]|\s+et al\b)/u.test(text);
+    /^(?:(?:[vV]an|[vV]on|[dD]e|[dD]er|[dD]en|[dD]el|[dD]ella|[dD]i|[dD]a|[dD]u|[lL]a|[lL]e|[tT]en|[tT]er|[dD]os|[dD]as)\s+)*\p{Lu}[\p{L}'’-]{0,60}\p{Ll}[\p{L}'’-]{0,60}\s\p{Lu}{1,3}(?:[,.]|\s+et al\b)/u.test(text) ||
+    // IEEE "A. Smith," / "A. B. Smith and" (0.8.0, consult round 1).
+    /^\p{Lu}\.(?:\s?-?\p{Lu}\.)*\s+\p{Lu}[\p{L}'’-]{0,60}\p{Ll}[\p{L}'’-]{0,60}(?:,|\s+and\b|\s+et al\b)/u.test(text);
 
   // A year with a date after it ("(2019, March 3)"), "(in press)" and "(forthcoming)" are years
   // too (0.7.0, d-53987c).
@@ -68,7 +73,7 @@ export function isValidReference(reference: ReferenceInput): boolean {
     /\((?:\d{4}[a-z]?(?:,\s*[^()]{1,30})?|n\.d\.|in press|forthcoming)\)/i.test(text) ||
     // The Vancouver year slot ("Lancet. 2019;393:1", "2019 Mar 3;12(1)") and a closing IEEE year
     // (", 2015.") are years too (0.8.0, d-511edd).
-    /(?<![\p{L}\p{N}])(?:1[5-9]\d{2}|20\d{2})(?:\s+\p{Lu}\p{Ll}{2}(?:\s+\d{1,2})?)?\s*[;:]\s*\d/u.test(text) ||
+    /(?<![\p{L}\p{N}])(?:1[5-9]\d{2}|20\d{2})(?:\s+\p{Lu}\p{Ll}{2,8}\.?(?:\s*[-/–]\s*\p{Lu}\p{Ll}{2,8}\.?)?(?:\s+\d{1,2}(?:\s*[-–]\s*\d{1,2})?)?)?\s*[;:]\s*\d/u.test(text) ||
     /,\s*(?:1[5-9]\d{2}|20\d{2})\.?\s*$/.test(text);
 
   const hasTitle = !!reference.parsed_data?.title;

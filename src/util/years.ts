@@ -11,14 +11,20 @@
  * Internal: not exported from the package.
  */
 
+import { withoutLinkedNotes } from './notices.js';
+
 /** A standalone 4-digit year, 1500-2099: not glued to a letter or digit (`HiSeq2000`, `NCI-H1975`,
  * `1990s`), so a decade or a model number is no year. */
 const BARE_YEAR = /(?<![\p{L}\p{N}])(1[5-9]\d{2}|20\d{2})(?![\p{L}\p{N}])/gu;
 /** A parenthetical year with a letter suffix: `(2015a)`. */
 const SUFFIXED_YEAR = /\((\d{4})[a-z]\)/g;
 
-/** An access-date word shortly before a year, in the same clause. */
-const ACCESS_DATE = /\b(?:accessed|cited|retrieved|viewed|updated|modified|downloaded)\b[^.;?!\]]{0,24}$/i;
+/** An access-date word shortly before a year, in the same clause: English, French, Spanish,
+ * Portuguese, Italian, German and Dutch ("Consulté le 23 mai 2020", "abgerufen am 01.07.2025"; consult
+ * round 1). A period between digits (a dotted date) does not end the clause. */
+const ACCESS_DATE = /(?<![\p{L}])(?:accessed|cited|retrieved|viewed|updated|modified|downloaded|consulted|consult[ée]|consultado|consultato|accedido|acessado|acesso\s+em|abgerufen|zugegriffen|zugriff|besucht|geraadpleegd|bezocht)(?![\p{L}])(?:[^.;?!\]]|(?<=\p{N})\.(?=\p{N}))*(?:(?<=\p{N})\.)?$/iu;
+/** The 30 characters before a year, where an access word must be. */
+const ACCESS_WINDOW = 30;
 
 /** The 0.2.x rule (`(2019)` or `(2019a)` first, then a standalone 19xx/20xx), kept so its pick is
  * always in the set. */
@@ -37,12 +43,15 @@ export function referenceYears(text: string): number[] {
   const add = (y: number) => { if (!out.includes(y)) out.push(y); };
   const p = year02(text);
   if (p !== null) add(p);
-  for (const m of text.matchAll(SUFFIXED_YEAR)) add(parseInt(m[1], 10));
-  for (const m of text.matchAll(BARE_YEAR)) {
+  // A linked-notice note ("Erratum in: JAMA. 2005;293:293") gives the notice's year, not the
+  // work's (consult round 1).
+  const own = withoutLinkedNotes(text);
+  for (const m of own.matchAll(SUFFIXED_YEAR)) add(parseInt(m[1], 10));
+  for (const m of own.matchAll(BARE_YEAR)) {
     // The date a page was read is not when the work appeared: "Accessed 2020", "[cited 2020 Mar 3]",
     // "Retrieved March 3, 2020" (0.8.0). Such a year would let a later record with the same
     // authors and title (a correction notice) pass the year check.
-    if (ACCESS_DATE.test(text.slice(Math.max(0, (m.index ?? 0) - 30), m.index))) continue;
+    if (ACCESS_DATE.test(own.slice(Math.max(0, (m.index ?? 0) - ACCESS_WINDOW), m.index))) continue;
     add(parseInt(m[1], 10));
   }
   return out;
