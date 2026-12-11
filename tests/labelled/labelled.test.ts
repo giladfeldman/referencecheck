@@ -38,8 +38,6 @@ const KNOWN: Array<{ cls: string; note?: string; has?: string; why: string }> = 
   { cls: 'dedup/neg:part-i-vs-part-ii', why: 'titles one character apart; nothing in the metadata separates Part I from Part II' },
   { cls: 'dedup/neg:correction-notice', why: 'a correction notice repeats the work\'s title and authors, one year later' },
   { cls: 'doi/owner:preprint-for-published', why: 'same authors, title and year; the matcher does not read the record type or venue' },
-  { cls: 'doi/wrong:editorial', note: 'retraction-notice.json "Editorial"', why: 'a one-word title gives no title evidence (not_comparable)' },
-  { cls: 'doi/wrong:editorial', note: 'retraction-notice.json "Introduction"', why: 'a one-word title gives no title evidence (not_comparable)' },
   { cls: 'doi/right:vancouver', note: 'retracted-title-case.json', why: 'one-letter surnames written Vancouver ("R SK"): "SK" is read as the surname' },
   { cls: 'dedup/same:consumer~vancouver', note: 'retracted-title-case.json', why: 'one-letter surnames: "R SK" with no case is read as initial R, surname SK' },
   { cls: 'dedup/same:et-al-string', note: 'retracted-title-case.json', has: 'R SK, A S, et al.', why: 'one-letter surnames: "R SK, A S, et al." is read as initials and surnames SK, S' },
@@ -88,8 +86,11 @@ describe('labelled release set', () => {
     for (const r of accepted) {
       for (const k of ['authorCheck', 'yearCheck', 'titleCheck']) expect(['matched', 'not_comparable']).toContain(r.result[k]);
     }
+    // Science's "Editorial retraction" (its update-to names the retracted paper) is a notice, so a
+    // reference titled "Editorial" no longer gets it (0.8.0). A one-word title is still
+    // not_comparable on title: tests/parity/nameReader030.test.ts.
     const oneWord = results.find((r) => r.row.note === 'retraction-notice.json "Editorial"');
-    expect(oneWord?.result.titleCheck).toBe('not_comparable');
+    expect(oneWord?.decision).toBe('reject');
     const folded = results.filter((r) => r.row.cls === 'right:folded');
     expect(folded.every((r) => r.result.authorCheck === 'not_comparable')).toBe(true);
     // A reference that starts with its title, or names a group author, has no surname to

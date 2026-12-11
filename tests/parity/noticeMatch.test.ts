@@ -85,6 +85,53 @@ describe('a notice matches only a reference to a notice, and a work only a refer
     expect(notices.isNoticeTitle('Retraction—Ileal-lymphoid-nodular hyperplasia, non-specific colitis, and pervasive developmental disorder in children')).toBe(true);
     expect(notices.isNoticeTitle('RETRACTED: Ileal-lymphoid-nodular hyperplasia, non-specific colitis, and pervasive developmental disorder in children')).toBe(false);
   });
+  // Consult round 3 (Sol; 2026-12-11): notices told only by Crossref's update-to, with real metadata.
+  const upd = (r: any, DOI: string) => ({ ...r, 'update-to': [{ DOI, type: 'retraction', label: 'Retraction' }] });
+  const qian = [{ given: 'Yi-Ping', family: 'Qian' }, { given: 'Yu-Jun', family: 'Cai' }, { given: 'Gui-Juan', family: 'Fan' }, { given: 'Qing-Yi', family: 'Wei' }];
+  const acs = rec('10.1021/jm8015415', 'Antioxidant-Based Lead Discovery for Cancer Chemoprevention: The Case of Resveratrol', qian, 2009, 4, 2);
+  const acsW = upd(rec('10.1021/jm901413p', 'Withdrawal of Antioxidant-Based Lead Discovery for Cancer Chemoprevention: The Case of Resveratrol', qian, 2009, 10, 15), '10.1021/jm8015415');
+  const schulz = [{ given: 'Jörg B.', family: 'Schulz' }, { given: 'Björn H.', family: 'Falkenburger' }];
+  const sArt = rec('10.1007/s00441-004-0954-y', 'Neuronal pathology in Parkinson’s disease', schulz, 2004, 9, 8);
+  const sRet = upd(rec('10.1007/s00441-005-1081-0', 'Neuronal pathology in Parkinson’s disease', [schulz[0]], 2005, 3, 1), '10.1007/s00441-004-0954-y');
+  const wei = [{ given: 'Ping', family: 'Wei' }, { given: 'Jia-Wei', family: 'Yang' }, { given: 'Hai-Wen', family: 'Lu' }, { given: 'Bei', family: 'Mao' }];
+  const MT = 'Combined inhaled corticosteroid and long-acting β2-adrenergic agonist therapy for noncystic fibrosis bronchiectasis with airflow limitation';
+  const mArt = rec('10.1097/md.0000000000005116', MT, wei, 2016, 10, 1);
+  const mRet = upd(rec('10.1097/md.0000000000006039', MT, [], 2017, 1, 1), '10.1097/md.0000000000005116');
+  it('a withdrawal titled "Withdrawal of <title>" is not returned for the article (ACS 2009)', async () => {
+    const ref = 'Qian YP, Cai YJ, Fan GJ, Wei QY, Yang J, Zheng LF, Li XZ, Fang JG, Zhou B. Antioxidant-based lead discovery for cancer chemoprevention: the case of resveratrol. J Med Chem. 2009 Apr 9;52(7):1963-74.';
+    expect(await found(ref, [acsW, acs])).toBe('10.1021/jm8015415');
+  });
+  it('a retraction repeating its article title is not returned for the article (Schulz 2004, NLM)', async () => {
+    const ref = 'Schulz JB, Falkenburger BH. Neuronal pathology in Parkinson’s disease. Cell Tissue Res. 2004 Oct;318(1):135-47. Retraction in: Schulz JB. Cell Tissue Res. 2005 Apr;320(1):211.';
+    expect(await found(ref, [sRet, sArt])).toBe('10.1007/s00441-004-0954-y');
+  });
+  it('the retraction\'s own NLM reference ("Retraction of: ...") is not given the article', async () => {
+    const ref = 'Schulz JB. Neuronal pathology in Parkinson’s disease. Cell Tissue Res. 2005 Apr;320(1):211. Retraction of: Schulz JB, Falkenburger BH. Cell Tissue Res. 2004 Oct;318(1):135-47.';
+    expect(await found(ref, [sArt, sRet])).toBe('10.1007/s00441-005-1081-0');
+  });
+  it('a retraction with no authors and the article title is not returned for the article (Medicine 2016)', async () => {
+    const ref = `Wei P, Yang JW, Lu HW, et al. ${MT}. Medicine (Baltimore) 2016;95:e5116.`;
+    expect(await found(ref, [mRet, mArt])).toBe('10.1097/md.0000000000005116');
+  });
+  const cao = [{ given: 'Junhua', family: 'Cao' }, { given: 'Qi', family: 'An' }, { given: 'Lei', family: 'Wang' }];
+  const spArt = rec('10.3892/ol.2017.7467', 'Pediatric sarcomas (Review)', cao, 2017, 11, 21);
+  const spRet = upd(rec('10.3892/ol.2018.7943', '[Retracted] Pediatric sarcomas (Review)', cao, 2018, 2, 2), '10.3892/ol.2017.7467');
+  it('a notice titled "[Retracted] <title>" still matches its own reference, and not the article\'s (Spandidos 2018)', async () => {
+    const own = 'Cao J, An Q, Wang L. [Retracted] Pediatric sarcomas (Review). Oncol Lett. 2018.';
+    expect(await found(own, [spRet])).toBe('10.3892/ol.2018.7943');
+    const art = 'Cao J, An Q, Wang L. Pediatric sarcomas (Review). Oncol Lett. 2018;15:23-30.';
+    expect(await found(art, [spRet, spArt])).toBe('10.3892/ol.2017.7467');
+  });
+  it('an update-to naming the record itself does not make it a notice (IEEE)', async () => {
+    const paper = upd(rec('10.1109/iccet.2010.5485993', 'Notice of Retraction: Cockroach Swarm Optimization', [{ given: '', family: 'Chen ZhaoHui' }], 2010, 4, 1), '10.1109/iccet.2010.5485993');
+    expect(notices.recordIsNotice(paper)).toBe(false);
+    expect(notices.recordIsNotice(acsW)).toBe(true);
+    expect(notices.recordIsNotice({ ...acs, 'update-to': [{ DOI: '10.1000/x', type: 'correction' }] })).toBe(false);
+  });
+  it('a bracketed AMA note between title and journal is dropped, the journal kept', () => {
+    expect(notices.withoutLinkedNotes('Mokdad AH, Marks JS, Stroup DF, Gerberding JL. Actual causes of death in the United States, 2000 [published correction appears in JAMA. 2005;293(3):293-294]. JAMA. 2004;291(10):1238-1245.'))
+      .toBe('Mokdad AH, Marks JS, Stroup DF, Gerberding JL. Actual causes of death in the United States, 2000. JAMA. 2004;291(10):1238-1245.');
+  });
   it('the rejection says why', async () => {
     axiosGetMock.mockResolvedValue({ status: 200, data: { message: { items: [mokdadCorrection] } } });
     const o = await lib.findDOIFromReferenceDetailed(MOKDAD_NLM);

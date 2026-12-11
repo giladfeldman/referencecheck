@@ -218,17 +218,22 @@ Detector", 10th International Conference ...`: the venue is not read as title wo
 
 **Notices (0.8.0).** A correction, erratum, retraction or expression-of-concern notice shares the
 authors, title and often a year (within one) of the work it is about, so the three checks cannot
-separate them. A record whose title opens or closes as a notice (`Correction: ...`, `Erratum:
-"..."`, `Publisher Correction: ...`, `Retraction Note to: ...`, `Withdrawal notice to ...`, `Editorial retraction`, `...—Correction`)
-matches only a reference that writes its notice word (`correction`, `erratum`, `retraction` ...);
-a linked-notice note (`Erratum in: ...`, `Published correction appears in ...`) does not count. A
-record that is not a notice does not match a reference whose title opens as one. Either way the
-title check is `mismatched`; the reason starts `Notice mismatch:` unless a year or author mismatch
-is reported first. This is a title-pattern rule, not a full notice detector: it reads only these
-title shapes. `Correction for attenuation ...`, `Retraction of fibrin clots ...`, `Withdrawal of
-...` and `Retraction Watch ...` are ordinary titles, and so is IEEE's `Notice of Retraction: ...`,
-which IEEE puts on the retracted paper's own record. A notice that repeats its article's title with
-no notice word (some NLM retractions, SciELO's `RETRATAÇÃO:` on both records) is not told apart.
+separate them. A record is a notice when its title opens or closes as one (`Correction: ...`,
+`Erratum: "..."`, `Publisher Correction: ...`, `Retraction Note to: ...`, `Withdrawal notice to
+...`, `Editorial retraction`, `...—Correction`), or when its Crossref `update-to` names ANOTHER
+work as retracted, withdrawn, removed or of concern (this finds `Withdrawal of <title>`,
+`Retraction of articles`, and notices that repeat the article's title). A notice matches only a
+reference that writes its notice word (`correction`, `erratum`, `retraction` ...; retraction and
+withdrawal by their root, so Spandidos' `[Retracted] <title>` counts) outside a
+linked-notice note (`Erratum in: ...`, `Published correction appears in ...`, `[published
+correction appears in ...]`), or that says it is the notice (`Retraction of: ...`, `(Retraction of
+351, 637, 1998)`). A record that is not a notice does not match a reference that is one. Either
+way the title check is `mismatched`; the reason starts `Notice mismatch:` unless a year or author
+mismatch is reported first. These are title, note and `update-to` patterns, not a full notice
+detector. `Correction for attenuation ...`, `Retraction of fibrin clots ...` (no `update-to`) and
+`Retraction Watch ...` are ordinary titles, and so is IEEE's `Notice of Retraction: ...`, whose
+`update-to` names the paper itself. A correction notice is recognised by its title only (a
+corrected-and-republished article carries a correction `update-to` and is a work).
 
 ### `findDOIFromReferenceDetailed(referenceText, creds?)` — preferred
 

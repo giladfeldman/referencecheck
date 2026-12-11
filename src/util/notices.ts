@@ -37,13 +37,24 @@ const NOTICE_END_IN_TEXT = /[—–]\s*(?:Correction|Erratum|Corrigendum|Retract
  * "Published correction appears in JAMA. 2005;293(3):293." The note is not part of the
  * reference: its year and its "Erratum" are the notice's.
  */
-const LINKED_NOTE = /(?:[.;]\s*(?:Erratum|Errata|Corrigendum|Retraction|Retracted|Partial\s+retraction|Comment|Comments|Update|Updated|Corrected\s+and\s+republished|Republished|Expression\s+of\s+concern|Summary\s+for\s+patients)\s+(?:in|for|on|of|from|to)\s*:|[.;]\s*Published\s+(?:correction|erratum|retraction)s?\s+appears?\s+in\b|[[(]\s*(?:Erratum|Correction|Retraction|Retracted)\s+(?:appears?\s+in|in)\b)/iu;
+const LINKED_NOTE = /(?:[.;]\s*(?:Erratum|Errata|Corrigendum|Retraction|Retracted|Partial\s+retraction|Comment|Comments|Update|Updated|Corrected\s+and\s+republished|Republished|Expression\s+of\s+concern|Summary\s+for\s+patients)\s+(?:in|for|on|of|from|to)\s*:|[.;]\s*Published\s+(?:correction|erratum|retraction)s?\s+appears?\s+in\b)/iu;
+/** The same note in brackets, anywhere in the reference: AMA's "[published correction appears in
+ * JAMA. 1996;275:446]" between the title and the journal (Wiley AMA Style Manual; consult round 3). */
+const BRACKETED_NOTE = /\s*\[\s*(?:published\s+)?(?:erratum|correction|retraction)s?\s+(?:appears?\s+)?in\b[^\]]*\]/giu;
 
-/** The reference without a trailing linked-notice note ("Erratum in: ..."). */
+/**
+ * A note saying the reference IS a notice about another work: NLM's "Retraction of: <the
+ * article>" after a notice's own reference, or "(Retraction of 351, 637, 1998)". A colon or a
+ * bracket is required: "Correction for attenuation" opens an ordinary title.
+ */
+const NOTE_OF = /(?:[.;]\s*(?:Retraction|Erratum|Errata|Corrigendum|Correction|Withdrawal|Expression\s+of\s+concern)\s+(?:of|for)\s*:|[([]\s*(?:Retraction|Erratum|Errata|Corrigendum|Correction|Withdrawal|Expression\s+of\s+concern)\s+(?:of|for)\b)/iu;
+
+/** The reference without its linked-notice notes ("Erratum in: ...", "[published correction appears in ...]"). */
 export function withoutLinkedNotes(text: string): string {
   if (typeof text !== 'string') return '';
-  const m = LINKED_NOTE.exec(text);
-  return m ? text.slice(0, m.index + 1) : text;
+  const t = text.replace(BRACKETED_NOTE, '');
+  const m = LINKED_NOTE.exec(t);
+  return m ? t.slice(0, m.index + 1) : t;
 }
 
 /** A title (of a record) that names a correction, erratum, retraction or expression-of-concern notice. */
@@ -53,15 +64,39 @@ export function isNoticeTitle(title: string): boolean {
   return NOTICE_START.test(t) || NOTICE_END.test(t);
 }
 
-/** A Crossref record that is a notice, by its title. The relation `update-to` is not used: a
- * corrected-and-republished article carries one and is a citable work. */
+/** Crossref `update-to` types that make the record a notice, with the word a reference to it writes. */
+const NOTICE_UPDATES: Readonly<Record<string, string>> = {
+  retraction: 'retraction', partial_retraction: 'retraction', withdrawal: 'withdrawal', removal: 'removal', expression_of_concern: 'concern',
+};
+
+/** The notice word of a record's `update-to` naming ANOTHER work as retracted, withdrawn, removed
+ * or of concern. Some notices have no notice title: "Withdrawal of <article title>" (ACS),
+ * "Retraction of articles" (IUCr), or the article's own title (Springer, Wolters Kluwer). IEEE's
+ * "Notice of Retraction: <title>" record points to itself and is the paper (consult round 3).
+ * Corrections are read from the title only: a corrected-and-republished article carries a
+ * correction `update-to` and is a citable work. */
+function updateNoticeWord(item: unknown): string | undefined {
+  const own = String((item as any)?.DOI ?? '').toLowerCase();
+  const updates = (item as any)?.['update-to'];
+  if (!Array.isArray(updates)) return undefined;
+  for (const u of updates) {
+    const word = NOTICE_UPDATES[String(u?.type ?? '').toLowerCase()];
+    const target = String(u?.DOI ?? '').toLowerCase();
+    if (word && target && target !== own) return word;
+  }
+  return undefined;
+}
+
+/** A Crossref record that is a notice: by its title, or by an `update-to` naming another work as
+ * retracted, withdrawn, removed or of concern. */
 export function recordIsNotice(item: unknown): boolean {
   const titles = (item as any)?.title;
-  return Array.isArray(titles) && titles.some((t: unknown) => typeof t === 'string' && isNoticeTitle(t));
+  return (Array.isArray(titles) && titles.some((t: unknown) => typeof t === 'string' && isNoticeTitle(t))) || updateNoticeWord(item) !== undefined;
 }
 
 /** A reference that cites a notice: a sentence or quoted title in it opens as one, or its title closes as one. */
 export function referenceIsNotice(text: string): boolean {
+  if (typeof text === 'string' && NOTE_OF.test(text)) return true;
   const t = withoutLinkedNotes(text);
   for (const m of t.matchAll(/(?:^|[.?!)\]]\s+|[“"‘]\s*)(?=\S)/gu)) {
     const at = (m.index ?? 0) + m[0].length;
@@ -73,6 +108,9 @@ export function referenceIsNotice(text: string): boolean {
 /** The notice word of a notice title ("Correction", "Erratum", "Retraction", "Concern", ...). */
 const NOTICE_WORD = /(?<![\p{L}])(erratum|errata|corrigend\p{L}*|correction|addendum|concern|retraction|withdrawal)/iu;
 
+/** A notice word opening a title that is not a notice title by its shape ("Withdrawal of ..."). */
+const LEADING_NOTICE_WORD = /^\s*(?:Notice\s+of\s+)?(erratum|errata|corrigend\p{L}*|correction|addendum|retraction|withdrawal)/iu;
+
 /**
  * A notice record against a reference that is not one, or the reverse. When the record is the
  * notice, the reference must write its notice word (any shape: '"Editorial retraction,"',
@@ -83,9 +121,16 @@ const NOTICE_WORD = /(?<![\p{L}])(erratum|errata|corrigend\p{L}*|correction|adde
 export function noticeMismatch(referenceText: string, item: unknown): boolean {
   const titles: string[] = Array.isArray((item as any)?.title) ? (item as any).title.filter((t: unknown) => typeof t === 'string') : [];
   const notice = titles.find((t) => isNoticeTitle(t));
-  if (notice === undefined) return referenceIsNotice(referenceText);
-  const word = NOTICE_WORD.exec(notice.replace(/<[^>]+>/g, ''))?.[1];
+  const byUpdate = notice === undefined ? updateNoticeWord(item) : undefined;
+  if (notice === undefined && byUpdate === undefined) return referenceIsNotice(referenceText);
+  // The title's own notice word when it has one ("Withdrawal of ..."), else the update's.
+  const word = (notice !== undefined ? NOTICE_WORD.exec(notice.replace(/<[^>]+>/g, ''))?.[1] : LEADING_NOTICE_WORD.exec(titles[0] ?? '')?.[1]) ?? byUpdate;
   if (!word) return !referenceIsNotice(referenceText);
-  const stem = word.toLowerCase().replace(/^corrigend.*/, 'corrigend');
-  return !new RegExp(String.raw`(?<![\p{L}])${stem}`, 'iu').test(withoutLinkedNotes(referenceText));
+  // A notice's own reference may carry the adjective instead (Spandidos titles a retraction notice
+  // "[Retracted] <the article's title>", 10.3892/ol.2018.7943), so retraction and withdrawal are
+  // compared by their root. Corrections keep the whole word: "correct" also opens ordinary words.
+  const stem = word.toLowerCase().replace(/^corrigend.*/, 'corrigend').replace(/^retraction$/, 'retract').replace(/^withdrawal$/, 'withdr');
+  if (new RegExp(String.raw`(?<![\p{L}])${stem}`, 'iu').test(withoutLinkedNotes(referenceText))) return false;
+  // NLM writes a notice's own reference with "Retraction of: <the article>" after it.
+  return !NOTE_OF.test(referenceText);
 }

@@ -28,9 +28,24 @@ export const DEDUP_CONFIG = { threshold: 0.85, authorWeighting: 0.4, titleWeight
 
 const MAX_AUTHORS = 6;
 
+// DOIs whose real record has an update-to naming itself (an Elsevier removal, an IEEE retraction
+// on the paper). A row that gives such a record another DOI renames that entry too, or the copy
+// would name a different work and look like a notice, which the real record is not.
+const SELF_UPDATED = new Set();
+
 function load(name) {
   const j = JSON.parse(fs.readFileSync(path.join(FIXTURES, name), 'utf8'));
-  return j.message ?? j;
+  const m = j.message ?? j;
+  for (const u of m?.['update-to'] ?? []) if (u?.DOI && m.DOI && u.DOI.toLowerCase() === m.DOI.toLowerCase()) SELF_UPDATED.add(m.DOI.toLowerCase());
+  return m;
+}
+
+function keepSelfUpdates(record) {
+  const ups = record?.['update-to'];
+  if (!Array.isArray(ups) || !record.DOI) return record;
+  const own = record.DOI.toLowerCase();
+  const renamed = ups.map((u) => (u?.DOI && SELF_UPDATED.has(u.DOI.toLowerCase()) && u.DOI.toLowerCase() !== own ? { ...u, DOI: record.DOI } : u));
+  return renamed.some((u, k) => u !== ups[k]) ? { ...record, 'update-to': renamed } : record;
 }
 
 function yearOf(m) {
@@ -178,7 +193,7 @@ function buildRows() {
   const dedup = [];
   const doi = [];
   const addDedup = (cls, label, a, b, note) => dedup.push({ kind: 'dedup', cls, label, a, b, note });
-  const addDoi = (cls, label, text, candidate, note) => doi.push({ kind: 'doi', cls, label, text, candidate: withGivenNames(text, candidate), note });
+  const addDoi = (cls, label, text, candidate, note) => doi.push({ kind: 'doi', cls, label, text, candidate: withGivenNames(text, keepSelfUpdates(candidate)), note });
 
   WORKS.forEach(({ file, w }, i) => {
     const other = WORKS[(i + 1) % WORKS.length].w;

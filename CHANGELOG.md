@@ -41,10 +41,16 @@ rejects the right DOI. The 0.3.0 attempt failed review six times and was withdra
   Withdrawal notices count too (`Withdrawal notice to '...'`). This also fixes two known errors of
   the labelled set (a `Corrigendum: <title>` notice and an Elsevier withdrawal notice accepted for
   their articles).
-  It is a title-pattern rule: IEEE's `Notice of Retraction: ...` (put on the retracted paper's own
-  record) and titles opening `Retraction of` / `Withdrawal of` are works, and an AMA `Published
-  correction appears in ...` note is not part of the reference (consult round 2). A notice that
-  repeats its article's title with no notice word is still not told apart.
+  A record is also a notice when its Crossref `update-to` names another work as retracted,
+  withdrawn, removed or of concern: this finds the ACS `Withdrawal of <title>` notice, IUCr's
+  `Retraction of articles`, and retractions that repeat the article's title (Springer, Wolters
+  Kluwer), each of which had been returned for the article. IEEE's `Notice of Retraction: ...`
+  record names itself and stays the paper; `Retraction of fibrin clots ...` has no `update-to` and
+  stays a work. A notice's own reference may write `Retracted` or `Withdrawn` for the notice word
+  (Spandidos titles its retraction notices `[Retracted] <title>`, 10.3892/ol.2018.7943). A reference saying it is the notice (`Retraction of: ...`, `(Retraction of 351,
+  637, 1998)`) no longer matches the article, and AMA `Published correction appears in ...` notes,
+  trailing or in brackets after the title, are not part of the reference (consult rounds 2-3). The
+  reason is `Notice mismatch: ...` unless a year or author mismatch is reported first.
 - **A quoted title ends at its closing quote.** `"Faux Reality Detector", 10th International
   Conference ...` read the venue as title words and rejected the right record (a real publication
   list entry); the opening quote also ended the title at its first word.
@@ -62,13 +68,18 @@ rejects the right DOI. The 0.3.0 attempt failed review six times and was withdra
 
 ### Evidence
 - Red run on v0.7.0: the new `tests/parity/yearSets.test.ts` failed 13 tests (every year, `compareYear` and Vancouver case) and passed its 14 controls (an access year, a year two away, main-text sentences, the 0.2.x scores).
+- Red run without the root comparison: the Spandidos test (`[Retracted] Pediatric sarcomas (Review)`, 10.3892/ol.2018.7943, against its own reference) failed; 18 right-DOI rows of the labelled set had been rejected the same way.
+- Red run on the consult round 2 fix commit (d5f9890): the six new round-3 tests in `tests/parity/noticeMatch.test.ts` failed (the ACS withdrawal, the Schulz retraction and its own NLM reference, the Medicine retraction with no authors, the update-to test (an ACS withdrawal whose update-to names the article was not read as a notice), the bracketed AMA note); the records are the real Crossref metadata of the cited DOIs.
 - Red run on the consult round 2 commit (99122a0): the three new round-2 tests in `tests/parity/noticeMatch.test.ts` failed (the AMA correction note, IEEE `Notice of Retraction:`, `Retraction of` / `Withdrawal of` titles); the withdrawal-notice test failed on 95b535f.
 - Red run on the first 0.8.0 commit (8c63554): the new `tests/parity/noticeMatch.test.ts` failed 13
   tests (the JAMA correction and ApJ erratum pairs, the quoted title, three non-English access
   dates, month ranges, IEEE entries, the table caption) and passed its 6 controls. The records in
   it are the real Crossref metadata of the cited DOIs.
 - The labelled release set (1,658 rows built from real Crossref records): 21 false merges, 4 missed
-  merges, 25 wrong accepts (27 in 0.7.0: the notice rule fixed two), 1 right reject.
+  merges, 23 wrong accepts (27 in 0.7.0: the notice rule fixed four, among them Science's
+  `Editorial retraction` accepted for references titled `Editorial` and `Introduction`), 1 right
+  reject. The set's rows that give a record another DOI now rename an `update-to` that named the
+  record itself, so such a copy is not mistaken for a notice.
 
 ## 0.7.0 — 2026-12-10
 
