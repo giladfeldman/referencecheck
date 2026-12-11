@@ -6,7 +6,8 @@
  * date), and whichever single number a rule picks, some real shape picks the wrong one, and a
  * wrong year rejects the right DOI. So no reader here picks: it returns every year the text may
  * give, and a comparison passes when ANY of them is within one year of ANY date of the other
- * side. The 0.2.x pick is always among them, so a comparison 0.2.x passed still passes.
+ * side. The 0.2.x pick is always among them (read without a linked-notice note), so a comparison
+ * 0.2.x passed still passes unless it passed on the note's year.
  *
  * Internal: not exported from the package.
  */
@@ -41,11 +42,13 @@ export function referenceYears(text: string): number[] {
   if (typeof text !== 'string' || !text) return [];
   const out: number[] = [];
   const add = (y: number) => { if (!out.includes(y)) out.push(y); };
-  const p = year02(text);
-  if (p !== null) add(p);
   // A linked-notice note ("Erratum in: JAMA. 2005;293:293") gives the notice's year, not the
-  // work's (consult round 1).
+  // work's (consult round 1). The 0.2.x pick reads the text without it too: it took "(2014)" from
+  // "... Phys. Rev. Lett. 105, 011101, 2010. Erratum: Phys. Rev. Lett. 113, 119901 (2014)" (consult
+  // round 8); on the full text only when the note held the reference's only year.
   const own = withoutLinkedNotes(text);
+  const p = year02(own) ?? year02(text);
+  if (p !== null) add(p);
   for (const m of own.matchAll(SUFFIXED_YEAR)) add(parseInt(m[1], 10));
   for (const m of own.matchAll(BARE_YEAR)) {
     // The date a page was read is not when the work appeared: "Accessed 2020", "[cited 2020 Mar 3]",

@@ -66,6 +66,11 @@ rejects the right DOI. The 0.3.0 attempt failed review six times and was withdra
   counts only before a quoted title, so Wegner's article `Corrections to Scaling Laws`
   (10.1103/PhysRevB.5.4529) is not a notice; the closing erratum note may also give the year before
   the page (`Phys. Rev. Lett. 113 (2014) 119901`) or cite `ibid.` (`Erratum- ibid. 71:129901(2005)`).
+  Consult round 8: the plural also counts before a colon (Springer `Corrections to: ...`,
+  10.1007/s10295-018-2036-2, had passed for its article) or alone; an erratum titled just
+  `Erratum` keeps its own citation (`WYSESSION, M. Erratum. Nature 381, 562 (1996).` had been cut
+  to the author); and the 0.2.x year pick no longer reads an erratum note, so a 2014 erratum
+  candidate no longer passes the year check for a 2010 reference that carries the note.
   A reference saying it is the notice (`Retraction of: ...`, `(Retraction of 351,
   637, 1998)`) no longer matches the article, and AMA `Published correction appears in ...` notes,
   trailing or in brackets after the title, are not part of the reference (consult rounds 2-3). The
@@ -87,6 +92,7 @@ rejects the right DOI. The 0.3.0 attempt failed review six times and was withdra
 
 ### Evidence
 - Red run on v0.7.0: the new `tests/parity/yearSets.test.ts` failed 13 tests (every year, `compareYear` and Vancouver case) and passed its 14 controls (an access year, a year two away, main-text sentences, the 0.2.x scores).
+- Red run on the consult round 7 commit (656b61d): the three consult round 8 tests failed (the Nature `Erratum` citation cut, `Corrections to:` not a notice, the erratum note's `(2014)` in the year set).
 - Red run on the consult round 6 commit (dd9dfd6): the two consult round 7 tests failed (Wegner's `Corrections to Scaling Laws` read as a notice, the PNAS `Erratum- ibid.` note kept).
 - Red run on the consult round 5 commit (2c70de4): the two consult round 6 tests failed (IEEE `Corrections to`, the closing physics `Erratum:` note).
 - Red run on the consult round 4 commit (1b3b47b): the three consult round 5 tests failed (the `Correctional` journal name, the ICMJE `[retraction of Garey CE, ...]` entry, the physics `[Erratum: ...]` note).

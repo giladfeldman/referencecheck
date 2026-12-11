@@ -306,3 +306,22 @@ describe('notices: consult round 7 (real records and citations)', () => {
     expect(notices.referenceIsNotice(epj)).toBe(false);
   });
 });
+
+describe('notices: consult round 8 (real records and citations)', () => {
+  it('an erratum titled just "Erratum" keeps its own citation (Nature 381, 562, 1996)', async () => {
+    const ref = 'WYSESSION, M. Erratum. Nature 381, 562 (1996).';
+    expect(notices.withoutLinkedNotes(ref)).toBe(ref);
+    expect(notices.referenceIsNotice(ref)).toBe(true);
+  });
+  it('plural "Corrections to:" / "Corrections to :" / "Corrections" are notices (Springer 2018, an IEEE citation export, Wiley in PubMed)', () => {
+    expect(notices.isNoticeTitle('Corrections to: Enhanced lincomycin production by co‑overexpression of <i>metK1</i> and <i>metK2</i> in <i>Streptomyces lincolnensis</i>')).toBe(true);
+    expect(notices.isNoticeTitle('Corrections')).toBe(true);
+    expect(notices.referenceIsNotice('Alanazi F, Bilal M, Armghan A. Corrections to :A Metaheuristic Approach Based Feasibility Assessment and Design of Solar, Wind, and Grid Powered Charging of Electric Vehicles. IEEE Access. 2026;14:126199.')).toBe(true);
+    expect(notices.isNoticeTitle('Corrections to Scaling Laws')).toBe(false);
+  });
+  it('the 0.2.x year pick does not read an erratum note (Bañados and Ferreira 2010, erratum 2014)', async () => {
+    const years: any = await import('../../src/util/years.js');
+    expect(years.referenceYears("M. Bañados and P. G. Ferreira, Eddington's theory of gravity and its progeny, Phys. Rev. Lett. 105, 011101, 2010. Erratum: Phys. Rev. Lett. 113, 119901 (2014).")).toEqual([2010]);
+    expect(years.referenceYears("M. Bañados and P. G. Ferreira, Eddington's theory of gravity and its progeny, Phys. Rev. Lett. 105, 011101, 2010 [Erratum: Phys. Rev. Lett. 113, 119901 (2014)].")).toEqual([2010]);
+  });
+});
