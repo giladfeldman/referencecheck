@@ -223,10 +223,12 @@ separate them. A record is a notice when its title opens or closes as one (`Corr
 to: ...`, `Withdrawal notice to ...`, `Editorial retraction`, `...—Correction`), or when its
 Crossref `update-to` names ANOTHER work as retracted, withdrawn, removed or of concern (this finds
 `Withdrawal of <title>`, `Retraction of articles`, and notices that repeat the article's title). A
-notice matches only a reference that writes its notice word as a whole word, more often than the
-record's title does apart from its notice mark, outside a linked-notice note (`Erratum in: ...`,
-`Published correction appears in ...`, `[published correction appears in ...]`, `[Erratum in:
-...]`); or that says it is the notice (`Retraction of: ...`, `(Retraction of 351, 637, 1998)`); or,
+notice matches only a reference that writes its notice word as a whole word (a plural, `errata`
+and `corrigenda` count; `Correctional` does not), more often than the record's title does apart
+from its notice mark, outside a linked-notice note (`Erratum in: ...`, `Published correction
+appears in ...`, `[published correction appears in ...]`, `[Erratum in: ...]`, `[errata in West J
+Med ...]`, `[Erratum: Phys. Rev. Lett. 113, 119901 (2014)]`); or that says it is the notice
+(`Retraction of: ...`, `(Retraction of 351, 637, 1998)`, `[retraction of Garey CE, ...]`); or,
 for a notice titled `[Retracted] <title>` (Spandidos), that writes `Retracted` just before that
 title, bracketed or not. The
 word is the title's (`correction`, `erratum`, `retraction`, `withdrawal`, `concern` ...) or, for a

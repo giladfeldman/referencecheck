@@ -41,24 +41,33 @@ const NOTICE_END_IN_TEXT = /[—–]\s*(?:Correction|Erratum|Corrigendum|Retract
 const LINKED_NOTE = /(?:[.;]\s*(?:Erratum|Errata|Corrigendum|Retraction|Retracted|Partial\s+retraction|Comment|Comments|Update|Updated|Corrected\s+and\s+republished|Republished|Expression\s+of\s+concern|Summary\s+for\s+patients)\s+(?:in|for|on|of|from|to)\s*:|[.;]\s*Published\s+(?:correction|erratum|retraction)s?\s+appears?\s+in\b)/iu;
 /** The same note in brackets, anywhere in the reference: AMA's "[published correction appears in
  * JAMA. 1996;275:446]" between the title and the journal (Wiley AMA Style Manual; consult round 3),
- * or "[Erratum in: ...]". "appears in" or "in:" is required: PubMed's English title of a Spanish
- * erratum is "[Correction in article by Bonanad et al. ...]" (10.1016/j.recesp.2020.09.041), a
- * title, not a note (consult round 4). */
-const BRACKETED_NOTE = /\s*\[\s*(?:published\s+)?(?:erratum|correction|retraction)s?\s+(?:appears?\s+in\b|in\s*:)[^\]]*\]/giu;
+ * "[Erratum in: ...]", "[errata in West J Med ...]" or the physics "[Erratum: Phys. Rev. Lett. 113,
+ * 119901 (2014)]" (consult round 5). "appears in", "in:", "in <Journal>" or a colon is required:
+ * PubMed's English title of a Spanish erratum is "[Correction in article by Bonanad et al. ...]"
+ * (10.1016/j.recesp.2020.09.041), a title, not a note (consult round 4). */
+const BRACKETED_NOTE = /\s*\[\s*(?:published\s+)?(?:errat(?:um|a)|correction|retraction)s?(?:\s+appears?\s+in\b|\s+in\s*:|\s*:)[^\]]*\]/giu;
+/** "[errata in West J Med ...]": "in" then a capitalised journal name, read case-sensitively. */
+const BRACKETED_NOTE_JOURNAL = /\s*\[\s*(?:[Pp]ublished\s+)?(?:[Ee]rrat(?:um|a)|[Cc]orrection|[Rr]etraction)s?\s+in\s+\p{Lu}[^\]]*\]/gu;
 
 /**
  * A note saying the reference IS a notice about another work: NLM's "Retraction of: <the
  * article>" after a notice's own reference, or "(Retraction of 351, 637, 1998)". A colon, or a
- * bracket with a volume number, is required: "Correction for attenuation" opens an ordinary
- * title, and PubMed brackets translated titles ("[Retraction of processes of remaining cells of
- * the leech nervous system ...]", PMID 3390581; consult round 4).
+ * bracket followed by a volume number or a Vancouver author ("[retraction of Garey CE, ...]", the
+ * 1997 ICMJE example; consult round 5), is required: "Correction for attenuation" opens an
+ * ordinary title, and PubMed brackets translated titles ("[Retraction of processes of remaining
+ * cells of the leech nervous system ...]", PMID 3390581; consult round 4).
  */
-const NOTE_OF = /(?:[.;]\s*(?:Retraction|Erratum|Errata|Corrigendum|Correction|Withdrawal|Expression\s+of\s+concern)\s+(?:of|for)\s*:|[([]\s*(?:Retraction|Erratum|Errata|Corrigendum|Correction|Withdrawal|Expression\s+of\s+concern)\s+(?:of|for)\s*(?::|\d))/iu;
+const NOTE_OF_WORDS = String.raw`(?:Retraction|Erratum|Errata|Corrigendum|Correction|Withdrawal|Expression\s+of\s+concern)`;
+const NOTE_OF_MARK = new RegExp(String.raw`(?:[.;]\s*${NOTE_OF_WORDS}\s+(?:of|for)\s*:|[([]\s*${NOTE_OF_WORDS}\s+(?:of|for)\s*[:\d])`, 'iu');
+/** The bracketed form followed by a Vancouver author, "Garey CE": case-sensitive, so the capital and
+ * initials are real ("[Retraction of processes of ..." is a title). */
+const NOTE_OF_AUTHOR = new RegExp(String.raw`[([]\s*(?:[Rr]etraction|[Ee]rratum|[Ee]rrata|[Cc]orrigendum|[Cc]orrection|[Ww]ithdrawal|[Ee]xpression\s+of\s+concern)\s+(?:of|for)\s+\p{Lu}[\p{L}'’-]+\s+\p{Lu}{1,3}\b`, 'u');
+const NOTE_OF = { test: (s: string): boolean => NOTE_OF_MARK.test(s) || NOTE_OF_AUTHOR.test(s) };
 
 /** The reference without its linked-notice notes ("Erratum in: ...", "[published correction appears in ...]"). */
 export function withoutLinkedNotes(text: string): string {
   if (typeof text !== 'string') return '';
-  const t = text.replace(BRACKETED_NOTE, '');
+  const t = text.replace(BRACKETED_NOTE, '').replace(BRACKETED_NOTE_JOURNAL, '');
   const m = LINKED_NOTE.exec(t);
   return m ? t.slice(0, m.index + 1) : t;
 }
@@ -136,8 +145,11 @@ export function noticeMismatch(referenceText: string, item: unknown): boolean {
   // its notice marker: a notice repeating an article title that holds the word ("Gingival
   // retraction ...") is not matched by a reference to the article. Whole words only: "(retracted)"
   // after an article's title (Turabian) and "retractor" are not the notice (consult round 4).
-  const stem = word.toLowerCase().replace(/^corrigend.*/, 'corrigend');
-  const wordRe = new RegExp(String.raw`(?<![\p{L}])${stem}`, 'giu');
+  // Bounded on both sides ("Journal of Correctional Health Care" holds no "correction", consult
+  // round 5); a plural and the Latin singular/plural count as the word.
+  const w = word.toLowerCase();
+  const stem = /^corrigend/.test(w) ? 'corrigend(?:um|a)' : /^errat/.test(w) ? 'errat(?:um|a)' : `${w}s?`;
+  const wordRe = new RegExp(String.raw`(?<![\p{L}])${stem}(?![\p{L}])`, 'giu');
   const source = (notice ?? titles[0] ?? '').replace(/<[^>]+>/g, '');
   const marked = notice !== undefined || LEADING_NOTICE_WORD.test(titles[0] ?? '');
   const inTitle = Math.max(0, (source.match(wordRe) ?? []).length - (marked ? 1 : 0));

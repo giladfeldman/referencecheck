@@ -54,7 +54,12 @@ rejects the right DOI. The 0.3.0 attempt failed review six times and was withdra
   article) no longer match a notice; `Erratum for <authors>, <title>` (mBio 10.1128/mbio.00694-16)
   is a notice; bracketed translated titles such as `[Retraction of processes ...]` (PubMed
   3390581) and `[Correction in article by Bonanad et al. ...]` (10.1016/j.recesp.2020.09.041) are
-  neither a notice nor a linked note and are no longer cut. A reference saying it is the notice (`Retraction of: ...`, `(Retraction of 351,
+  neither a notice nor a linked note and are no longer cut. Consult round 5: the word is bounded on
+  both sides (`Journal of Correctional Health Care` had counted as `correction`, so the 2023
+  correction 10.1089/jchc.2022.29022.correx passed the notice check for the 2020 article);
+  `[Erratum: Phys. Rev. Lett. ... (2014)]` and `[errata in West J Med ...]` are linked notes, so
+  their year no longer joins the reference's years; ICMJE's `[retraction of Garey CE, ...]` marks a
+  reference to the notice again. A reference saying it is the notice (`Retraction of: ...`, `(Retraction of 351,
   637, 1998)`) no longer matches the article, and AMA `Published correction appears in ...` notes,
   trailing or in brackets after the title, are not part of the reference (consult rounds 2-3). The
   reason is `Notice mismatch: ...` unless a year or author mismatch is reported first.
@@ -75,6 +80,7 @@ rejects the right DOI. The 0.3.0 attempt failed review six times and was withdra
 
 ### Evidence
 - Red run on v0.7.0: the new `tests/parity/yearSets.test.ts` failed 13 tests (every year, `compareYear` and Vancouver case) and passed its 14 controls (an access year, a year two away, main-text sentences, the 0.2.x scores).
+- Red run on the consult round 4 commit (1b3b47b): the three consult round 5 tests failed (the `Correctional` journal name, the ICMJE `[retraction of Garey CE, ...]` entry, the physics `[Erratum: ...]` note).
 - Red run on the consult round 3 commit (3bf3d44): the five consult round 4 tests in `tests/parity/noticeMatch.test.ts` failed (PubMed's bracketed `[Retraction of processes ...]`, the Bonanad bracketed title, the mBio `Erratum for` erratum, the NEJM `(retracted)` citation, the `retractor` article).
 - Red run without the root comparison: the Spandidos test (`[Retracted] Pediatric sarcomas (Review)`, 10.3892/ol.2018.7943, against its own reference) failed; 18 right-DOI rows of the labelled set had been rejected the same way.
 - Red run on the consult round 2 fix commit (d5f9890): the six new round-3 tests in `tests/parity/noticeMatch.test.ts` failed (the ACS withdrawal, the Schulz retraction and its own NLM reference, the Medicine retraction with no authors, the update-to test (an ACS withdrawal whose update-to names the article was not read as a notice), the bracketed AMA note); the records are the real Crossref metadata of the cited DOIs.

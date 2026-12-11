@@ -245,3 +245,26 @@ describe('notices: consult round 4 (real records and citations)', () => {
     expect(notices.noticeMismatch(ref, notice)).toBe(true);
   });
 });
+
+describe('notices: consult round 5 (real records and citations)', () => {
+  it('"Correctional" in a journal name is not the word "correction" (Rowell-Cunsolo 2020 against its 2023 correction)', () => {
+    const correction = {
+      DOI: '10.1089/jchc.2022.29022.correx', author: [], issued: { 'date-parts': [[2023, 4, 1]] },
+      title: ['<i>Correction to:</i> Improving Medication Adherence Among Drug-Using HIV-Infected Formerly Incarcerated Individuals: A Pilot Test of Two Interventions, by Rowell-Cunsolo et al. <i>J Correct Health Care</i> (2020). 26(1), 42–54. doi: 10.1177/1078345819897634'],
+    };
+    const ref = 'Rowell-Cunsolo, T. L., Hong, H. K., Mkuu, R., & Britton, A. (2020). Improving medication adherence among drug-using HIV-infected formerly incarcerated individuals: A pilot test of two interventions. Journal of Correctional Health Care, 26(1), 42–54.';
+    expect(notices.noticeMismatch(ref, correction)).toBe(true);
+  });
+  it('the ICMJE "[retraction of Garey CE, ...]" entry is a reference to the notice (1997 Uniform Requirements, example 13)', () => {
+    const ref = 'Garey CE, Schwarzman AL, Rise ML, Seyfried TN. Ceruloplasmin gene defect associated with epilepsy in EL mice [retraction of Garey CE, Schwarzman AL, Rise ML, Seyfried TN. In: Nat Genet 1994;6:426-31]. Nat Genet 1995;11:104.';
+    expect(notices.referenceIsNotice(ref)).toBe(true);
+    expect(notices.referenceIsNotice('[Retraction of processes of remaining cells of the leech nervous system caused by neuron destruction]. 1988.')).toBe(false);
+  });
+  it('a physics "[Erratum: <journal> (year)]" note is not part of the reference (EPJ C 2024, ref. 52)', () => {
+    const ref = "M. Bañados, P.G. Ferreira, Eddington's theory of gravity and its progeny. Phys. Rev. Lett. 105, 011101 (2010). [Erratum: Phys. Rev. Lett. 113, 119901 (2014)]";
+    const kept = notices.withoutLinkedNotes(ref);
+    expect(kept).toContain('(2010)');
+    expect(kept).not.toContain('2014');
+    expect(notices.withoutLinkedNotes('[Correction in article by Bonanad et al. "Coronavirus"]. Rev Esp Cardiol. 2021;74:205-206.')).toContain('Correction in article');
+  });
+});
