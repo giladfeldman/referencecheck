@@ -363,3 +363,12 @@ describe('notices: consult round 10 (real records and citations)', () => {
     expect(notices.withoutLinkedNotes(ref)).toBe(ref);
   });
 });
+
+describe('notices: consult round 11 (real records and citations)', () => {
+  it('a grouped "(a) article; (b) Erratum ..." reference is a reference to the article in (a) (Fournier and Boroukhovskaia 2004, ref. 11)', () => {
+    const ref = '(a) Perdew JP, Burke K, Ernzerhof M (1996) Phys Rev Lett 77: 3865; (b) Erratum (1997) Phys Rev Lett 78: 1396';
+    expect(notices.referenceIsNotice(ref)).toBe(false);
+    const art = rec('10.1103/physrevlett.77.3865', 'Generalized Gradient Approximation Made Simple', [{ given: 'John P.', family: 'Perdew' }, { given: 'Kieron', family: 'Burke' }, { given: 'Matthias', family: 'Ernzerhof' }], 1996, 10, 28);
+    expect(notices.noticeMismatch(ref, art)).toBe(false);
+  });
+});

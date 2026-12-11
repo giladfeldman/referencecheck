@@ -151,7 +151,9 @@ export function recordIsNotice(item: unknown): boolean {
 export function referenceIsNotice(text: string): boolean {
   if (typeof text === 'string' && NOTE_OF.test(text)) return true;
   const t = withoutLinkedNotes(text);
-  for (const m of t.matchAll(/(?:^|[.?!)\]]\s+|[“"‘]\s*)(?=\S)/gu)) {
+  // A one-letter sub-entry label opens a second citation, not this reference's title: "(a) Perdew
+  // JP ... 77: 3865; (b) Erratum (1997) ..." cites the article in (a) (consult round 11).
+  for (const m of t.matchAll(/(?:^|[.?!\]]\s+|(?<!\(\p{L})\)\s+|[“"‘]\s*)(?=\S)/gu)) {
     const at = (m.index ?? 0) + m[0].length;
     if (NOTICE_START.test(t.slice(at, at + 80).split(/[.?!](?:\s|$)/u)[0])) return true;
   }

@@ -239,7 +239,8 @@ the citation before it); or that says it is the notice
 for a notice titled `[Retracted] <title>` (Spandidos), that writes `Retracted` just before that
 title, bracketed or not. The
 word is the title's (`correction`, `erratum`, `retraction`, `withdrawal`, `concern` ...) or, for a
-notice known only by `update-to`, the update's: `retraction`, `withdrawal`, `removal` or `concern`.
+notice known only by `update-to`, the update's: `retraction`, `withdrawal`, `removal`, `concern`, or
+`correction` for a `Corrections` title with a correction update.
 `(retracted)` after an article's title and `retractor` are not the word, and a bracketed
 translated title (`[Retraction of processes ...]`, `[Correction in article by ...]`) is neither a
 note nor a notice. A record that is not a notice does not match a reference that is one. Either
