@@ -289,3 +289,20 @@ describe('notices: consult round 6 (real records and citations)', () => {
     expect(notices.withoutLinkedNotes(own)).toContain('Erratum: Eddington');
   });
 });
+
+describe('notices: consult round 7 (real records and citations)', () => {
+  it('Wegner\'s "Corrections to Scaling Laws" (Phys Rev B 1972) is an article, not a notice', async () => {
+    const w = rec('10.1103/physrevb.5.4529', 'Corrections to Scaling Laws', [{ given: 'Franz J.', family: 'Wegner' }], 1972, 6, 1);
+    expect(notices.recordIsNotice(w)).toBe(false);
+    const ref = 'Wegner, F. J. (1972). Corrections to scaling laws. Physical Review B, 5(11), 4529–4536.';
+    expect(notices.referenceIsNotice(ref)).toBe(false);
+    expect(await found(ref, [w])).toBe('10.1103/physrevb.5.4529');
+  });
+  it('closing physics errata in other orders are linked notes (PNAS "Erratum- ibid.", EPJ C PDF "Erratum: <journal> <vol> (<year>) <page>")', () => {
+    const pnas = 'T. Mora, C.M. Will, Post-Newtonian diagnostic of quasiequilibrium binary configurations of compact objects. Phys Rev D 69:104021 (2004). Erratum- ibid. 71:129901(2005).';
+    expect(notices.withoutLinkedNotes(pnas)).not.toContain('2005');
+    const epj = "M. Bañados, P.G. Ferreira, Eddington's theory of gravity and its progeny. Phys. Rev. Lett. 105, 011101 (2010). Erratum: Phys. Rev. Lett. 113 (2014) 119901.";
+    expect(notices.withoutLinkedNotes(epj)).not.toContain('2014');
+    expect(notices.referenceIsNotice(epj)).toBe(false);
+  });
+});

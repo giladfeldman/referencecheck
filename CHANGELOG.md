@@ -62,7 +62,11 @@ rejects the right DOI. The 0.3.0 attempt failed review six times and was withdra
   reference to the notice again. Consult round 6: IEEE's plural `Corrections to "..."` is a notice
   (10.1109/access.2024.3430149 had passed for the article 10.1109/access.2024.3376441), and a
   closing physics `. Erratum: Phys. Rev. Lett. 113, 119901 (2014)` is a linked note, so the 2010
-  article's reference is no longer read as a reference to its erratum. A reference saying it is the notice (`Retraction of: ...`, `(Retraction of 351,
+  article's reference is no longer read as a reference to its erratum. Consult round 7: the plural
+  counts only before a quoted title, so Wegner's article `Corrections to Scaling Laws`
+  (10.1103/PhysRevB.5.4529) is not a notice; the closing erratum note may also give the year before
+  the page (`Phys. Rev. Lett. 113 (2014) 119901`) or cite `ibid.` (`Erratum- ibid. 71:129901(2005)`).
+  A reference saying it is the notice (`Retraction of: ...`, `(Retraction of 351,
   637, 1998)`) no longer matches the article, and AMA `Published correction appears in ...` notes,
   trailing or in brackets after the title, are not part of the reference (consult rounds 2-3). The
   reason is `Notice mismatch: ...` unless a year or author mismatch is reported first.
@@ -83,6 +87,7 @@ rejects the right DOI. The 0.3.0 attempt failed review six times and was withdra
 
 ### Evidence
 - Red run on v0.7.0: the new `tests/parity/yearSets.test.ts` failed 13 tests (every year, `compareYear` and Vancouver case) and passed its 14 controls (an access year, a year two away, main-text sentences, the 0.2.x scores).
+- Red run on the consult round 6 commit (dd9dfd6): the two consult round 7 tests failed (Wegner's `Corrections to Scaling Laws` read as a notice, the PNAS `Erratum- ibid.` note kept).
 - Red run on the consult round 5 commit (2c70de4): the two consult round 6 tests failed (IEEE `Corrections to`, the closing physics `Erratum:` note).
 - Red run on the consult round 4 commit (1b3b47b): the three consult round 5 tests failed (the `Correctional` journal name, the ICMJE `[retraction of Garey CE, ...]` entry, the physics `[Erratum: ...]` note).
 - Red run on the consult round 3 commit (3bf3d44): the five consult round 4 tests in `tests/parity/noticeMatch.test.ts` failed (PubMed's bracketed `[Retraction of processes ...]`, the Bonanad bracketed title, the mBio `Erratum for` erratum, the NEJM `(retracted)` citation, the `retractor` article).

@@ -20,10 +20,12 @@ const LEAD = String.raw`(?:(?:Publisher(?:['’]s)?|Authors?['’]?|Editorial|Ed
 const FOLLOW = String.raw`(?:\s*:|\s+to\b|\s*[\[(“"‘'—–]|\s+-\s|\s*\.?\s*$)`;
 /** A title that opens as a notice. "Notice of Retraction:" is not one: IEEE puts it before the
  * retracted ARTICLE's own title, and SciELO puts "RETRATAÇÃO:" before both the article and its
- * notice, so neither marks a notice (consult round 2). */
+ * notice, so neither marks a notice (consult round 2). The plural "Corrections to" counts only
+ * before a quoted title, IEEE's form ("Corrections to “A Comprehensive Survey ...”"): Wegner's
+ * "Corrections to Scaling Laws" (10.1103/PhysRevB.5.4529) is an article (consult round 7). */
 const NOTICE_START = new RegExp(
   String.raw`^${LEAD}(?:(?:Erratum|Errata|Corrigendum|Corrigenda)\s+for\b` +
-    String.raw`|(?:Erratum|Errata|Corrigendum|Corrigenda|Corrections?|Addendum|Expression\s+of\s+Concern` +
+    String.raw`|Corrections\s+to\s*[“"‘']|(?:Erratum|Errata|Corrigendum|Corrigenda|Correction|Addendum|Expression\s+of\s+Concern` +
     String.raw`|(?:Retraction|Withdrawal)(?:\s+(?:Note|Notice|Statement))?)${FOLLOW})`,
   'iu',
 );
@@ -35,11 +37,22 @@ const NOTICE_END_IN_TEXT = /[—–]\s*(?:Correction|Erratum|Corrigendum|Retract
 /**
  * A note linking a reference to a notice about it, as PubMed and NLM style write it after the
  * reference: "... 2004;291(10):1238-45. Erratum in: JAMA. 2005;293(3):293-4.", and AMA style as
- * "Published correction appears in JAMA. 2005;293(3):293.", and physics style as a closing
- * ". Erratum: Phys. Rev. Lett. 113, 119901 (2014)" (a journal, volume, page and year only; consult
- * round 6). The note is not part of the reference: its year and its "Erratum" are the notice's.
+ * "Published correction appears in JAMA. 2005;293(3):293." (closing physics errata: see
+ * PHYSICS_ERRATUM). The note is not part of the reference: its year and its "Erratum" are the notice's.
  */
-const LINKED_NOTE = /(?:[.;]\s*(?:Erratum|Errata|Corrigendum|Retraction|Retracted|Partial\s+retraction|Comment|Comments|Update|Updated|Corrected\s+and\s+republished|Republished|Expression\s+of\s+concern|Summary\s+for\s+patients)\s+(?:in|for|on|of|from|to)\s*:|[.;]\s*Published\s+(?:correction|erratum|retraction)s?\s+appears?\s+in\b|[.;,]\s*(?:Erratum|Errata|Corrigendum|Addendum)\s*:(?=\s*(?:\p{Lu}[\p{L}]*\.?\s+){1,6}\d+\s*,\s*\p{Lu}?\d+\s*\(\d{4}\)\s*\.?\s*$))/iu;
+const LINKED_NOTE = /(?:[.;]\s*(?:Erratum|Errata|Corrigendum|Retraction|Retracted|Partial\s+retraction|Comment|Comments|Update|Updated|Corrected\s+and\s+republished|Republished|Expression\s+of\s+concern|Summary\s+for\s+patients)\s+(?:in|for|on|of|from|to)\s*:|[.;]\s*Published\s+(?:correction|erratum|retraction)s?\s+appears?\s+in\b)/iu;
+/** A closing physics erratum: ". Erratum: Phys. Rev. Lett. 113, 119901 (2014)", ". Erratum: Phys. Rev.
+ * Lett. 113 (2014) 119901." or PNAS's ". Erratum- ibid. 71:129901(2005)." (consult rounds 6-7). What
+ * follows the word must be a citation only: capitalised abbreviations, "ibid.", numbers and a year,
+ * no lowercase word, so an erratum's own reference ("Erratum: Eddington's theory ...") is kept. */
+const PHYSICS_ERRATUM = /[.;]\s*(?:Erratum|Errata|Corrigendum|Addendum)\s*[:-]?\s*/gu;
+function physicsErratumAt(t: string): number {
+  for (const m of t.matchAll(PHYSICS_ERRATUM)) {
+    const rest = t.slice(m.index + m[0].length).replace(/\bibid\b\.?/gu, '');
+    if (rest.length <= 80 && /\b(?:1[89]|20)\d{2}\b/u.test(rest) && /\d/u.test(rest.replace(/\b(?:1[89]|20)\d{2}\b/u, '')) && !/(?<![\p{L}])\p{Ll}/u.test(rest.replace(/\(E\)/gu, ''))) return m.index;
+  }
+  return -1;
+}
 /** The same note in brackets, anywhere in the reference: AMA's "[published correction appears in
  * JAMA. 1996;275:446]" between the title and the journal (Wiley AMA Style Manual; consult round 3),
  * "[Erratum in: ...]", "[errata in West J Med ...]" or the physics "[Erratum: Phys. Rev. Lett. 113,
@@ -70,7 +83,9 @@ export function withoutLinkedNotes(text: string): string {
   if (typeof text !== 'string') return '';
   const t = text.replace(BRACKETED_NOTE, '').replace(BRACKETED_NOTE_JOURNAL, '');
   const m = LINKED_NOTE.exec(t);
-  return m ? t.slice(0, m.index + 1) : t;
+  const cut = m ? t.slice(0, m.index + 1) : t;
+  const at = physicsErratumAt(cut);
+  return at >= 0 ? cut.slice(0, at + 1) : cut;
 }
 
 /** A title (of a record) that names a correction, erratum, retraction or expression-of-concern notice. */
