@@ -8,6 +8,8 @@ import { doiWithoutVersion } from '../doi/doiShape.js';
 import {
   crossScript, isParticle, looseInitial, looseSurnameMatch, sameSurname, scriptsComparable, surnameKey,
 } from '../util/surnames.js';
+import { differentParts, recordNamedPart } from '../util/parts.js';
+import { isNoticeTitle } from '../util/notices.js';
 
 /**
  * Normalize author name for comparison
@@ -514,8 +516,22 @@ export function calculateSimilarity(
     titleSim * config.titleWeighting +
     yearSim * yearWeighting;
 
-  if (dois === 'different') return Math.min(similarity, differentDoiCap(config));
+  if (dois === 'different' || otherWorkByTitle(title1, title2)) return Math.min(similarity, differentDoiCap(config));
   return similarity;
+}
+
+/**
+ * Two titles that name two works however alike they read (0.9.0, d-980372): different parts of
+ * one series ("... Part I" and "... Part II", "Part 1" and "Part 2", "Part A" and "Part B"), or a
+ * notice and the paper it is about ("Corrigendum: <title>" and "<title>"). Scored as two
+ * different DOIs are: below the merge threshold.
+ */
+function otherWorkByTitle(t1: string, t2: string): boolean {
+  if (!t1 || !t2) return false;
+  if (isNoticeTitle(t1) !== isNoticeTitle(t2)) return true;
+  const p1 = recordNamedPart(foldForMatch(t1).split(' ').filter(Boolean));
+  const p2 = recordNamedPart(foldForMatch(t2).split(' ').filter(Boolean));
+  return p1 !== null && p2 !== null && differentParts(p1, p2);
 }
 
 /** Strictly below the merge threshold: two different DOIs never reach it. */

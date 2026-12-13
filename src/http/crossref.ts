@@ -18,6 +18,7 @@ import { isShortFormDoi } from '../doi/doiShape.js';
 import {
   NAME_PARTICLES, crossScript, looseSurnameMatch, sameSurname, scriptOf, scriptsComparable,
 } from '../util/surnames.js';
+import { PART_WORD, ROMAN, partNumber, differentParts, recordParts, recordNamedPart } from '../util/parts.js';
 
 export interface CrossrefResult {
   found: boolean;
@@ -785,46 +786,6 @@ function endsSentence(token: string): boolean {
 /** `rest`: the reference's sentences after its title sentence (the venue, volume, year ...). */
 interface OwnTitle { words: string[]; part: boolean; rest: string }
 
-const PART_WORD = /^(?:part|pt)$/u;
-const ROMAN: Record<string, number> = { i: 1, ii: 2, iii: 3, iv: 4, v: 5, vi: 6, vii: 7, viii: 8, ix: 9, x: 10 };
-const SPELLED: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5 };
-
-/** The part number opening `words` ("part ii ...", "ii theoretical ...", "part 2"), or null. A
- *  bare "i", "v", "x" or digit is a part number only after "part". */
-function partNumber(words: readonly string[]): number | null {
-  const named = PART_WORD.test(words[0] ?? '');
-  const w = named ? words[1] ?? '' : words[0] ?? '';
-  if (/^\d{1,2}$/u.test(w)) return named ? Number(w) : null;
-  if (w in SPELLED) return named ? SPELLED[w] : null;
-  if (w in ROMAN) return named || !['i', 'v', 'x'].includes(w) ? ROMAN[w] : null;
-  return null;
-}
-
-/** The part numbers written in a record's title ("... Part II", "... relationships: II. ...";
- *  every one, so "Henry VIII and Pope Pius IX" holds 8 and 9, review 12). */
-function recordParts(words: readonly string[]): number[] {
-  const out: number[] = [];
-  for (let i = 1; i < words.length; i++) {
-    const n = partNumber(words.slice(i));
-    if (n !== null) out.push(n);
-  }
-  return out;
-}
-
-/** The part a record's title names unambiguously: "Part II" / "Pt 2" anywhere, or a roman
- *  numeral (ii to x) as its last word ("... in practice II"). A numeral inside the title ("Type II
- *  diabetes") is not one. Used when the reference writes no part (review 12). */
-function recordNamedPart(words: readonly string[]): number | null {
-  for (let i = 0; i < words.length; i++) {
-    if (PART_WORD.test(words[i])) {
-      const n = partNumber(words.slice(i));
-      if (n !== null) return n;
-    }
-  }
-  const lastWord = words[words.length - 1] ?? '';
-  return words.length > 1 && lastWord in ROMAN && !['i', 'v', 'x'].includes(lastWord) ? ROMAN[lastWord] : null;
-}
-
 /** A token that is an author's initials ("J.", "SJ,", "M.-L."). */
 const INITIALS_TOKEN = /^\p{Lu}(?:[.-]{0,2}\p{Lu}){0,2}[.,;]*$/u;
 
@@ -912,7 +873,7 @@ function ownTitle(referenceText: string, item: any, titleStems: ReadonlySet<stri
     // A part the record names ("..., Part I", a final "II") is the one to match; any numeral of the
     // title counts only when it names none ("Type II diabetes ..., Part I" is part 1, review 13).
     const part = written !== null
-      ? (named !== null ? written !== named : !recordParts(recordWords).includes(written))
+      ? (named !== null ? differentParts(written, named) : recordParts(recordWords).every((p) => differentParts(written, p)))
       : named !== null && !inSentence;
     // A record title ending in a single letter ("... chronic hepatitis B"): its "B." reads as an
     // initial, so the sentence runs on into the venue ("B. Cochrane Database of ..."). The words
