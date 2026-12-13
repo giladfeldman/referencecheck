@@ -782,7 +782,8 @@ function endsSentence(token: string): boolean {
   return !(/^\p{Lu}$/u.test(bare) || /^(?:I{1,3}|IV|VI{0,3}|IX|X)$/u.test(bare));
 }
 
-interface OwnTitle { words: string[]; part: boolean }
+/** `rest`: the reference's sentences after its title sentence (the venue, volume, year ...). */
+interface OwnTitle { words: string[]; part: boolean; rest: string }
 
 const PART_WORD = /^(?:part|pt)$/u;
 const ROMAN: Record<string, number> = { i: 1, ii: 2, iii: 3, iv: 4, v: 5, vi: 6, vii: 7, viii: 8, ix: 9, x: 10 };
@@ -863,7 +864,7 @@ function ownTitle(referenceText: string, item: any, titleStems: ReadonlySet<stri
   const names = new Set(authors.flatMap((n) => foldForMatch(n).split(' ')));
   const main = typeof item?.title?.[0] === 'string' ? item.title[0] : '';
   const hasSubtitle = typeof item?.subtitle?.[0] === 'string' || /\S\s*(?:[:?]|\s[-–—]\s)\s*\S/u.test(main);
-  let best: { words: string[]; part: boolean; hits: number } | null = null;
+  let best: { words: string[]; part: boolean; hits: number; rest: string } | null = null;
   for (const [si, tokens] of sentences.entries()) {
     const seq: Array<{ w: string; counts: boolean; hit: boolean; tok: string; initials: boolean }> = [];
     for (const tok of tokens) {
@@ -913,9 +914,60 @@ function ownTitle(referenceText: string, item: any, titleStems: ReadonlySet<stri
     const part = written !== null
       ? (named !== null ? written !== named : !recordParts(recordWords).includes(written))
       : named !== null && !inSentence;
-    best = { words, part, hits: hitAt.length };
+    // A record title ending in a single letter ("... chronic hepatitis B"): its "B." reads as an
+    // initial, so the sentence runs on into the venue ("B. Cochrane Database of ..."). The words
+    // after that letter are the venue (0.9.0, labelled row withdrawn-cochrane).
+    const recordSet = new Set(recordWords);
+    const letterAt = seq.findIndex((x, i) => i >= last && /^\p{L}\.$/u.test(x.tok) && recordSet.has(x.w) && x.w === recordWords.at(-1));
+    const runOn = letterAt >= 0 ? seq.slice(letterAt + 1).map((x) => x.w) : [];
+    best = { words, part, hits: hitAt.length, rest: [...runOn, ...sentences.slice(si + 1).map((s) => s.join(' '))].join(' ') };
   }
-  return best && { words: best.words, part: best.part };
+  return best && { words: best.words, part: best.part, rest: best.rest };
+}
+
+/** A preprint server, a preprint, or a manuscript not (yet) in a journal, named in a reference. */
+const PREPRINT_MARK = /(?<![\p{L}])(?:pre-?prints?|\p{L}*rxiv|ssrn|osf|research\s*square|authorea|qeios|zenodo|figshare|working\s+papers?|manuscripts?|unpublished|submitted|under\s+review|in\s+review|in\s+preparation|posted)(?![\p{L}])/iu;
+/** A locator in a reference (a URL or DOI): it may point at either version, so it decides nothing here. */
+const LOCATOR = /https?:|www\.|(?<![\p{L}])doi(?![\p{L}])|\b10\.\d{4,9}\//iu;
+/** Words of a venue sentence that name no venue. */
+const NOT_VENUE = new Set(['journal', 'vol', 'volume', 'pp', 'no', 'issue', 'and', 'the', 'in', 'of', 'eds', 'ed', 'jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'sept', 'oct', 'nov', 'dec', 'january', 'february', 'march', 'april', 'june', 'july', 'august', 'september', 'october', 'november', 'december']);
+
+/** The folded names of where a preprint appeared: its server, group, publisher, and any
+ *  journal name its record carries. */
+function preprintVenueNames(item: any): string[] {
+  const names = [
+    ...(Array.isArray(item?.institution) ? item.institution.map((x: any) => x?.name) : []),
+    item?.publisher, item?.['group-title'], ...(Array.isArray(item?.['container-title']) ? item['container-title'] : []),
+  ].filter((x): x is string => typeof x === 'string');
+  return names.map((n) => foldForMatch(n)).filter((n) => n.length >= 3);
+}
+
+/** A record venue name written whole in `text` ("Advances in ... Science" does not name "Center for Open Science"). */
+function namesVenue(text: string, names: readonly string[]): boolean {
+  const t = ` ${foldForMatch(text)} `;
+  return names.some((n) => t.includes(` ${n} `));
+}
+
+/**
+ * A preprint record for a reference to another version of the work (0.9.0, d-08c0ea): a record of
+ * Crossref type `posted-content`, subtype `preprint` (or none), for a reference that names a
+ * journal or other venue after its title. The owner's default is that a preprint and its
+ * published version are different works (labelled class doi/owner:preprint-for-published).
+ * Silent (null) when the reference holds a URL or DOI, names a preprint or manuscript, names the
+ * record's own server, group or publisher, or names no venue: those cannot tell the versions
+ * apart. The reverse (a journal record for a reference to a preprint) is not judged here: Crossref
+ * holds no arXiv record, so it would leave every arXiv reference without a DOI (owner decision
+ * open, see the CHANGELOG).
+ */
+function versionMismatch(referenceText: string, item: any, authors: readonly string[]): string | null {
+  if (item?.type !== 'posted-content' || (item?.subtype !== undefined && item?.subtype !== 'preprint')) return null;
+  if (LOCATOR.test(referenceText) || PREPRINT_MARK.test(referenceText)) return null;
+  const fullStems = new Set(distinctive(titleSequence(crossrefTitle(item))).map(titleStem));
+  const own = ownTitle(referenceText, item, fullStems, authors);
+  if (!own) return null;
+  const venue = foldForMatch(own.rest).split(' ').filter((w) => /^\p{L}{3,}$/u.test(w) && !NOT_VENUE.has(w));
+  if (venue.length === 0 || namesVenue(own.rest, preprintVenueNames(item))) return null;
+  return `the record is a preprint and the reference cites it in "${own.rest.trim()}"`;
 }
 
 /**
@@ -1299,6 +1351,10 @@ function validateDOIMatch(rawReferenceText: string, crossrefResult: any): MatchV
   }
   if (titleCheck === 'mismatched') {
     return { isValid: false, reason: `Title mismatch: the reference does not contain the words of "${crossrefTitle(crossrefResult)}"`, ...checks };
+  }
+  const otherVersion = versionMismatch(referenceText, crossrefResult, read.names);
+  if (otherVersion) {
+    return { isValid: false, reason: `Version mismatch: ${otherVersion}`, ...checks };
   }
   return { isValid: true, ...checks };
 }

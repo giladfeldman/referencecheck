@@ -37,7 +37,6 @@ const results = await scoreRows(lib, (items) => {
 const KNOWN: Array<{ cls: string; note?: string; has?: string; why: string }> = [
   { cls: 'dedup/neg:part-i-vs-part-ii', why: 'titles one character apart; nothing in the metadata separates Part I from Part II' },
   { cls: 'dedup/neg:correction-notice', why: 'a correction notice repeats the work\'s title and authors, one year later' },
-  { cls: 'doi/owner:preprint-for-published', why: 'same authors, title and year; the matcher does not read the record type or venue' },
   { cls: 'doi/right:vancouver', note: 'retracted-title-case.json', why: 'one-letter surnames written Vancouver ("R SK"): "SK" is read as the surname' },
   { cls: 'dedup/same:consumer~vancouver', note: 'retracted-title-case.json', why: 'one-letter surnames: "R SK" with no case is read as initial R, surname SK' },
   { cls: 'dedup/same:et-al-string', note: 'retracted-title-case.json', has: 'R SK, A S, et al.', why: 'one-letter surnames: "R SK, A S, et al." is read as initials and surnames SK, S' },
@@ -53,6 +52,15 @@ describe('labelled release set', () => {
   it('is the frozen set: 565 deduplication pairs, 1093 DOI candidates', () => {
     expect(ROWS.dedup.length).toBe(565);
     expect(ROWS.doi.length).toBe(1093);
+  });
+
+  it('every DOI candidate is a coherent record: its URL is its own DOI, a preprint row is a preprint cited in a journal (0.9.0)', () => {
+    const urlElsewhere = ROWS.doi.filter((r) => typeof r.candidate.URL === 'string' && r.candidate.URL.toLowerCase() !== `https://doi.org/${r.candidate.DOI}`.toLowerCase());
+    expect(urlElsewhere.map((r) => `${r.cls} ${r.note} ${r.candidate.DOI}`)).toEqual([]);
+    const pre = ROWS.doi.filter((r) => r.cls === 'owner:preprint-for-published');
+    expect(pre.length).toBe(20);
+    const incoherent = pre.filter((r) => r.candidate.type !== 'posted-content' || (r.candidate['container-title'] ?? []).length > 0 || / Journal\.$/u.test(r.text ?? ''));
+    expect(incoherent.map((r) => `${r.note} ${r.candidate.DOI}`)).toEqual([]);
   });
 
   it('every row gets its label, except the listed known errors', () => {

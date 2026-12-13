@@ -193,7 +193,11 @@ function buildRows() {
   const dedup = [];
   const doi = [];
   const addDedup = (cls, label, a, b, note) => dedup.push({ kind: 'dedup', cls, label, a, b, note });
-  const addDoi = (cls, label, text, candidate, note) => doi.push({ kind: 'doi', cls, label, text, candidate: withGivenNames(text, keepSelfUpdates(candidate)), note });
+  // A record built by changing a fixture's DOI keeps the fixture's URL unless it is rewritten: 520
+  // of 1093 candidates pointed at another work's URL until 0.9.0. The matcher reads no record URL
+  // today; the record is made to agree with its DOI so that no rule can ever pass a row on it.
+  const ownUrl = (c) => (typeof c.URL === 'string' ? { ...c, URL: `https://doi.org/${c.DOI}` } : c);
+  const addDoi = (cls, label, text, candidate, note) => doi.push({ kind: 'doi', cls, label, text, candidate: withGivenNames(text, keepSelfUpdates(ownUrl(candidate))), note });
 
   WORKS.forEach(({ file, w }, i) => {
     const other = WORKS[(i + 1) % WORKS.length].w;
@@ -237,7 +241,7 @@ function buildRows() {
     }
     addDoi('wrong:other-authors', 'reject', TEXT_SHAPES.apa(w), { ...other.record, published: { 'date-parts': [[w.year]] } }, file);
     addDoi('wrong:part-ii', 'reject', TEXT_SHAPES.apa({ ...w, title: `${w.title}. Part I` }), { ...w.record, DOI: `${w.doi}.2`, title: [`${w.title}. Part II`], subtitle: [] }, file);
-    addDoi('owner:preprint-for-published', 'reject', TEXT_SHAPES.apa(w), { ...w.record, DOI: `10.31234/osf.io/pre${i}`, type: 'posted-content' }, file);
+    addDoi('owner:preprint-for-published', 'reject', TEXT_SHAPES.apa(publishedIn(w, file)), preprintOf(w.record, i), file);
   });
 
   // Cyrillic renderings (the maintainer's label: Иванов and Ivanova are one author).
@@ -319,6 +323,30 @@ function buildRows() {
   dedup.forEach((r, i) => { r.half = halfOf(`${r.kind}/${r.cls}/${r.note}/${i}`); });
   doi.forEach((r, i) => { r.half = halfOf(`${r.kind}/${r.cls}/${r.note}/${i}`); });
   return { dedup, doi };
+}
+
+/**
+ * The preprint of a work, as Crossref describes a PsyArXiv preprint: its own DOI, URL, server and
+ * publisher, and no journal (0.9.0). Until 0.9.0 the row kept the journal article's container-title,
+ * publisher and URL under the OSF DOI, a record no server deposits; a rule could then pass or fail
+ * the row on the journal name the record should not have had.
+ */
+function preprintOf(record, i) {
+  const DOI = `10.31234/osf.io/pre${i}`;
+  const { title, subtitle, author, issued, published, created } = record;
+  return { DOI, URL: `https://doi.org/${DOI}`, prefix: '10.31234', type: 'posted-content', subtype: 'preprint', publisher: 'Center for Open Science', 'group-title': 'PsyArXiv', title, subtitle, author, issued, published, posted: published ?? issued, created };
+}
+
+/**
+ * The work as cited in its journal. A fixture with no journal (a preprint, a reply in a discussion)
+ * would be cited "... Journal.", which names no venue; it is cited where it was published
+ * (Gordon et al. 2020 in Nature; the HESS discussion reply in Hydrology and Earth System Sciences).
+ */
+const PUBLISHED_IN = { 'preprint-biorxiv.json': 'Nature', 'is-reply-to.json': 'Hydrology and Earth System Sciences' };
+function publishedIn(w, file) {
+  if (w.journal !== 'Journal') return w;
+  if (!PUBLISHED_IN[file]) throw new Error(`rows.mjs: ${file} has no journal; add where it was published to PUBLISHED_IN`);
+  return { ...w, journal: PUBLISHED_IN[file] };
 }
 
 /**
