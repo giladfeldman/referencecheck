@@ -1288,10 +1288,11 @@ function validateDOIMatch(rawReferenceText: string, crossrefResult: any): MatchV
       if (comparable) compared += 1;
       else incomparable += 1;
     }
-    // No surname matched: a mismatch when most of the Crossref authors could be compared
-    // (round 11: a record listing "Jones" and "李" against a reference by "Smith" was
-    // not_comparable and accepted on the title alone); not_comparable when most could not.
-    if (authorCheck !== 'matched' && incomparable > compared) authorCheck = 'not_comparable';
+    // No surname matched: a mismatch when any Crossref author could be compared (round 11: a
+    // record listing "Jones" and "李" against a reference by "Smith" was not_comparable and
+    // accepted on the title alone; 0.9.0, d-a652d9: also when the other-script authors are
+    // the majority); not_comparable only when none could be.
+    if (authorCheck !== 'matched' && compared === 0 && incomparable > 0) authorCheck = 'not_comparable';
   }
 
   const title = checkTitle(referenceText, crossrefResult, read.names);

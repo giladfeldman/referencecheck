@@ -179,9 +179,10 @@ rejected if any check is `mismatched`, in this order:
   or Greek surname is compared with a Latin one by first letter and consonant skeleton of a
   loose romanisation (`Достоевский` = `Dostoevsky` = `Dostoyevsky`, `Иванов` = `Ivanoff` =
   `Ivanova`; `Иванов` ≠ `Ivashov`, `Ли` ≠ `Lu`). When no surname matches, the check is
-  `not_comparable` if more of the Crossref authors cannot be compared with any reference surname
-  (Han vs Latin) than can, and `mismatched` otherwise (a record listing `Jones` and `李` against
-  a reference by `Smith` is `mismatched`). Given-first lists (`Michael J. LaCour, Donald P.
+  `not_comparable` only if none of the Crossref authors can be compared with any reference
+  surname (Han vs Latin), and `mismatched` when any can (a record listing `Jones` and `李`
+  against a reference by `Smith` is `mismatched`; from 0.9.0 also when the record lists more
+  authors in another script than in the reference's). Given-first lists (`Michael J. LaCour, Donald P.
   Green`, with or without `and`) are read by their last word. A Vancouver list is used alone
   when one is read; one entry of a surname and one initial is not Vancouver when the text after
   it continues a name (`Michael J. LaCour`). No surname is read from a reference that starts

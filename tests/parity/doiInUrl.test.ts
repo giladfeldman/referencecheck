@@ -15,6 +15,8 @@ describe('a DOI written only as a doi.org link', () => {
     ['https://doi.org/10.1000/abc', '10.1000/abc', 'same'],
     ['http://dx.doi.org/10.1000/ABC', '10.1000/abc', 'same'],
     ['https://doi.org/10.1000/abc', '10.1000/xyz', 'different'],
+    ['https://www.doi.org/10.1000/abc', '10.1000/abc', 'same'],
+    ['https://doi.org:443/10.1000/abc', '10.1000/abc', 'same'],
   ])('url %s against doi %s is %s', (url, doi, rel) => {
     expect(doiRelation(ref('a', { url }), ref('b', { doi }))).toBe(rel);
     expect(doiRelation(ref('b', { doi }), ref('a', { url }))).toBe(rel);

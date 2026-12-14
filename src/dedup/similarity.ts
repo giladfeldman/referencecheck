@@ -370,13 +370,11 @@ export function scoreMetadataCompleteness(ref: ReferenceInput): number {
  * tool proposed, not one the author wrote, and a wrong suggestion must not force two
  * references into one (v0.3.0 review 3, decided).
  */
-/** A doi.org (or dx.doi.org) link: the only `url` read as a DOI. A publisher page is not. */
-const DOI_LINK = /^\s*https?:\/\/(?:dx\.)?doi\.org\//i;
-
 /** The reference's DOI: `doi`, or else a doi.org link in `url` (0.9.0, d-0227f9). */
 function writtenDoi(ref: ReferenceInput): string | undefined {
   if (typeof ref.doi === 'string' && ref.doi.trim()) return ref.doi;
-  return typeof ref.url === 'string' && DOI_LINK.test(ref.url) ? ref.url : undefined;
+  // Only a doi.org link, read by the one shared link reader; a publisher page is not a DOI.
+  return typeof ref.url === 'string' && parseDoi(ref.url).link ? ref.url : undefined;
 }
 
 function comparableDoi(ref: ReferenceInput): { base: string; fragment: string; short?: true } | null {
