@@ -767,6 +767,11 @@ interface TitleEvidence {
   words: number;
   /** Share of them found in the reference. */
   share: number;
+  /**
+   * Decided comparing back: the reference's own title has words a one-word record title lacks,
+   * so the short-title allowance does not soften it (0.9.0, d-db9033).
+   */
+  back?: boolean;
 }
 
 /** Share of `words` whose stem occurs among the reference's word stems. */
@@ -946,8 +951,17 @@ function checkTitle(referenceText: string, item: any, authors: readonly string[]
   const full = crossrefTitle(item);
   const main = typeof item?.title?.[0] === 'string' ? item.title[0] : '';
   const fullSeq = titleSequence(full);
-  if (distinctive(fullSeq).length < 2 && distinctive(titleSequence(main)).length < 2) return { check: 'not_comparable', words: 0, share: 0 };
   if (majorityScript(full) !== majorityScript(referenceText)) return { check: 'not_comparable', words: 0, share: 0 };
+  if (distinctive(fullSeq).length < 2 && distinctive(titleSequence(main)).length < 2) {
+    // Too short to compare forward, but the reference's own title can still be compared back:
+    // "Data trends now" is not the record "Data" (0.9.0, d-db9033).
+    const own = ownTitle(referenceText, item, new Set(distinctive(fullSeq).map(titleStem)), authors);
+    const ownStems = new Set(fullSeq.map(titleStem));
+    if (own && own.words.length >= 2 && shareIn(own.words, ownStems) < TITLE_MATCH_SHARE) {
+      return { check: 'mismatched', words: own.words.length, share: shareIn(own.words, ownStems), back: true };
+    }
+    return { check: 'not_comparable', words: 0, share: 0 };
+  }
   const refStems = new Set(foldForMatch(referenceText).split(' ').filter(Boolean).map(titleStem));
   const fullStems = new Set(distinctive(fullSeq).map(titleStem));
   const own = ownTitle(referenceText, item, fullStems, authors);
@@ -1292,7 +1306,7 @@ function validateDOIMatch(rawReferenceText: string, crossrefResult: any): MatchV
   // a candidate whose author AND year matched: the title cannot decide (one changed word is
   // a third or half of it), so it is `not_comparable`, not a rejection (round 11). A short
   // title sharing no word still rejects.
-  if (titleCheck === 'mismatched' && !notNotice && title.words <= 3 && title.share > 0 && authorCheck === 'matched' && yearCheck === 'matched') {
+  if (titleCheck === 'mismatched' && !notNotice && !title.back && title.words <= 3 && title.share > 0 && authorCheck === 'matched' && yearCheck === 'matched') {
     titleCheck = 'not_comparable';
   }
   const checks = { authorCheck, yearCheck, titleCheck };
