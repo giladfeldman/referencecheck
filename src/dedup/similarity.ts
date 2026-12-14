@@ -370,11 +370,21 @@ export function scoreMetadataCompleteness(ref: ReferenceInput): number {
  * tool proposed, not one the author wrote, and a wrong suggestion must not force two
  * references into one (v0.3.0 review 3, decided).
  */
+/** A doi.org (or dx.doi.org) link: the only `url` read as a DOI. A publisher page is not. */
+const DOI_LINK = /^\s*https?:\/\/(?:dx\.)?doi\.org\//i;
+
+/** The reference's DOI: `doi`, or else a doi.org link in `url` (0.9.0, d-0227f9). */
+function writtenDoi(ref: ReferenceInput): string | undefined {
+  if (typeof ref.doi === 'string' && ref.doi.trim()) return ref.doi;
+  return typeof ref.url === 'string' && DOI_LINK.test(ref.url) ? ref.url : undefined;
+}
+
 function comparableDoi(ref: ReferenceInput): { base: string; fragment: string; short?: true } | null {
   // The one DOI key (doiIdentityKey): ASCII case only, a repeated slash after the prefix folded.
   // A doi.org link that leads elsewhere gives no DOI, as for every reader (0.6.0 review round 4).
-  if (typeof ref.doi === 'string' && parseDoi(ref.doi).elsewhere) return null;
-  const whole = doiIdentityKey(ref.doi);
+  const written = writtenDoi(ref);
+  if (typeof written === 'string' && parseDoi(written).elsewhere) return null;
+  const whole = doiIdentityKey(written);
   // A shortDOI is an alias of one full DOI that is not known here (expanding it needs doi.org):
   // compared only with the same shortDOI (0.6.0, d-b3c4eb; before, two references with one
   // shortDOI had no DOI relation at all).
