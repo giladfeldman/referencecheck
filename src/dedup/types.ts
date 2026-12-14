@@ -10,6 +10,12 @@ export interface DuplicatePair {
 export interface DuplicateGroupingDiagnostics {
   /** Pairs given whose two references carry different DOIs, which are never an edge. */
   droppedDifferentDoi: number;
+  /**
+   * Pairs left out because following them would put two works in one group (two different
+   * DOIs, two different parts, or a notice and its article) through other references. Optional
+   * so a diagnostics object written for 0.8.x still type-checks; always set when passed.
+   */
+  notJoined?: number;
 }
 
 export interface DuplicateGroup {

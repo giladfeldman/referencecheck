@@ -526,12 +526,35 @@ export function calculateSimilarity(
  * notice and the paper it is about ("Corrigendum: <title>" and "<title>"). Scored as two
  * different DOIs are: below the merge threshold.
  */
+/**
+ * Two references that are two works whatever their similarity: different DOIs, or titles that
+ * name different parts or a notice and its article. Grouping never puts such a pair in one group.
+ */
+export function twoWorks(ref1: ReferenceInput, ref2: ReferenceInput): boolean {
+  return doiRelation(ref1, ref2) === 'different' || otherWorkByTitle(ref1.normalized_title || '', ref2.normalized_title || '');
+}
+
 function otherWorkByTitle(t1: string, t2: string): boolean {
   if (!t1 || !t2) return false;
-  if (isNoticeTitle(t1) !== isNoticeTitle(t2)) return true;
+  if (isNoticeTitle(t1) !== isNoticeTitle(t2) || noticeOf(t1, t2) || noticeOf(t2, t1)) return true;
   const p1 = recordNamedPart(foldForMatch(t1).split(' ').filter(Boolean));
   const p2 = recordNamedPart(foldForMatch(t2).split(' ').filter(Boolean));
   return p1 !== null && p2 !== null && differentParts(p1, p2);
+}
+
+/** A notice word opening a title with its punctuation stripped, as a consumer may pass it. */
+const BARE_NOTICE = /^(?:(?:publishers?|authors?|editorial|editors?) )?(?:erratum|errata|corrigendum|corrigenda|corrections?|addendum|expression of concern|retraction|withdrawal)(?: (?:note|notice|statement))?(?: to)? (.+)$/;
+
+/**
+ * `notice` is a notice word followed by `title` ("corrigendum a theory of everything" and
+ * "a theory of everything"). For titles whose punctuation was stripped before they reached the
+ * library, where "Correction: ..." and the work "Correction for attenuation" read alike: the rest
+ * must be the other title, so a title that merely opens with the word is not read as a notice.
+ */
+function noticeOf(notice: string, title: string): boolean {
+  const m = BARE_NOTICE.exec(foldForMatch(notice));
+  const other = foldForMatch(title);
+  return m !== null && other.length > 0 && !BARE_NOTICE.test(other) && m[1] === other;
 }
 
 /** Strictly below the merge threshold: two different DOIs never reach it. */

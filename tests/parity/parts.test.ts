@@ -59,8 +59,7 @@ const CONFIG = { threshold: 0.85, authorWeighting: 0.4, titleWeighting: 0.4 };
 const r = (title: string) => ({ normalized_title: title, normalized_authors: ['Okafor, Z.', 'Lindqvist, M.'], normalized_year: '2014' });
 const same = (t1: string, t2: string) => lib.calculateSimilarity(r(t1), r(t2), CONFIG) >= CONFIG.threshold;
 
-describe('deduplication: titles that name two works', () => {
-  it.each([
+const APART: [string, string, string][] = [
     ['Part I and Part II', `${TITLE}. Part I`, `${TITLE}. Part II`],
     ['Part 1 and Part 2', `${TITLE}, part 1`, `${TITLE}, part 2`],
     ['Part A and Part B', `${TITLE}: Part A`, `${TITLE}: Part B`],
@@ -70,17 +69,47 @@ describe('deduplication: titles that name two works', () => {
     ['a retraction notice and its paper', `Retraction notice to "${TITLE}"`, TITLE],
     ['an erratum and its paper', `Erratum to: ${TITLE}`, TITLE],
     ['a letter part and a numbered part', `${TITLE}, Part A`, `${TITLE}, Part 1`],
-  ])('%s are kept apart', (_n, a, b) => {
-    expect(same(a, b)).toBe(false);
-  });
-  it.each([
+];
+const ONE_WORK: [string, string, string][] = [
     ['one part written two ways', `${TITLE}. Part II`, `${TITLE}, part 2`],
     ['the same part', `${TITLE}. Part I`, `${TITLE}. Part I`],
     ['a part on one side only', `${TITLE}. Part I`, TITLE],
     ['two notices of one paper', `Corrigendum: ${TITLE}`, `Erratum: ${TITLE}`],
     ['a numeral inside both titles', 'Type II diabetes in rural cooperatives', 'Type II diabetes in rural cooperatives'],
     ['a retracted article marked as such', `RETRACTED: ${TITLE}`, TITLE],
-  ])('%s are one work', (_n, a, b) => {
+  ['a title opening with a notice word, twice', 'Correction for attenuation in panel surveys', 'Correction for attenuation in panel surveys'],
+  ['a work named Withdrawal of, twice', 'Withdrawal of antiepileptic drugs in remission', 'Withdrawal of antiepileptic drugs in remission'],
+];
+
+/** What the consumer passes as normalized_title: lowercased, every non-word character removed. */
+const consumerForm = (t: string) => t.toLowerCase().replace(/[^\w\s]/g, '').trim();
+
+describe('deduplication: titles that name two works', () => {
+  it.each(APART)('%s are kept apart', (_n, a, b) => {
+    expect(same(a, b)).toBe(false);
+  });
+  it.each(ONE_WORK)('%s are one work', (_n, a, b) => {
     expect(same(a, b)).toBe(true);
+  });
+});
+
+// 0.9.0: the consumer strips punctuation before deduplication, so "Corrigendum:" arrives as
+// "corrigendum". Every pair must get the same answer in that form (red on bad50dd for the three
+// notice pairs).
+describe('deduplication: the same titles as the consumer passes them', () => {
+  it.each(APART)('%s are kept apart', (_n, a, b) => {
+    expect(same(consumerForm(a), consumerForm(b))).toBe(false);
+  });
+  it.each(ONE_WORK)('%s are one work', (_n, a, b) => {
+    expect(same(consumerForm(a), consumerForm(b))).toBe(true);
+  });
+  // A longer title makes the notice words a smaller share of the text, so similarity alone no
+  // longer keeps them apart (bad50dd merged all three at this length).
+  it.each(['Corrigendum: ', 'Retraction notice to ', 'Erratum to: ', 'Expression of concern: '])('"%s<long title>" and the paper are kept apart', (lead) => {
+    const LONG = 'Social norms, reciprocity and organizational behavior in rural agricultural cooperatives across three regions';
+    expect(same(consumerForm(lead + LONG), consumerForm(LONG))).toBe(false);
+  });
+  it('a stripped notice word followed by other words is not a notice of the paper', () => {
+    expect(same(consumerForm(`Correction for ${TITLE}`), consumerForm(TITLE))).toBe(true);
   });
 });

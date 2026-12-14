@@ -1,96 +1,73 @@
 import type { ReferenceInput } from '../types.js';
 import type { DuplicatePair, DuplicateGroup, DuplicateGroupingDiagnostics } from './types.js';
-import { doiRelation, scoreMetadataCompleteness } from './similarity.js';
+import { doiRelation, scoreMetadataCompleteness, twoWorks } from './similarity.js';
 
 /**
- * Find duplicate groups using transitive closure
- * If A=B and B=C, then A=B=C is one group.
+ * Find duplicate groups: if A=B and B=C, then A=B=C is one group, unless that would put two
+ * works in one group.
  *
- * A pair whose two references carry different DOIs is not an edge, whatever its
- * similarity (the same rule as calculateSimilarity, applied here too for pairs scored
- * elsewhere). Transitive closure can still join two such references through a third that
- * has no DOI; the group then lists both.
+ * A pair whose two references carry different DOIs is not an edge, whatever its similarity
+ * (the same rule as calculateSimilarity, applied here too for pairs scored elsewhere).
  *
- * Pass `diagnostics` to learn how many pairs were dropped for that reason
- * (`droppedDifferentDoi`), so the drop is not silent.
+ * Pairs are then joined from the most similar down. A pair is left out when joining it would
+ * put two works in one group through other references (0.9.0): two references with different
+ * DOIs, titles naming different parts of a series, or a notice and the article it is about.
+ * The reference in the middle joins the side it is more similar to.
+ *
+ * Pass `diagnostics` to learn how many pairs were dropped for each reason
+ * (`droppedDifferentDoi`, `notJoined`), so no drop is silent.
  */
 export function findDuplicateGroups(pairs: DuplicatePair[], diagnostics?: DuplicateGroupingDiagnostics): DuplicateGroup[] {
   const before = pairs.length;
   pairs = pairs.filter((p) => doiRelation(p.ref1, p.ref2) !== 'different');
-  if (diagnostics) diagnostics.droppedDifferentDoi = before - pairs.length;
+  if (diagnostics) {
+    diagnostics.droppedDifferentDoi = before - pairs.length;
+    diagnostics.notJoined = 0;
+  }
   if (pairs.length === 0) return [];
 
-  // Build adjacency map
-  const adjacency = new Map<string, Set<string>>();
+  // Every reference, in order of first appearance, and its group (a list of members).
   const refMap = new Map<string, ReferenceInput>();
-
   for (const pair of pairs) {
-    refMap.set(pair.ref1.id, pair.ref1);
-    refMap.set(pair.ref2.id, pair.ref2);
+    if (!refMap.has(pair.ref1.id)) refMap.set(pair.ref1.id, pair.ref1);
+    if (!refMap.has(pair.ref2.id)) refMap.set(pair.ref2.id, pair.ref2);
+  }
+  const groupOf = new Map<string, ReferenceInput[]>();
+  for (const [id, r] of refMap) groupOf.set(id, [r]);
 
-    if (!adjacency.has(pair.ref1.id)) {
-      adjacency.set(pair.ref1.id, new Set());
+  // Most similar first; ties keep the order given.
+  const ordered = pairs.map((p, i) => ({ p, i })).sort((x, y) => y.p.similarity - x.p.similarity || x.i - y.i);
+  for (const { p } of ordered) {
+    const g1 = groupOf.get(p.ref1.id)!;
+    const g2 = groupOf.get(p.ref2.id)!;
+    if (g1 === g2) continue;
+    if (g1.some((a) => g2.some((b) => twoWorks(a, b)))) {
+      if (diagnostics) diagnostics.notJoined = (diagnostics.notJoined ?? 0) + 1;
+      continue;
     }
-    if (!adjacency.has(pair.ref2.id)) {
-      adjacency.set(pair.ref2.id, new Set());
+    for (const r of g2) {
+      g1.push(r);
+      groupOf.set(r.id, g1);
     }
-
-    adjacency.get(pair.ref1.id)!.add(pair.ref2.id);
-    adjacency.get(pair.ref2.id)!.add(pair.ref1.id);
   }
 
-  // Find connected components using BFS
-  const visited = new Set<string>();
   const groups: DuplicateGroup[] = [];
-
-  for (const [refId] of adjacency) {
-    if (visited.has(refId)) continue;
-
-    // BFS to find all connected references
-    const group = new Set<string>();
-    const queue = [refId];
-
-    while (queue.length > 0) {
-      const current = queue.shift()!;
-      if (visited.has(current)) continue;
-
-      visited.add(current);
-      group.add(current);
-
-      const neighbors = adjacency.get(current);
-      if (neighbors) {
-        for (const neighbor of neighbors) {
-          if (!visited.has(neighbor)) {
-            queue.push(neighbor);
-          }
-        }
-      }
-    }
-
-    // Convert to Reference objects
-    const groupRefs = Array.from(group)
-      .map(id => refMap.get(id))
-      .filter((ref): ref is ReferenceInput => ref !== undefined);
-
-    if (groupRefs.length > 1) {
-      // Calculate average similarity within group
-      const groupPairs = pairs.filter(
-        p => group.has(p.ref1.id) && group.has(p.ref2.id)
-      );
-      const avgSimilarity =
-        groupPairs.length > 0
-          ? groupPairs.reduce((sum, p) => sum + p.similarity, 0) / groupPairs.length
-          : 0;
-
-      // Select best reference (most complete metadata)
-      const bestRef = selectBestReference(groupRefs);
-
-      groups.push({
-        references: groupRefs,
-        bestReference: bestRef,
-        averageSimilarity: avgSimilarity,
-      });
-    }
+  const seen = new Set<ReferenceInput[]>();
+  for (const [id] of refMap) {
+    const members = groupOf.get(id)!;
+    if (seen.has(members)) continue;
+    seen.add(members);
+    if (members.length < 2) continue;
+    const ids = new Set(members.map((r) => r.id));
+    // Average similarity of the pairs inside the group.
+    const groupPairs = pairs.filter((p) => ids.has(p.ref1.id) && ids.has(p.ref2.id));
+    const avgSimilarity =
+      groupPairs.length > 0 ? groupPairs.reduce((sum, p) => sum + p.similarity, 0) / groupPairs.length : 0;
+    groups.push({
+      references: members,
+      bestReference: selectBestReference(members),
+      averageSimilarity: avgSimilarity,
+    });
   }
 
   return groups;

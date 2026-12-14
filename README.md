@@ -52,7 +52,7 @@ recorded, and says when it could not find out.
   the Directory of Open Access Journals (DOAJ), and keyword heuristics on the journal name.
   The list is a historical snapshot; treat a hit as a prompt to look, not a verdict.
 - **Duplicate detection** is a weighted similarity of normalised authors, title (Levenshtein
-  distance) and year, grouped by transitive closure.
+  distance) and year, grouped by transitive closure that never puts two works in one group.
 
 Every network check distinguishes **"checked, nothing found"** from **"could not check"** where
 its return type allows it: `checkRetractionDetailed` and `checkReferenceForEOCDetailed` return
@@ -275,8 +275,13 @@ and pass them in, as the quickstart does with `CROSSREF_EMAIL`. The
 the returned similarity with it and pass the pairs above it to `findDuplicateGroups`. It does use
 `threshold` for one rule: two references with different well-formed DOIs score just under it, so
 the pair alone does not merge a preprint and its published version (a caller comparing with a
-lower threshold, or transitive closure through a third reference, can still join them). The same
-DOI scores 1 unless the two references' authors and titles both contradict it (`doiRelation`).
+lower threshold can still join them). Titles that name different parts of a series ("Part I" and
+"Part II", "Part 1" and "Part 2", "Part A" and "Part B") or a notice and its paper
+("Corrigendum: <title>" and "<title>", also with the punctuation stripped) score the same way.
+`findDuplicateGroups` joins pairs from the most similar down and leaves out any pair that would
+put two such works in one group through a third reference; pass a `DuplicateGroupingDiagnostics`
+to count them (`notJoined`). The same DOI scores 1 unless the two references' authors and titles
+both contradict it (`doiRelation`).
 
 **Heuristic sensitivity.** `checkHeuristics(journalName, { heuristicSensitivity })` with
 `low`, `medium` (default) or `high`.
