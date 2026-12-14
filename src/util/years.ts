@@ -14,9 +14,12 @@
 
 import { withoutLinkedNotes } from './notices.js';
 
+/** The years a reference may give, 1500-2099, as regex source: the one range every year reader
+ * uses (`isValidReference`'s year slots too, 0.9.0, d-9876b7). */
+export const YEAR_SRC = String.raw`1[5-9]\d{2}|20\d{2}`;
 /** A standalone 4-digit year, 1500-2099: not glued to a letter or digit (`HiSeq2000`, `NCI-H1975`,
  * `1990s`), so a decade or a model number is no year. */
-const BARE_YEAR = /(?<![\p{L}\p{N}])(1[5-9]\d{2}|20\d{2})(?![\p{L}\p{N}])/gu;
+const BARE_YEAR = new RegExp(String.raw`(?<![\p{L}\p{N}])(${YEAR_SRC})(?![\p{L}\p{N}])`, 'gu');
 /** A parenthetical year with a letter suffix: `(2015a)`. */
 const SUFFIXED_YEAR = /\((\d{4})[a-z]\)/g;
 

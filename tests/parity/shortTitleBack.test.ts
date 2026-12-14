@@ -33,6 +33,9 @@ describe('a one-word record title that the reference title extends is another wo
   ])('%s', async (_n, record, written) => {
     expect(await found(ref(written), record)).toBeNull();
   });
+  it('a three-word record title sharing one word with a readable, different reference title', async () => {
+    expect(await found(ref('Migrant labour in rural Kenya'), 'Migrant wage dynamics')).toBeNull();
+  });
   it.each([
     ['the same one-word title', 'Resilience', 'Resilience'],
     ['a two-word record title extended within the allowance', 'Labour migration', 'Labour migration and remittances'],

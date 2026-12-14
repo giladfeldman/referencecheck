@@ -337,14 +337,25 @@ const OPTIONAL_POINTS = /[\u0591-\u05C0\u05C3-\u05C7\u0610-\u061A\u064B-\u0652\u
 /** Variation selectors, Mongolian free variation selectors included. */
 const VARIATION_SELECTORS = /[\uFE00-\uFE0F\u180B-\u180D\u180F\u{E0100}-\u{E01EF}]/gu;
 /**
- * Characters that are not part of the word and do not split it: soft hyphen, zero-width
- * non-joiner and joiner, word joiner, byte-order mark, the direction marks and controls
- * (LRM, RLM, ALM, embeddings, isolates), the Mongolian vowel separator, and Arabic tatweel (a
- * stretch, not a letter). Before review round 2 they split a word in two (round 3 added all
- * but the first three) and tatweel was kept as a letter. A zero-width space is a word boundary
- * (a break opportunity, used between words in some scripts and titles) and stays one (round 4).
+ * Characters that are not part of the word and do not split it: every invisible format character
+ * (Unicode category Cf: soft hyphen, zero-width non-joiner and joiner, word joiner, byte-order
+ * mark, direction marks and controls, the Mongolian vowel separator, invisible math operators,
+ * deprecated format controls, number signs, interlinear annotation marks, tag characters), and
+ * Arabic tatweel (a stretch, not a letter). PDF extraction leaves them inside words. Before review
+ * round 2 they split a word in two; until 0.9.0 (d-fa5add) a hand-kept list of 18 was removed and
+ * the other 152 still split it. The one exception is U+200B ZERO WIDTH SPACE, a place a word may
+ * break (used between words in some scripts and titles), which stays a word boundary (round 4).
  */
-const INVISIBLE_IN_WORD = /[\u00AD\u061C\u0640\u180E\u200C-\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF]/gu;
+const INVISIBLE_IN_WORD = /\u0640|(?!\u200B)\p{Cf}/gu;
+
+/**
+ * The text without the characters `foldForMatch` removes from inside words. For a reader that
+ * splits text before folding it: JavaScript's `\s` matches U+FEFF, so a byte-order mark inside a
+ * word split it there (0.9.0).
+ */
+export function withoutInvisibleInWord(text: string): string {
+  return text.replace(INVISIBLE_IN_WORD, '');
+}
 
 export function foldForMatch(text: string | null | undefined): string {
   if (typeof text !== 'string') return '';

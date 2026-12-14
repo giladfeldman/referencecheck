@@ -7,7 +7,7 @@ import axios, { AxiosRequestConfig, AxiosResponse } from 'axios';
 import { formatError } from '../util/formatError.js';
 import type { MetadataCredentials } from './credentials.js';
 import { DEFAULT_POLITE_EMAIL } from './credentials.js';
-import { cleanDoiInput, DOI_SHAPE, doiIdentityKey, foldForMatch, formatDateParts, parseDoi } from '../util/normalize.js';
+import { cleanDoiInput, DOI_SHAPE, doiIdentityKey, foldForMatch, formatDateParts, parseDoi, withoutInvisibleInWord } from '../util/normalize.js';
 import { log } from '../util/log.js';
 import { closestYearGap, crossrefYears, referenceYears } from '../util/years.js';
 import { noticeMismatch, recordIsNotice } from '../util/notices.js';
@@ -947,7 +947,48 @@ function versionMismatch(referenceText: string, item: any, authors: readonly str
  * stem (see titleStem). A reference that cuts the title with "..." is compared on the title
  * words written before the cut.
  */
+/**
+ * The reference's words with the record's journal name taken out where the reference writes it
+ * as the journal: title words written only there are not title evidence ("Mathematics: The Tao of
+ * Data Science" in Harvard Data Science Review matched another paper in that journal on "data"
+ * and "science"; 0.9.0, d-d1aed6). An occurrence next to a word of the record's title is kept, as
+ * part of the title ("Social psychology as a science" in Social Psychology, cited without the
+ * journal). The last such occurrence is taken out, the journal coming after the title.
+ */
+function withoutJournalName(referenceText: string, item: any, title: string): string[] {
+  const words = foldForMatch(referenceText).split(' ').filter(Boolean);
+  const journal = typeof item?.['container-title']?.[0] === 'string' ? foldForMatch(item['container-title'][0]).split(' ').filter(Boolean) : [];
+  if (journal.length === 0) return words;
+  const titleWords = new Set(foldForMatch(title).split(' ').filter(Boolean));
+  for (let i = words.length - journal.length; i >= 0; i--) {
+    if (!journal.every((w, k) => words[i + k] === w)) continue;
+    const before = words[i - 1];
+    const after = words[i + journal.length];
+    if ((before !== undefined && titleWords.has(before)) || (after !== undefined && titleWords.has(after))) continue;
+    return [...words.slice(0, i), ...words.slice(i + journal.length)];
+  }
+  return words;
+}
+
+/** U+200B ZERO WIDTH SPACE: a word break for the readers, also found inside a word. */
+const ZERO_WIDTH_SPACE = /\u200B/gu;
+
+/**
+ * Title evidence, and once more with every zero-width space removed when the first comparison
+ * did not match and either title holds one: PDF extraction leaves U+200B inside words as well as
+ * between them, and the readers can only take it as one of the two (0.9.0, d-fa5add).
+ */
 function checkTitle(referenceText: string, item: any, authors: readonly string[] = []): TitleEvidence {
+  const first = checkTitleOnce(referenceText, item, authors);
+  const glue = (t: unknown) => (typeof t === 'string' ? t.replace(ZERO_WIDTH_SPACE, '') : t);
+  const titles = [...(Array.isArray(item?.title) ? item.title : []), ...(Array.isArray(item?.subtitle) ? item.subtitle : [])];
+  if (first.check === 'matched' || ![referenceText, ...titles].some((t) => typeof t === 'string' && t.includes('\u200B'))) return first;
+  const glued = { ...item, title: Array.isArray(item?.title) ? item.title.map(glue) : item?.title, subtitle: Array.isArray(item?.subtitle) ? item.subtitle.map(glue) : item?.subtitle };
+  const second = checkTitleOnce(referenceText.replace(ZERO_WIDTH_SPACE, ''), glued, authors);
+  return second.check === 'matched' ? second : first;
+}
+
+function checkTitleOnce(referenceText: string, item: any, authors: readonly string[] = []): TitleEvidence {
   const full = crossrefTitle(item);
   const main = typeof item?.title?.[0] === 'string' ? item.title[0] : '';
   const fullSeq = titleSequence(full);
@@ -962,7 +1003,7 @@ function checkTitle(referenceText: string, item: any, authors: readonly string[]
     }
     return { check: 'not_comparable', words: 0, share: 0 };
   }
-  const refStems = new Set(foldForMatch(referenceText).split(' ').filter(Boolean).map(titleStem));
+  const refStems = new Set(withoutJournalName(referenceText, item, full).map(titleStem));
   const fullStems = new Set(distinctive(fullSeq).map(titleStem));
   const own = ownTitle(referenceText, item, fullStems, authors);
   // Another part of a work ("... Part I." against the record of Part II) is another work, also
@@ -990,6 +1031,10 @@ function checkTitle(referenceText: string, item: any, authors: readonly string[]
   }
   const mainWords = candidates[0];
   if (mainWords.length === 1 && shareIn(mainWords, refStems) === 1) return { check: 'not_comparable', words: 1, share: 1 };
+  // The reference's own title, read, has two or more words the record's lacks: another title,
+  // not one word changed ("Neural nets" for "Neural networks" keeps the short-title allowance;
+  // "Migrant labour in rural Kenya" for "Migrant wage dynamics" does not; 0.9.0, d-d1aed6).
+  if (best && own && own.words.filter((w) => !fullStems.has(titleStem(w))).length >= 2) best.back = true;
   return best ?? { check: 'not_comparable', words: 0, share: 0 };
 }
 
@@ -1203,7 +1248,9 @@ const LIST_NUMBER = /^\s*(?:\[\d{1,3}\]|\(\d{1,3}\)|\d{1,3}[.)])\s+(?=\p{Lu})/u;
 function validateDOIMatch(rawReferenceText: string, crossrefResult: any): MatchValidation {
   // The list number is not part of the reference: "15. Mansournia MA, Nazemipour M" read with
   // it gave the authors "MA" and "AI" (round 30; a real reference list).
-  const referenceText = rawReferenceText.replace(LIST_NUMBER, '');
+  // Invisible format characters inside a word are removed first, as foldForMatch removes them:
+  // the readers below split on `\s`, which matches U+FEFF (0.9.0, d-fa5add).
+  const referenceText = withoutInvisibleInWord(rawReferenceText).replace(LIST_NUMBER, '');
   // Years as sets (0.8.0, d-83c186): any year the reference may give within one of any of the
   // record's dates (published, online, print, issued). A single picked year was wrong for some
   // real shape whatever the rule (a year in the title, an access date, online-first vs print),

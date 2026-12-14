@@ -6,6 +6,12 @@ import { searchOpenAlexByJournalName, resolveOpenAlexByDOI, journalNameKey } fro
 import { doiIdentityKey, normalizeIssn, PAGE_ENDING, parseDoi } from '../util/normalize.js';
 import { referenceDoi, referenceDoiRejected } from '../doi/doiShape.js';
 import { doiForLookup } from '../doi/shortDoi.js';
+import { YEAR_SRC } from '../util/years.js';
+
+/** The Vancouver year slot ("Lancet. 2019;393:1", "2019 Mar 3;12(1)") and a closing IEEE year
+ * (", 2015."), over the one year range the year readers use (0.9.0, d-9876b7). */
+const VANCOUVER_YEAR = new RegExp(String.raw`(?<![\p{L}\p{N}])(?:${YEAR_SRC})(?:\s+\p{Lu}\p{Ll}{2,8}\.?(?:\s*[-/–]\s*\p{Lu}\p{Ll}{2,8}\.?)?(?:\s+\d{1,2}(?:\s*[-–]\s*\d{1,2})?)?)?\s*[;:]\s*\d`, 'u');
+const CLOSING_YEAR = new RegExp(String.raw`,\s*(?:${YEAR_SRC})\.?\s*$`);
 
 /**
  * Validate if a reference looks like an actual reference entry
@@ -73,8 +79,8 @@ export function isValidReference(reference: ReferenceInput): boolean {
     /\((?:\d{4}[a-z]?(?:,\s*[^()]{1,30})?|n\.d\.|in press|forthcoming)\)/i.test(text) ||
     // The Vancouver year slot ("Lancet. 2019;393:1", "2019 Mar 3;12(1)") and a closing IEEE year
     // (", 2015.") are years too (0.8.0, d-511edd).
-    /(?<![\p{L}\p{N}])(?:1[5-9]\d{2}|20\d{2})(?:\s+\p{Lu}\p{Ll}{2,8}\.?(?:\s*[-/–]\s*\p{Lu}\p{Ll}{2,8}\.?)?(?:\s+\d{1,2}(?:\s*[-–]\s*\d{1,2})?)?)?\s*[;:]\s*\d/u.test(text) ||
-    /,\s*(?:1[5-9]\d{2}|20\d{2})\.?\s*$/.test(text);
+    VANCOUVER_YEAR.test(text) ||
+    CLOSING_YEAR.test(text);
 
   const hasTitle = !!reference.parsed_data?.title;
 
