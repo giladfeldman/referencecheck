@@ -15,9 +15,11 @@
 /** Optional word before a notice name: "Publisher Correction", "Author Correction", "Editorial Expression of Concern". */
 const LEAD = String.raw`(?:(?:Publisher(?:['’]s)?|Authors?['’]?|Editorial|Editors?['’]?)\s+)?`;
 /** What may follow a notice name in a notice title: a colon, "to", a bracket or quote, a dash,
- * or the end. Not "of" / "for": "Withdrawal of antiepileptic drugs", "Retraction of fibrin
- * clots" and "Correction for attenuation" are works (consult round 2). */
-const FOLLOW = String.raw`(?:\s*:|\s+(?:to|zu)\b|\s*[\[(“"‘'—–]|\s+-\s|\s*\.?\s*$)`;
+ * or the end; the full-width colon, brackets and full stop of Chinese titles ("勘误：", 0.9.0 consult
+ * round 4) and the Russian "к статье" ("to the article": "Поправка к статье",
+ * 10.31857/S2686954323330019). Not "of" / "for": "Withdrawal of antiepileptic drugs", "Retraction of
+ * fibrin clots" and "Correction for attenuation" are works (consult round 2). */
+const FOLLOW = String.raw`(?:\s*[:：]|\s+(?:to|zu)\b|\s+к\s+стать[еи](?![\p{L}])|\s*[\[(“"‘'—–（【「『«]|\s+-\s|\s*[.。]?\s*$)`;
 /**
  * Notice names that are not English, and APS's "Publisher's Note", each read from real Crossref
  * notice titles (0.9.0, consult round 1): `raw` matches the title as written, `folded` its

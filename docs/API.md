@@ -247,7 +247,8 @@ to: ...`, `Withdrawal notice to ...`, `Editorial retraction`, `...—Correction`
 `Berichtigung`, `Korrigendum`, `Rectificatif`, `Errata corrige`, `Retractación`, `Rétractation` and
 `Retratação`, Norwegian/Danish `Rettelse`, Swedish `Rättelse`, Hungarian `Helyesbítés`, Polish
 `Sprostowanie`, Italian `Rettifica`, Dutch `Correctie`, Russian `Исправление` and `Поправка`, Chinese
-`勘误`, each followed by a colon, `to` or `zu`, a bracket or the end, and `Corrección en el artículo`
+`勘误`, each followed by a colon (also the full-width `：`), `to`, `zu` or `к статье`, a bracket (also
+`（`, `【`, `「`, `«`) or the end, and `Corrección en el artículo`
 and `Retratação pública` whatever follows; a notice titled in another language matches a reference that
 writes any notice word (PubMed's English `[Correction in article by ...]`);
 `Corrección de errores en ...` is a work), or when its

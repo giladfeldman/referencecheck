@@ -87,7 +87,8 @@ merged as duplicates, because every word of one appeared in the other.
 - **Notice names in other languages.** APS's "Publisher's Note: ..." and "Corrección en el artículo
   de ...", "Fe de erratas", "Berichtigung", "Korrigendum", "Rectificatif", "Errata corrige",
   "Retractación", "Rétractation", "Retratação" and "Retratação pública", Rettelse, Rättelse, Helyesbítés, Sprostowanie, Rettifica, Correctie,
-  Исправление, Поправка and 勘误 (and German "... zu:") are
+  Исправление, Поправка and 勘误 (and German "... zu:", Russian "... к статье", and the Chinese
+  full-width colon, brackets and full stop, "勘误：") are
   notices, and a notice titled in another language matches its English citation (PubMed's
   "[Correction in article by ...]"), in matching and in deduplication
   (also with punctuation and accented letters stripped). Real cases: 10.1103/PhysRevE.88.039904 was
