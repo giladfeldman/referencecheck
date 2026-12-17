@@ -226,8 +226,10 @@ numeral ending the title). A numeral opening the next sentence is a part only af
 A grouped reference is read with `subEntries(text)`: an optional list number (`21.`, `(12)`), then
 `(a)` or `a)` before a capital, then `(b)`/`b)`, `(c)`/`c)` ... in order, each after `;`, `,` or
 `.`. The lookup searches for and matches the first sub-entry, without its label; the text of
-each later sub-entry, labels `(b)` to `(z)` (the list number may be bare, `4 (a)`; a lead-in such as
-`For selected reviews, see: (a)` or `See also: (b)` may precede a label), is returned in `otherSubEntries`, not looked up. A later sub-entry may be
+each later sub-entry, labels `(b)` to `(z)` (the list number may be bare, `4 (a)`; a lead-in ending in `see`
+or a colon, such as `For selected reviews, see: (a)`, `See, for example: (a)` or `See also: (b)`, may
+precede a label, one without `see` only when `(b)` follows; a bracketed note such as
+`[PubMed: 21305626]` may stand between labels), is returned in `otherSubEntries`, not looked up. A later sub-entry may be
 another work (`(a) Becke ...; (b) Lee ...`) or a notice about the first (`(b) Erratum ...`): look
 each up on its own to check it (0.9.0).
 

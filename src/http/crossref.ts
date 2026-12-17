@@ -1246,9 +1246,12 @@ function givenVetoes(words: readonly SectionWord[], family: string, given: strin
 /** The opening of a grouped reference: an optional list number ("21.", "(12)", "[3]"), then the
  * first sub-entry label "(a)" or "a)" before a capital, a digit ("(a) 1,3-Dipolar Cycloaddition
  * Chemistry") or a name particle ("(a) van Gunsteren, W. F."; ACS, Wiley ChemSusChem, physics). The
- * list number may be bare ("4 (a)") and a lead-in may precede the label ("For selected reviews, see:
- * (a)"; RSC, 0.9.0 consult round 8). */
-const SUB_ENTRY_A = /^\s*(?:(?:\[\d{1,3}\]|\(\d{1,3}\)|\d{1,3}[.)]|\d{1,3}(?=\s))\s*)?(?:[^()\n]{0,60}?\b[Ss]ee(?:\s+also)?\s*:\s*)?(?:\(a\)|a\))\s+(?=\p{Lu}|\p{N}|(?:van|von|de|del|der|den|di|du|da|la|le|ten|ter)\s+\p{Lu})/u;
+ * list number may be bare ("4 (a)") and a lead-in ending in "see" or a colon may precede a label
+ * ("For selected reviews, see: (a)", "For selected examples, see (a)", "See, for example: (a)",
+ * ". For representative examples, see: b)"; RSC and ACS, 0.9.0 consult rounds 8-9). A lead-in
+ * without "see" opens a group only when (b) follows. */
+const LEAD_IN = String.raw`[^()\[\].;\n]{0,200}?(?:\b[Ss]ee\b|:)\s*`;
+const SUB_ENTRY_A = new RegExp(String.raw`^\s*(?:(?:\[\d{1,3}\]|\(\d{1,3}\)|\d{1,3}[.)]|\d{1,3}(?=\s))\s*)?(${LEAD_IN})?(?:\(a\)|a\))\s+(?=\p{Lu}|\p{N}|(?:van|von|de|del|der|den|di|du|da|la|le|ten|ter)\s+\p{Lu})`, 'u');
 
 /**
  * The sub-entries of a grouped reference ("(a) Becke, A. D. ... 5648. (b) Lee, C. ..."), each
@@ -1266,11 +1269,15 @@ export function subEntries(text: string): string[] | null {
   // Through (z): a group may hold more than eight works (ten in 10.1039/C5DT01801C ref. 4; consult round 7).
   for (let code = 98; code <= 122; code++) {
     const l = String.fromCharCode(code);
-    // A lead-in may stand before a label: ". See also: (b)" (10.1039/D4DT01433B ref. 2).
-    const re = new RegExp(String.raw`[;,.]\s*(?:[Ss]ee(?:\s+also)?\s*:\s*)?(?:\(${l}\)|${l}\))\s+(?=\S)`, 'gu');
+    // A note or a lead-in may stand before a label: ". [PubMed: 21305626] b)" (10.1002/anie.201304239
+    // ref. 3), ". See also: (b)" (10.1039/D4DT01433B ref. 2).
+    const re = new RegExp(String.raw`[;,.]\s*(?:\[[^\]\n]{1,60}\]\s*)?(?:${LEAD_IN})?(?:\(${l}\)|${l}\))\s+(?=\S)`, 'gu');
     re.lastIndex = from;
     const m = re.exec(rest);
-    if (!m) break;
+    if (!m) {
+      if (out.length === 0 && open[1] !== undefined && !/\b[Ss]ee\b/u.test(open[1])) return null;
+      break;
+    }
     out.push(rest.slice(from, m.index + 1).replace(/[;,]$/u, '').trim());
     from = m.index + m[0].length;
   }

@@ -77,8 +77,10 @@ merged as duplicates, because every word of one appeared in the other.
 - **Grouped references "(a) ...; (b) ...".** A new reader, `subEntries(text)`, splits a grouped
   reference after any list number ("21. (a)", ACS "(12) (a)", Wiley "a) ... b)"). The lookup
   searches for and matches sub-entry (a), so its label is no longer read as an author; the text of
-  every later sub-entry (labels (b) to (z); a bare list number "4 (a)", a lead-in "For selected
-  reviews, see: (a)" or "See also: (b)", and a first sub-entry opening with a digit are read too) is returned in the new `DoiSearchOutcome.otherSubEntries`,
+  every later sub-entry (labels (b) to (z); a bare list number "4 (a)", a lead-in ending in "see" or a colon
+  ("For selected reviews, see: (a)", "See, for example: (a)", ". See also: (b)"; one without "see"
+  only when (b) follows), a "[PubMed: ...]" note between labels, and a first sub-entry opening with
+  a digit are read too) is returned in the new `DoiSearchOutcome.otherSubEntries`,
   not looked up.
   A later sub-entry may be another article (ACS "(a) Becke ... (b) Lee ...") or a notice about (a):
   **a consumer that wants every cited work checked must look each one up**. Real cases: Fournier and
