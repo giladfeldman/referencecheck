@@ -242,7 +242,8 @@ separate them. A record is a notice when its title opens or closes as one (`Corr
 `Erratum: "..."`, `Erratum for <authors>, <title>`, the plural `Corrections to "..."` / `Corrections to: ...` / `Corrections to <Surname> et al.`, or any
 title opening `Corrections` on a record with a correction `update-to` naming another work
 (`Corrections to Scaling Laws` and the textbook `Corrections: From Research, ...` have none and are works), `Publisher Correction: ...`, `Retraction Note
-to: ...`, `Withdrawal notice to ...`, `Editorial retraction`, `...—Correction`; and, since 0.9.0, APS's
+to: ...`, `Withdrawal notice to ...`, `Editorial retraction`, `...—Correction`; and, since 0.9.0, `Addenda to
+...` (the plural of `Addendum`), APS's
 `Publisher's Note: ...` and the non-English names `Corrección en el artículo de ...`, `Fe de erratas`,
 `Berichtigung`, `Korrigendum`, `Rectificatif`, `Errata corrige`, `Retractación`, `Rétractation` and
 `Retratação`, Norwegian/Danish `Rettelse`, Swedish `Rättelse`, Hungarian `Helyesbítés`, Polish

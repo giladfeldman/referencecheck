@@ -64,7 +64,7 @@ const OTHER_FREE = OTHER_NOTICE_NAMES.filter((n) => n.free).map((n) => n.raw).jo
  * Research, to Policy, to Practice" are works (consult rounds 7 and 9). */
 const NOTICE_START = new RegExp(
   String.raw`^${LEAD}(?:(?:Erratum|Errata|Corrigendum|Corrigenda)\s+for\b` +
-    String.raw`|Corrections\s+to\s*[:“"‘'\[(]|Corrections\s+to\s+\p{Lu}[\p{L}'’-]+\s+et\s+al\b|(?:Erratum|Errata|Corrigendum|Corrigenda|Correction|Addendum|Expression\s+of\s+Concern` +
+    String.raw`|Corrections\s+to\s*[:“"‘'\[(]|Corrections\s+to\s+\p{Lu}[\p{L}'’-]+\s+et\s+al\b|(?:Erratum|Errata|Corrigendum|Corrigenda|Correction|Addend(?:um|a)|Expression\s+of\s+Concern` +
     String.raw`|(?:Retraction|Withdrawal)(?:\s+(?:Note|Notice|Statement))?|${OTHER_NAMES})${FOLLOW}|(?:${OTHER_FREE})(?![\p{L}]))`,
   'iu',
 );
@@ -86,7 +86,7 @@ const LINKED_NOTE = /(?:[.;]\s*(?:Erratum|Errata|Corrigendum|Retraction|Retracte
  * no lowercase word, so an erratum's own reference ("Erratum: Eddington's theory ...") is kept; and
  * what comes before it must already cite something (a number), so an erratum titled just "Erratum"
  * ("WYSESSION, M. Erratum. Nature 381, 562 (1996).", 10.1038/381562b0) is kept too (consult round 8). */
-const PHYSICS_ERRATUM = /(?:[.;]|(?<=\p{N}|(?<!\(\p{L})\))\s)\s*(?:Erratum|Errata|Corrigendum|Addendum)\s*[:-]?\s*/gu;
+const PHYSICS_ERRATUM = /(?:[.;]|(?<=\p{N}|(?<!\(\p{L})\))\s)\s*(?:Erratum|Errata|Corrigendum|Addend(?:um|a))\s*[:-]?\s*/gu;
 function physicsErratumAt(t: string): number {
   for (const m of t.matchAll(PHYSICS_ERRATUM)) {
     // "105 (2010) 011101 Erratum: [Phys. Rev. Lett. 113 (2014) no.11, 119901]" (EPJ C 2018, consult
@@ -200,11 +200,11 @@ export function referenceIsNotice(text: string): boolean {
 
 /** The notice word of a notice title ("Correction", "Erratum", "Retraction", "Concern", ...). */
 /** Every notice word, English and other languages, as regex alternatives. */
-const NOTICE_WORDS = String.raw`erratum|errata|corrigend\p{L}*|correction|addendum|concern|retraction|withdrawal|correcci[oó]n|erratas|berichtigung|korrigendum|rectificatif|retractaci[oó]n|r[eé]tractation|retrata[cç][aã]o|rettelse|r[aä]ttelse|helyesb[ií]t[eé]s|sprostowanie|rettifica|correctie|исправление|поправка|勘误`;
+const NOTICE_WORDS = String.raw`erratum|errata|corrigend\p{L}*|correction|addend(?:um|a)|concern|retraction|withdrawal|correcci[oó]n|erratas|berichtigung|korrigendum|rectificatif|retractaci[oó]n|r[eé]tractation|retrata[cç][aã]o|rettelse|r[aä]ttelse|helyesb[ií]t[eé]s|sprostowanie|rettifica|correctie|исправление|поправка|勘误`;
 const NOTICE_WORD = new RegExp(String.raw`(?<![\p{L}])(${NOTICE_WORDS})`, 'iu');
 
 /** A notice word opening a title that is not a notice title by its shape ("Withdrawal of ..."). */
-const LEADING_NOTICE_WORD = /^\s*(?:Notice\s+of\s+)?(erratum|errata|corrigend\p{L}*|correction|addendum|retraction|withdrawal)/iu;
+const LEADING_NOTICE_WORD = /^\s*(?:Notice\s+of\s+)?(erratum|errata|corrigend\p{L}*|correction|addend(?:um|a)|retraction|withdrawal)/iu;
 
 /**
  * A notice record against a reference that is not one, or the reverse. When the record is the
@@ -231,7 +231,7 @@ export function noticeMismatch(referenceText: string, item: unknown): boolean {
   // A notice titled in another language may be cited by its English title (PubMed: "[Correction
   // in article by Bonanad et al. ...]" for 10.1016/j.recesp.2020.09.041, consult round 2): any notice
   // word counts for it.
-  const foreign = !/^(?:erratum|errata|corrigend|correction|addendum|concern|retraction|withdrawal|removal)/u.test(w);
+  const foreign = !/^(?:erratum|errata|corrigend|correction|addend|concern|retraction|withdrawal|removal)/u.test(w);
   const stem = foreign ? `(?:${NOTICE_WORDS})s?` : /^corrigend/.test(w) ? 'corrigend(?:um|a)' : /^errat/.test(w) ? 'errat(?:um|a)' : `${w}s?`;
   const wordRe = new RegExp(String.raw`(?<![\p{L}])${stem}(?![\p{L}])`, 'giu');
   const source = (notice ?? titles[0] ?? '').replace(/<[^>]+>/g, '');

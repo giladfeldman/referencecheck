@@ -88,8 +88,9 @@ merged as duplicates, because every word of one appeared in the other.
   de ...", "Fe de erratas", "Berichtigung", "Korrigendum", "Rectificatif", "Errata corrige",
   "Retractación", "Rétractation", "Retratação" and "Retratação pública", Rettelse, Rättelse, Helyesbítés, Sprostowanie, Rettifica, Correctie,
   Исправление, Поправка and 勘误 (and German "... zu:", Russian "... к статье", and the Chinese
-  full-width colon, brackets and full stop, "勘误：") are
-  notices, and a notice titled in another language matches its English citation (PubMed's
+  full-width colon, brackets and full stop, "勘误：") are notices, and so is "Addenda" (the plural
+  of Addendum: a citation of Springer's 10.1134/S0005117916010070 returned the original paper). A
+  notice titled in another language matches its English citation (PubMed's
   "[Correction in article by ...]"), in matching and in deduplication
   (also with punctuation and accented letters stripped). Real cases: 10.1103/PhysRevE.88.039904 was
   accepted for a reference to the article it corrects; 10.1016/j.recesp.2020.09.041 was not read as
