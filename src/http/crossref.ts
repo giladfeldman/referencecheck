@@ -1249,9 +1249,11 @@ function givenVetoes(words: readonly SectionWord[], family: string, given: strin
  * list number may be bare ("4 (a)") and a lead-in ending in "see" or a colon may precede a label
  * ("For selected reviews, see: (a)", "For selected examples, see (a)", "See, for example: (a)",
  * ". For representative examples, see: b)"; RSC and ACS, 0.9.0 consult rounds 8-9). A lead-in
- * without "see" opens a group only when (b) follows. */
-const LEAD_IN = String.raw`[^()\[\].;\n]{0,200}?(?:\b[Ss]ee\b|:)\s*`;
-const SUB_ENTRY_A = new RegExp(String.raw`^\s*(?:(?:\[\d{1,3}\]|\(\d{1,3}\)|\d{1,3}[.)]|\d{1,3}(?=\s))\s*)?(${LEAD_IN})?(?:\(a\)|a\))\s+(?=\p{Lu}|\p{N}|(?:van|von|de|del|der|den|di|du|da|la|le|ten|ter)\s+\p{Lu})`, 'u');
+ * without "see" opens a group only when (b) follows. A label may hold spaces ("( j)" in extracted
+ * PDF text) and the first sub-entry may be a web address ("(a) www.mt.com/ReactIR"; round 10). */
+// A short bracket may stand in a lead-in: "cyclopenta[b]indoles, see:" (10.1039/C6OB00319B ref. 3).
+const LEAD_IN = String.raw`(?:[^()\[\].;\n]|\[[^\]\n]{1,10}\]){0,200}?(?:\b[Ss]ee\b|:)\s*`;
+const SUB_ENTRY_A = new RegExp(String.raw`^\s*(?:(?:\[\d{1,3}\]|\(\d{1,3}\)|\d{1,3}[.)]|\d{1,3}(?=\s))\s*)?(${LEAD_IN})?(?:\(\s*a\s*\)|a\))\s+(?=\p{Lu}|\p{N}|www\.|https?:|(?:van|von|de|del|der|den|di|du|da|la|le|ten|ter)\s+\p{Lu})`, 'u');
 
 /**
  * The sub-entries of a grouped reference ("(a) Becke, A. D. ... 5648. (b) Lee, C. ..."), each
@@ -1271,7 +1273,7 @@ export function subEntries(text: string): string[] | null {
     const l = String.fromCharCode(code);
     // A note or a lead-in may stand before a label: ". [PubMed: 21305626] b)" (10.1002/anie.201304239
     // ref. 3), ". See also: (b)" (10.1039/D4DT01433B ref. 2).
-    const re = new RegExp(String.raw`[;,.]\s*(?:\[[^\]\n]{1,60}\]\s*)?(?:${LEAD_IN})?(?:\(${l}\)|${l}\))\s+(?=\S)`, 'gu');
+    const re = new RegExp(String.raw`[;,.]\s*(?:\[[^\]\n]{1,60}\]\s*)?(?:${LEAD_IN})?(?:\(\s*${l}\s*\)|${l}\))\s+(?=\S)`, 'gu');
     re.lastIndex = from;
     const m = re.exec(rest);
     if (!m) {
