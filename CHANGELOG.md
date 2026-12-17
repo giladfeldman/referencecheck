@@ -68,7 +68,8 @@ merged as duplicates, because every word of one appeared in the other.
 - **A reference written without a title.** A reference that gives authors, year, volume and page
   but no title (physics, chemistry: "Perdew JP, Burke K, Ernzerhof M (1996) Phys Rev Lett 77: 3865")
   is matched when its authors and year match, the record's volume and first page are written
-  together (also "77 (1996) 3865", "B45, 13244", issue first "JHEP 03 (2019) 082", leading zeros),
+  together (also "77 (1996) 3865", "B45, 13244", issue first "JHEP 03 (2019) 082", "JCAP 04, 003
+  (2019)", leading zeros),
   an issue written with them is the record's, and the reference has no sentence-case title of its
   own; the title check is then `not_comparable`. The journal need not be written. Before, no DOI
   was returned. JHEP reuses article numbers across issues (10.1007/JHEP03(2019)082 and
@@ -81,11 +82,12 @@ merged as duplicates, because every word of one appeared in the other.
   **a consumer that wants every cited work checked must look each one up**. Real cases: Fournier and
   Boroukhovskaia (2004), refs. 11, 13 and 21, which returned no DOI in 0.8.0.
 - **Part words in other languages.** German Teil, French Partie, Spanish/Italian/Portuguese Parte,
-  Dutch Deel, Polish Część and Russian Часть are read as "Part" by matching and deduplication: "Teil 1" and "Teil
+  Dutch Deel, Norwegian/Swedish/Danish Del, Polish Część and Russian Часть are read as "Part" by matching and deduplication: "Teil 1" and "Teil
   2" (10.1002/cite.201100002, 10.1002/cite.201100003) were one work.
 - **Notice names in other languages.** APS's "Publisher's Note: ..." and "Corrección en el artículo
   de ...", "Fe de erratas", "Berichtigung", "Korrigendum", "Rectificatif", "Errata corrige",
-  "Retractación", "Rétractation", "Retratação" and "Retratação pública" (and German "... zu:") are
+  "Retractación", "Rétractation", "Retratação" and "Retratação pública", Rettelse, Rättelse, Helyesbítés, Sprostowanie, Rettifica, Correctie,
+  Исправление, Поправка and 勘误 (and German "... zu:") are
   notices, and a notice titled in another language matches its English citation (PubMed's
   "[Correction in article by ...]"), in matching and in deduplication
   (also with punctuation and accented letters stripped). Real cases: 10.1103/PhysRevE.88.039904 was

@@ -37,6 +37,15 @@ export const OTHER_NOTICE_NAMES: ReadonlyArray<{ raw: string; folded: string; fr
   { raw: String.raw`Errata\s+corrige`, folded: 'errata corrige' }, // 10.5194/acp-2016-627-ac2
   { raw: String.raw`Retractaci[oó]n`, folded: 'retractaci?o?n' }, // 10.24875/gcb.m25000013
   { raw: String.raw`R[eé]tractation`, folded: 'r?e?tractation' }, // 10.1007/s13546-011-0231-5
+  { raw: 'Rettelse', folded: 'rettelse' }, // 10.56373/2007-4-18, 10.4045/tidsskr.22.0500
+  { raw: 'R[aä]ttelse', folded: 'r?a?ttelse' }, // 10.7146/ln.v0i14.18526
+  { raw: String.raw`Helyesb[ií]t[eé]s`, folded: 'helyesbi?te?s' }, // 10.1556/2063.2025.11111
+  { raw: 'Sprostowanie', folded: 'sprostowanie' }, // 10.18318/pl.2013.4.15
+  { raw: 'Rettifica', folded: 'rettifica' }, // 10.1002/asna.18981470803
+  { raw: 'Correctie', folded: 'correctie' }, // 10.1111/j.1467-9574.1968.tb01374.x
+  { raw: 'Исправление', folded: 'исправление' }, // 10.24075/vrgmu.2025.013
+  { raw: 'Поправка', folded: 'поправка' }, // 10.31857/s0002337x22330016
+  { raw: '勘误(?:公告)?', folded: '勘误(?:公告)?' }, // 10.1360/n092018-00206, 10.53388/ccmr20190407
   { raw: String.raw`Retrata[cç][aã]o\s+p[uú]blica`, folded: 'retrata?c?a?o p?u?blica', free: true }, // 10.1590/S0104-12902012000200023
   { raw: String.raw`Retrata[cç][aã]o`, folded: 'retrata?c?a?o' }, // 10.31417/retratacao
 ];
@@ -189,7 +198,7 @@ export function referenceIsNotice(text: string): boolean {
 
 /** The notice word of a notice title ("Correction", "Erratum", "Retraction", "Concern", ...). */
 /** Every notice word, English and other languages, as regex alternatives. */
-const NOTICE_WORDS = String.raw`erratum|errata|corrigend\p{L}*|correction|addendum|concern|retraction|withdrawal|correcci[oó]n|erratas|berichtigung|korrigendum|rectificatif|retractaci[oó]n|r[eé]tractation|retrata[cç][aã]o`;
+const NOTICE_WORDS = String.raw`erratum|errata|corrigend\p{L}*|correction|addendum|concern|retraction|withdrawal|correcci[oó]n|erratas|berichtigung|korrigendum|rectificatif|retractaci[oó]n|r[eé]tractation|retrata[cç][aã]o|rettelse|r[aä]ttelse|helyesb[ií]t[eé]s|sprostowanie|rettifica|correctie|исправление|поправка|勘误`;
 const NOTICE_WORD = new RegExp(String.raw`(?<![\p{L}])(${NOTICE_WORDS})`, 'iu');
 
 /** A notice word opening a title that is not a notice title by its shape ("Withdrawal of ..."). */

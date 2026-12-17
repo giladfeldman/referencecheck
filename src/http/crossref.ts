@@ -1288,7 +1288,8 @@ const JOURNAL_DROPPED: ReadonlySet<string> = new Set(['the', 'of', 'and', 'for',
  * - the record's volume and first page (two or more characters, leading zeros allowed: JHEP's
  *   article 82 is written "082") are written together: "77: 3865", "77, 3865", "77(18):3865",
  *   "vol. 77, no. 18, pp. 3865-3868", "77 (1996) 3865" (a year in brackets is not an issue),
- *   "B45, 13244" (a series letter on the volume), or with the issue first, "JHEP 03 (2019) 082";
+ *   "B45, 13244" (a series letter on the volume), or with the issue first, "JHEP 03 (2019) 082",
+ *   "JCAP 04, 003 (2019)";
  * - an issue written with them is the record's issue, when it has one: JHEP reuses article
  *   numbers across issues (10.1007/JHEP03(2019)082, 10.1007/JHEP11(2019)082);
  * - the reference has no title of its own: before the volume, fewer than two words of four or more
@@ -1316,6 +1317,10 @@ function locatorMatches(referenceText: string, record: any, authorNames: readonl
     const issueFirst = new RegExp(String.raw`(?<![\p{L}\p{N}])0*${esc(recordIssue)}\s*\(\s*${esc(volume)}\s*\)\s*[,:;]?\s*${page}`, 'iu');
     const k = issueFirst.exec(referenceText);
     if (k) at = k.index;
+    // JCAP's issue, article number, then the year-volume: "JCAP 04, 003 (2019)" (round 3).
+    const issuePage = new RegExp(String.raw`(?<![\p{L}\p{N}])0*${esc(recordIssue)}\s*,\s*${page}\s*\(\s*${esc(volume)}\s*\)`, 'iu');
+    const q = at < 0 ? issuePage.exec(referenceText) : null;
+    if (q) at = q.index;
   }
   if (at < 0) return false;
   const names = new Set(authorNames.flatMap((n) => foldForMatch(n).split(' ')));
