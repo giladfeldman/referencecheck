@@ -1243,31 +1243,91 @@ function givenVetoes(words: readonly SectionWord[], family: string, given: strin
  * first, then author, then title, for the reason given); a `not_comparable` one does not.
  */
 /** A list number before the first author: "15. ", "[3] ", "(4) ", "4) " (round 30). */
-/** A grouped reference's first sub-entry label: "(a) Perdew JP, ...". */
-const SUB_ENTRY_A = /^\s*\(a\)\s+(?=\p{Lu})/u;
-/** The start of a later sub-entry: "; (b) Erratum ...". */
-const LATER_SUB_ENTRY = /[;,.]\s*\([b-h]\)\s/u;
-
-/** The first sub-entry of a grouped reference ("(a) ...; (b) ..."), without its label; any
- * other reference as it is (0.9.0, d-31fa15). */
-function firstSubEntry(text: string): string {
-  if (!SUB_ENTRY_A.test(text)) return text;
-  return text.replace(SUB_ENTRY_A, '').split(LATER_SUB_ENTRY)[0];
-}
+/** The opening of a grouped reference: an optional list number ("21.", "(12)", "[3]"), then the
+ * first sub-entry label "(a)" or "a)" before a capital (ACS, Wiley ChemSusChem, physics). */
+const SUB_ENTRY_A = /^\s*(?:(?:\[\d{1,3}\]|\(\d{1,3}\)|\d{1,3}[.)])\s*)?(?:\(a\)|a\))\s+(?=\p{Lu})/u;
 
 /**
- * Does the reference give the record's volume and first page together ("77: 3865", "77,
- * 3865", "vol. 77, no. 18, pp. 3865-3868", "77(18):3865")? A first page must be two or more
- * characters, so a volume and a page 1 or 2 are no evidence (0.9.0, d-31fa15).
+ * The sub-entries of a grouped reference ("(a) Becke, A. D. ... 5648. (b) Lee, C. ..."), each
+ * without its label, in order; null for a reference that is not grouped. Labels must run in
+ * order (a, b, c, ...) after a ; , or . so a "(b)" inside a title does not split it (0.9.0,
+ * d-31fa15 and consult round 1).
  */
-function locatorMatches(referenceText: string, record: any): boolean {
+export function subEntries(text: string): string[] | null {
+  if (typeof text !== 'string') return null;
+  const open = SUB_ENTRY_A.exec(text);
+  if (!open) return null;
+  const rest = text.slice(open[0].length);
+  const out: string[] = [];
+  let from = 0;
+  for (let code = 98; code <= 104; code++) {
+    const l = String.fromCharCode(code);
+    const re = new RegExp(String.raw`[;,.]\s*(?:\(${l}\)|${l}\))\s+(?=\S)`, 'gu');
+    re.lastIndex = from;
+    const m = re.exec(rest);
+    if (!m) break;
+    out.push(rest.slice(from, m.index + 1).replace(/[;,]$/u, '').trim());
+    from = m.index + m[0].length;
+  }
+  out.push(rest.slice(from).trim());
+  return out;
+}
+
+/** The first sub-entry of a grouped reference, without its label; any other reference as it is. */
+function firstSubEntry(text: string): string {
+  return subEntries(text)?.[0] ?? text;
+}
+
+/** Words a journal abbreviation drops (ISO 4: "The Journal of Chemical Physics" = "J. Chem. Phys."). */
+const JOURNAL_DROPPED: ReadonlySet<string> = new Set(['the', 'of', 'and', 'for', 'in', 'on', 'a', 'an', 'de', 'la', 'le', 'des', 'der', 'die', 'und', 'y', 'e', 'et']);
+
+/**
+ * Does a reference WRITTEN WITHOUT A TITLE identify this record by its journal, volume, issue and
+ * first page (0.9.0, d-31fa15; consult round 1)? All must hold:
+ * - the record's volume and first page (two or more characters) are written together ("77: 3865",
+ *   "77, 3865", "77(18):3865", "vol. 77, no. 18, pp. 3865-3868");
+ * - an issue written with them ("2019(3) 082", "no. 18") is the record's issue, when it has one:
+ *   JHEP reuses article numbers across issues (10.1007/JHEP03(2019)082, 10.1007/JHEP11(2019)082);
+ * - before the volume, the reference names the record's journal: a word that is the start of a
+ *   word of its container title or short container title ("Phys Rev Lett"), or its acronym
+ *   ("JHEP");
+ * - the reference has no title of its own: before the volume, at most one word of four or more
+ *   letters that is not an author's name, a stopword or a word of the journal's name.
+ */
+function locatorMatches(referenceText: string, record: any, authorNames: readonly string[]): boolean {
   const volume = typeof record?.volume === 'string' || typeof record?.volume === 'number' ? String(record.volume).trim() : '';
   const pageField = typeof record?.page === 'string' ? record.page : typeof record?.['article-number'] === 'string' ? record['article-number'] : '';
   const first = pageField.split(/[-–—,]/u)[0].trim();
   if (!/^\d{1,4}$/u.test(volume) || !/^[A-Za-z]?\d{2,8}$/u.test(first)) return false;
   const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const re = new RegExp(String.raw`(?<![\p{L}\p{N}])${esc(volume)}(?:\s*\(\s*[\p{L}\p{N}–-]{1,12}\s*\))?\s*[,:;]?\s*(?:no\.?\s*[\p{N}–-]{1,8}\s*[,:;]?\s*)?(?:pp?\.?\s*)?${esc(first)}(?![\p{L}\p{N}])`, 'iu');
-  return re.test(referenceText);
+  const re = new RegExp(String.raw`(?<![\p{L}\p{N}])${esc(volume)}(?:\s*\(\s*([\p{L}\p{N}–-]{1,12})\s*\))?\s*[,:;]?\s*(?:no\.?\s*([\p{N}–-]{1,8})\s*[,:;]?\s*)?(?:pp?\.?\s*)?0*${esc(first)}(?![\p{L}\p{N}])`, 'iu');
+  const m = re.exec(referenceText);
+  if (!m) return false;
+  const writtenIssue = m[1] ?? m[2];
+  const recordIssue = typeof record?.issue === 'string' || typeof record?.issue === 'number' ? String(record.issue).trim() : '';
+  if (writtenIssue && recordIssue && foldForMatch(writtenIssue) !== foldForMatch(recordIssue)) return false;
+  // The journal, named in order, each word in full or abbreviated to its start ("Phys Rev B",
+  // "J. High Energ. Phys."), or as an acronym of its words ("JHEP").
+  const variants = [record?.['container-title'], record?.['short-container-title']]
+    .flatMap((v) => (Array.isArray(v) ? v : []))
+    .filter((v): v is string => typeof v === 'string')
+    .map((v) => foldForMatch(v).split(' ').filter((w) => w.length > 0 && !JOURNAL_DROPPED.has(w)))
+    .filter((ws) => ws.length > 0);
+  if (variants.length === 0) return false;
+  const prefix = (w: string) => [...w].reverse().reduce((acc, c, k) => (k === 0 ? esc(c) : `${esc(c)}(?:${acc})?`), '');
+  const before = ` ${foldForMatch(referenceText.slice(0, m.index))} `;
+  const named = variants.some((ws) => {
+    const seq = new RegExp(String.raw`(?<= )${ws.map(prefix).join(' ')}(?= )`, 'u').exec(before);
+    if (seq && seq[0].replace(/ /g, '').length >= 4) return true;
+    const acronym = ws.map((w) => w[0]).join('');
+    return acronym.length >= 3 && before.includes(` ${acronym} `);
+  });
+  if (!named) return false;
+  const journalWords = variants.flat();
+  const isJournalWord = (w: string) => journalWords.some((jw) => jw.startsWith(w)) || variants.some((ws) => ws.map((x) => x[0]).join('') === w);
+  const names = new Set(authorNames.flatMap((n) => foldForMatch(n).split(' ')));
+  const own = before.trim().split(' ').filter((w) => /\p{L}/u.test(w) && matchLength(w) >= 4 && !TITLE_STOPWORDS.has(w) && !names.has(w) && !isJournalWord(w));
+  return own.length <= 1;
 }
 
 const LIST_NUMBER = /^\s*(?:\[\d{1,3}\]|\(\d{1,3}\)|\d{1,3}[.)])\s+(?=\p{Lu})/u;
@@ -1390,7 +1450,7 @@ function validateDOIMatch(rawReferenceText: string, crossrefResult: any): MatchV
   // A reference written without a title (physics, chemistry: "Perdew JP, Burke K, Ernzerhof M
   // (1996) Phys Rev Lett 77: 3865"): authors, year, and the record's volume and first page
   // together identify the work, and the title cannot be compared (0.9.0, d-31fa15).
-  if (titleCheck === 'mismatched' && !notNotice && authorCheck === 'matched' && yearCheck === 'matched' && locatorMatches(referenceText, crossrefResult)) {
+  if (titleCheck === 'mismatched' && !notNotice && authorCheck === 'matched' && yearCheck === 'matched' && locatorMatches(referenceText, crossrefResult, [...refAuthors, ...crossrefAuthors])) {
     titleCheck = 'not_comparable';
   }
   const checks = { authorCheck, yearCheck, titleCheck };
@@ -1458,6 +1518,12 @@ export interface DoiSearchOutcome {
    * `not_comparable`: evidence the search could not use, counted so it is not silent.
    */
   notComparable: { author: number; year: number; title: number };
+  /**
+   * A grouped reference ("(a) ...; (b) ...") is looked up on its first sub-entry; the text of each
+   * later sub-entry is listed here, not looked up (0.9.0). A later sub-entry may be another work
+   * or a notice about the first: look each up on its own to check it.
+   */
+  otherSubEntries?: string[];
 }
 
 function countNotComparable(outcome: DoiSearchOutcome, v: MatchValidation): void {
@@ -1520,7 +1586,9 @@ export async function findDOIFromReferenceDetailed(
   // Crossref's Simple Text Query was asked first until 0.5.0. Its endpoint answers every POST
   // with a 302 to an HTML form (measured 2026-12-09), so it never yielded a DOI: the stage is
   // removed, not kept as a request that cannot succeed.
-  await findDOIFromSearchAPI(referenceText, creds, outcome);
+  const parts = subEntries(referenceText);
+  if (parts && parts.length > 1) outcome.otherSubEntries = parts.slice(1);
+  await findDOIFromSearchAPI(parts ? parts[0] : referenceText, creds, outcome);
   return outcome;
 }
 

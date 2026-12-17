@@ -18,6 +18,30 @@ const LEAD = String.raw`(?:(?:Publisher(?:['’]s)?|Authors?['’]?|Editorial|Ed
  * or the end. Not "of" / "for": "Withdrawal of antiepileptic drugs", "Retraction of fibrin
  * clots" and "Correction for attenuation" are works (consult round 2). */
 const FOLLOW = String.raw`(?:\s*:|\s+to\b|\s*[\[(“"‘'—–]|\s+-\s|\s*\.?\s*$)`;
+/**
+ * Notice names that are not English, and APS's "Publisher's Note", each read from real Crossref
+ * notice titles (0.9.0, consult round 1): `raw` matches the title as written, `folded` its
+ * `foldForMatch` form (accents removed, punctuation a space; an accented letter may also be
+ * missing, as a consumer stripping non-ASCII-word characters leaves "retractacin"). `free` names are a notice whatever
+ * follows them ("Corrección en el artículo de Bonanad et al. «...»", 10.1016/j.recesp.2020.09.041);
+ * the others need a colon, "to", a bracket or the end, as the English names do. Not names:
+ * "Corrección de errores en ..." and "Correção do artigo ..." (works and posted reviews).
+ */
+export const OTHER_NOTICE_NAMES: ReadonlyArray<{ raw: string; folded: string; free?: boolean }> = [
+  { raw: String.raw`Publisher(?:['’]s)?\s+Note`, folded: 'publisher s note|publishers note' }, // 10.1103/PhysRevE.88.039904
+  { raw: String.raw`Correcci[oó]n\s+(?:en|al|del)\s+(?:el\s+)?art[ií]culo`, folded: 'correcci?o?n (?:en|al|del) (?:el )?art?i?culo(?: de)?', free: true }, // 10.1016/j.rccl.2021.07.004
+  { raw: String.raw`Fe\s+de\s+erratas?`, folded: 'fe de erratas?' }, // 10.21829/myb.2016.222174
+  { raw: 'Berichtigung', folded: 'berichtigung' }, // 10.1002/ange.202419250
+  { raw: 'Korrigendum', folded: 'korrigendum' }, // 10.4414/cvm.2022.02243
+  { raw: 'Rectificatif', folded: 'rectificatif' }, // 10.7202/1104439ar
+  { raw: String.raw`Errata\s+corrige`, folded: 'errata corrige' }, // 10.5194/acp-2016-627-ac2
+  { raw: String.raw`Retractaci[oó]n`, folded: 'retractaci?o?n' }, // 10.24875/gcb.m25000013
+  { raw: String.raw`R[eé]tractation`, folded: 'r?e?tractation' }, // 10.1007/s13546-011-0231-5
+  { raw: String.raw`Retrata[cç][aã]o`, folded: 'retrata?c?a?o' }, // 10.31417/retratacao
+];
+const OTHER_NAMES = OTHER_NOTICE_NAMES.filter((n) => !n.free).map((n) => n.raw).join('|');
+const OTHER_FREE = OTHER_NOTICE_NAMES.filter((n) => n.free).map((n) => n.raw).join('|');
+
 /** A title that opens as a notice. "Notice of Retraction:" is not one: IEEE puts it before the
  * retracted ARTICLE's own title, and SciELO puts "RETRATAÇÃO:" before both the article and its
  * notice, so neither marks a notice (consult round 2). The plural counts only as "Corrections to"
@@ -29,7 +53,7 @@ const FOLLOW = String.raw`(?:\s*:|\s+to\b|\s*[\[(“"‘'—–]|\s+-\s|\s*\.?\s
 const NOTICE_START = new RegExp(
   String.raw`^${LEAD}(?:(?:Erratum|Errata|Corrigendum|Corrigenda)\s+for\b` +
     String.raw`|Corrections\s+to\s*[:“"‘'\[(]|Corrections\s+to\s+\p{Lu}[\p{L}'’-]+\s+et\s+al\b|(?:Erratum|Errata|Corrigendum|Corrigenda|Correction|Addendum|Expression\s+of\s+Concern` +
-    String.raw`|(?:Retraction|Withdrawal)(?:\s+(?:Note|Notice|Statement))?)${FOLLOW})`,
+    String.raw`|(?:Retraction|Withdrawal)(?:\s+(?:Note|Notice|Statement))?|${OTHER_NAMES})${FOLLOW}|(?:${OTHER_FREE})(?![\p{L}]))`,
   'iu',
 );
 /** A title that closes as a notice: "Actual Causes of Death in the United States, 2000—Correction". */
@@ -163,7 +187,7 @@ export function referenceIsNotice(text: string): boolean {
 }
 
 /** The notice word of a notice title ("Correction", "Erratum", "Retraction", "Concern", ...). */
-const NOTICE_WORD = /(?<![\p{L}])(erratum|errata|corrigend\p{L}*|correction|addendum|concern|retraction|withdrawal)/iu;
+const NOTICE_WORD = /(?<![\p{L}])(erratum|errata|corrigend\p{L}*|correction|addendum|concern|retraction|withdrawal|correcci[oó]n|erratas|berichtigung|korrigendum|rectificatif|retractaci[oó]n|r[eé]tractation|retrata[cç][aã]o)/iu;
 
 /** A notice word opening a title that is not a notice title by its shape ("Withdrawal of ..."). */
 const LEADING_NOTICE_WORD = /^\s*(?:Notice\s+of\s+)?(erratum|errata|corrigend\p{L}*|correction|addendum|retraction|withdrawal)/iu;

@@ -9,7 +9,7 @@ import {
   crossScript, isParticle, looseInitial, looseSurnameMatch, sameSurname, scriptsComparable, surnameKey,
 } from '../util/surnames.js';
 import { differentParts, recordNamedPart } from '../util/parts.js';
-import { isNoticeTitle } from '../util/notices.js';
+import { isNoticeTitle, OTHER_NOTICE_NAMES } from '../util/notices.js';
 
 /**
  * Normalize author name for comparison
@@ -551,7 +551,7 @@ function otherWorkByTitle(t1: string, t2: string): boolean {
 }
 
 /** A notice word opening a title with its punctuation stripped, as a consumer may pass it. */
-const BARE_NOTICE = /^(?:(?:publishers?|authors?|editorial|editors?) )?(?:erratum|errata|corrigendum|corrigenda|corrections?|addendum|expression of concern|retraction|withdrawal)(?: (?:note|notice|statement))?(?: to)? (.+)$/;
+const BARE_NOTICE = new RegExp(`^(?:${OTHER_NOTICE_NAMES.map((n) => n.folded).join('|')}|(?:(?:publishers?|authors?|editorial|editors?) )?(?:erratum|errata|corrigendum|corrigenda|corrections?|addendum|expression of concern|retraction|withdrawal)(?: (?:note|notice|statement))?)(?: to)? (.+)$`);
 
 /**
  * `notice` is a notice word followed by `title` ("corrigendum a theory of everything" and

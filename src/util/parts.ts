@@ -8,7 +8,9 @@
  * and "Part 1" are two parts, as 0.8.0 already read them when matching a DOI.
  */
 
-export const PART_WORD = /^(?:part|pt)$/u;
+/** The word for "part", folded: English, German Teil, French partie, Spanish/Italian/Portuguese
+ * parte, Dutch deel, Polish część (0.9.0, consult round 1: "Teil 1" / "Teil 2", 10.1002/cite.201100002). */
+export const PART_WORD = /^(?:part|pt|teil|partie|parte|deel|czesc)$/u;
 /** Roman numerals read without "part" (ii to x; a bare i, v or x only as a final word, see below). */
 export const ROMAN: Record<string, number> = { i: 1, ii: 2, iii: 3, iv: 4, v: 5, vi: 6, vii: 7, viii: 8, ix: 9, x: 10 };
 const SPELLED: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5 };

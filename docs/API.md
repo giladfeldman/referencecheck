@@ -209,15 +209,25 @@ rejected if any check is `mismatched`, in this order:
 reference that writes no part against a record that names one (`..., Part II`, or a roman
 numeral ending the title). A numeral opening the next sentence is a part only after `Part`
 (`II Farmaco` is a journal). A reference with
-  no punctuation is not compared back; the journal name (the record's container title) written
-  in the reference does not supply title words (0.9.0). A reference written without a title
+  no punctuation is not compared back. The journal name (the record's container title) written
+  after the reference's title is not read as title words, except an occurrence next to a word of
+  the record's title, which is kept (0.9.0). A reference written without a title
   (`Perdew JP, Burke K, Ernzerhof M (1996) Phys Rev Lett 77: 3865`) has the title check
-  `not_comparable` when author and year are both `matched` and the record's volume and first page
-  (two or more characters) are written together (`77: 3865`, `77, 3865`, `77(18):3865`,
-  `vol. 77, no. 18, pp. 3865-3868`; 0.9.0). Word lengths are counted with `matchLength`.
+  `not_comparable` when author and year are both `matched`, the record's volume and first page
+  (two or more characters; leading zeros allowed, `082` for article 82) are written together
+  (`77: 3865`, `77, 3865`, `77(18):3865`, `vol. 77, no. 18, pp. 3865-3868`), an issue written
+  with them is the record's issue, the record's journal is named before them (its words in
+  order, each in full or abbreviated to its start, `Phys Rev Lett`, `J. Chem. Phys.`, or its
+  acronym, `JHEP`), and before the volume the reference has at most one word of four or more
+  letters that is not an author's name or a word of the journal: a reference with a title of its
+  own is never accepted this way (0.9.0). Word lengths are counted with `matchLength`.
 
-A grouped reference `(a) <article>; (b) Erratum ...` is matched on its first sub-entry, without
-the `(a)` label: the result is the article, and the erratum in (b) is not returned (0.9.0).
+A grouped reference is read with `subEntries(text)`: an optional list number (`21.`, `(12)`), then
+`(a)` or `a)` before a capital, then `(b)`/`b)`, `(c)`/`c)` ... in order, each after `;`, `,` or
+`.`. The lookup searches for and matches the first sub-entry, without its label; the text of
+each later sub-entry is returned in `otherSubEntries`, not looked up. A later sub-entry may be
+another work (`(a) Becke ...; (b) Lee ...`) or a notice about the first (`(b) Erratum ...`): look
+each up on its own to check it (0.9.0).
 
 A `not_comparable` check does not reject; the returned result carries all three checks.
 Theses, dissertations, unpublished manuscripts, personal communications, and works "in
@@ -231,7 +241,11 @@ separate them. A record is a notice when its title opens or closes as one (`Corr
 `Erratum: "..."`, `Erratum for <authors>, <title>`, the plural `Corrections to "..."` / `Corrections to: ...` / `Corrections to <Surname> et al.`, or any
 title opening `Corrections` on a record with a correction `update-to` naming another work
 (`Corrections to Scaling Laws` and the textbook `Corrections: From Research, ...` have none and are works), `Publisher Correction: ...`, `Retraction Note
-to: ...`, `Withdrawal notice to ...`, `Editorial retraction`, `...—Correction`), or when its
+to: ...`, `Withdrawal notice to ...`, `Editorial retraction`, `...—Correction`; and, since 0.9.0, APS's
+`Publisher's Note: ...` and the non-English names `Corrección en el artículo de ...`, `Fe de erratas`,
+`Berichtigung`, `Korrigendum`, `Rectificatif`, `Errata corrige`, `Retractación`, `Rétractation` and
+`Retratação`, each followed by a colon, `to`, a bracket or the end, except `Corrección en el artículo`;
+`Corrección de errores en ...` is a work), or when its
 Crossref `update-to` names ANOTHER work as retracted, withdrawn, removed or of concern (this finds
 `Withdrawal of <title>`, `Retraction of articles`, and notices that repeat the article's title). A
 notice matches only a reference that writes its notice word as a whole word (a plural, `errata`
@@ -276,6 +290,7 @@ interface DoiSearchOutcome {
   belowScoreThreshold: number;        // search candidates under relevance 50, dropped unchecked
   errors: string[];                   // per-stage errors, in order
   notComparable: { author: number; year: number; title: number }; // checked candidates (accepted or rejected), per check that was not_comparable
+  otherSubEntries?: string[]; // grouped reference "(a) ...; (b) ...": the text of each later sub-entry, not looked up (0.9.0)
 }
 
 interface RejectedDoiCandidate {
@@ -862,7 +877,7 @@ All local; no network.
 
 | Export | Returns |
 |---|---|
-| `calculateSimilarity(ref1, ref2, config)` | 1 when both references carry the same well-formed DOI (`doiRelation` is `'same'`); otherwise `authorWeighting × authors + titleWeighting × title + (1 − both) × year`, from `normalized_authors`, `normalized_title`, `normalized_year`, capped just under `config.threshold` (0.85 when not set) when both carry different well-formed DOIs (`'different'`), so the pair alone does not merge a preprint and its published version, or Part I and Part II with their own DOIs. The same cap applies (0.9.0) when the two `normalized_title`s name different parts of a series ("Part I"/"Part II", "Part 1"/"Part 2", "Part A"/"Part B", "Part XII"/"Part 12" are one part; a letter part and a numbered part are two), or when one is a notice and the other is not (`isNoticeTitle`, or, for a title whose punctuation was stripped, a notice word such as `corrigendum`, `erratum to`, `retraction notice to` or `expression of concern` followed by exactly the other title). A caller that compares with a lower threshold than the config's can still join them. DOIs compare after `cleanDoiInput`, lower-cased, without a query or fragment, a page ending (`PAGE_ENDING`: `/full`, `/fulltext`, `/pdf`, `/epdf`, `/abstract`, `.pdf`; `/fulltext` and `.pdf` from 0.6.0) or a trailing slash, or a version ending under a registrant with a `version` rule in `DOI_REGISTRANTS` (`doiWithoutVersion`; under any other prefix `.v1` and `.v2` are two works). Only `doi` is compared, or, when `doi` is empty, a doi.org or dx.doi.org link in `url` (0.9.0; a publisher page in `url` is not read), never `suggested_doi`: a suggestion is a DOI the tool proposed, and a wrong one must not force two references into one. **Owner decision (round 11): versions of one preprint are one work**; a preprint and its published version (different DOIs) stay two. **Owner decision (round 11): the same DOI on contradicting metadata is not forced to 1** (`'same-contradicted'`, below): the weighted score decides |
+| `calculateSimilarity(ref1, ref2, config)` | 1 when both references carry the same well-formed DOI (`doiRelation` is `'same'`); otherwise `authorWeighting × authors + titleWeighting × title + (1 − both) × year`, from `normalized_authors`, `normalized_title`, `normalized_year`, capped just under `config.threshold` (0.85 when not set) when both carry different well-formed DOIs (`'different'`), so the pair alone does not merge a preprint and its published version, or Part I and Part II with their own DOIs. The same cap applies (0.9.0) when the two `normalized_title`s name different parts of a series ("Part I"/"Part II", "Part 1"/"Part 2", "Part A"/"Part B"; "Part XII"/"Part 12" are one part; a letter part and a numbered part are two; the part word may also be German `Teil`, French `Partie`, Spanish/Italian/Portuguese `Parte`, Dutch `Deel` or Polish `Część`), or when one is a notice and the other is not (`isNoticeTitle`, or, for a title whose punctuation was stripped, a notice word such as `corrigendum`, `erratum to`, `retraction notice to` or `expression of concern`, or one of the non-English notice names below, followed by exactly the other title). A caller that compares with a lower threshold than the config's can still join them. DOIs compare after `cleanDoiInput`, lower-cased, without a query or fragment, a page ending (`PAGE_ENDING`: `/full`, `/fulltext`, `/pdf`, `/epdf`, `/abstract`, `.pdf`; `/fulltext` and `.pdf` from 0.6.0) or a trailing slash, or a version ending under a registrant with a `version` rule in `DOI_REGISTRANTS` (`doiWithoutVersion`; under any other prefix `.v1` and `.v2` are two works). Only `doi` is compared, or, when `doi` is empty, a doi.org or dx.doi.org link in `url` (0.9.0; a publisher page in `url` is not read), never `suggested_doi`: a suggestion is a DOI the tool proposed, and a wrong one must not force two references into one. **Owner decision (round 11): versions of one preprint are one work**; a preprint and its published version (different DOIs) stay two. **Owner decision (round 11): the same DOI on contradicting metadata is not forced to 1** (`'same-contradicted'`, below): the weighted score decides |
 | `compareAuthors(authors1, authors2)` | 0–1, symmetric; each argument a string or a string array, split with `splitAuthorList`, each name read by `parseName`; the best-scoring match per author, averaged both ways; 0.5 when both are empty, 0 when one is. Two names score by level: **1** identical after folding, or the same surname with compatible given names (initials agreeing with each other or with full names: `Smith, J. A.` = `J. A. Smith` = `Smith JA` = `Smith, John A.`) or none on either side; **0.75** the same surname with a given name on one side only (`Smith` vs `Smith, K.`), a name in no shown order of which one reading is compatible (`Wang Wei` vs `Wei, W.`; `John Smith` vs `Smith, J.`), or a near surname (both at least five letters, similarity at least 0.85, given names not conflicting: `Papadopoulos`/`Papadopoulou`); **0.5** the same surname with conflicting given names (`Smith, J.` vs `Smith, K.`; `John Smith` vs `Jane Smith`), never merged at the README weights; **0** otherwise (`Li` vs `Lu`). Surnames compare with spaces removed and also without leading particles (`van der Berg` = `Berg`); a Cyrillic or Greek surname and a Latin one compare by loose romanisation, a feminine ending not counted (`Иванов` = `Ivanova`). Two keys that differ only by one letter added at the end (`obrien` / `obrienz`, `wangli` / `wanglin`) are not near surnames, and a reading with equal surnames wins over a near-surname reading, so given names one letter apart (`Maria Garcia` / `Mario Garcia`, `Wang Li` / `Wang Lin`, `John Smith` / `Jon Smith`) are the same surname with conflicting given names, 0.5. Name particles include `d`, so `d angelo n` is surname `d angelo` (an apostrophe folded to a space). `Smith John A.` (capitalised given words before period-marked initials) is surname Smith, initials JA. A known two-word surname with initials and no comma (`Garcia Marquez G`) also has a reading with the first word as surname, scored at most 0.75. **Owner decision (round 11): a list that names only the first author or authors merges with the full list.** When one list is a prefix of the other (after dropping `et al.`) and every positional pair scores at least 0.75, the score is the mean of those pairs, and `compareAuthors` returns the larger of that and the symmetric average (`["Parkevich, E. V.", "et al."]` vs the three-author list: 1; `["Medvedev, M. A."]`, the third author alone: 0.67) |
 | `compareTitle(title1, title2)` | `1 − Levenshtein distance / longer length` after `foldForMatch` (non-Latin titles compared, not emptied); 0.5 when both are empty; two titles made only of symbols (`???`) score 1 when identical, else 0 |
 | `compareYear(year1, year2)` | every year each value gives (each standalone 4-digit number, plus the number `parseInt` reads: `"(2019)"`, `"c. 1984"` and `"1781/1998"` give their years) compared as sets: 1 when two years are equal, 0.5 one year apart, 0 otherwise; 0.5 when neither gives a year (empty, `"in press"`, `"n.d."`), 0 when only one does. No pair scores lower than under the 0.2.x rule (0.8.0) |

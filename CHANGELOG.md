@@ -67,13 +67,28 @@ merged as duplicates, because every word of one appeared in the other.
   title words; Korean references still match their own records. **New export:** `matchLength(word)`.
 - **A reference written without a title.** A reference that gives authors, year, journal, volume
   and page but no title (physics, chemistry: "Perdew JP, Burke K, Ernzerhof M (1996) Phys Rev Lett
-  77: 3865") is matched when its authors and year match and the record's volume and first page are
-  written together; the title check is then `not_comparable`. Before, no DOI was returned. A first
-  page of one digit is no evidence.
-- **Grouped references "(a) article; (b) Erratum ...".** The `(a)` label is no longer read as an
-  author, and the entry is matched on its first sub-entry: the result is the article; the erratum
-  in (b) is a linked notice and is not returned. Real case: Fournier and Boroukhovskaia (2004),
-  refs. 11 and 13, which returned no DOI in 0.8.0 whichever record came first.
+  77: 3865") is matched when its authors and year match, the record's volume and first page are
+  written together (leading zeros allowed), an issue written with them is the record's, and the
+  record's journal is named before them (in full, abbreviated, or as an acronym such as JHEP); the
+  title check is then `not_comparable`. A reference with a title of its own is never accepted this
+  way. Before, no DOI was returned. JHEP reuses article numbers across issues
+  (10.1007/JHEP03(2019)082 and 10.1007/JHEP11(2019)082): the issue decides.
+- **Grouped references "(a) ...; (b) ...".** A new reader, `subEntries(text)`, splits a grouped
+  reference after any list number ("21. (a)", ACS "(12) (a)", Wiley "a) ... b)"). The lookup
+  searches for and matches sub-entry (a), so its label is no longer read as an author; the text of
+  every later sub-entry is returned in the new `DoiSearchOutcome.otherSubEntries`, not looked up.
+  A later sub-entry may be another article (ACS "(a) Becke ... (b) Lee ...") or a notice about (a):
+  **a consumer that wants every cited work checked must look each one up**. Real cases: Fournier and
+  Boroukhovskaia (2004), refs. 11, 13 and 21, which returned no DOI in 0.8.0.
+- **Part words in other languages.** German Teil, French Partie, Spanish/Italian/Portuguese Parte,
+  Dutch Deel and Polish Część are read as "Part" by matching and deduplication: "Teil 1" and "Teil
+  2" (10.1002/cite.201100002, 10.1002/cite.201100003) were one work.
+- **Notice names in other languages.** APS's "Publisher's Note: ..." and "Corrección en el artículo
+  de ...", "Fe de erratas", "Berichtigung", "Korrigendum", "Rectificatif", "Errata corrige",
+  "Retractación", "Rétractation" and "Retratação" are notices, in matching and in deduplication
+  (also with punctuation and accented letters stripped). Real cases: 10.1103/PhysRevE.88.039904 was
+  accepted for a reference to the article it corrects; 10.1016/j.recesp.2020.09.041 was not read as
+  a notice.
 - **One year range.** `isValidReference` reads years in the same 1500–2099 range as the year
   readers.
 
