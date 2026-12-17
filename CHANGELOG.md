@@ -1,5 +1,93 @@
 # Changelog
 
+## 0.9.0 — 2026-12-17
+
+Matching: which record is the same work. A preprint and its published version, Part I and Part II,
+a correction notice and its article, and a one-word title were each accepted as one work, or
+merged as duplicates, because every word of one appeared in the other.
+
+### Changed
+- **A preprint record is not the DOI of a reference to the published version.** A Crossref
+  `posted-content` record of subtype `preprint` (or none) is rejected for a reference that cites it
+  in a journal the preprint record does not name (its institution, publisher, group title or
+  container title). The rejection reason is `Version mismatch: the record is a preprint and the
+  reference cites it in "..."`. Real records: the PsyArXiv preprint of Many Labs 2
+  (10.31234/osf.io/9654g) for a reference to the AMPPS article (10.1177/2515245918810225), and the
+  bioRxiv preprint 10.1101/2020.03.22.002386 for the Nature article; both were accepted in 0.8.0.
+  A reference to the preprint still gets the preprint; a record of another posted-content subtype
+  (a report, a reply) is not judged. **What a consumer may see:** fewer DOIs for references that
+  cite a journal version that Crossref returns only as a preprint. Not changed: a journal record
+  for a reference that cites a preprint server is still accepted (an open owner decision; Crossref
+  holds no arXiv records).
+- **One part reader for matching and deduplication.** "Part I", "Part 12", "Part XII" and
+  "Part B" are read the same way by the DOI matcher and by `calculateSimilarity`; "Part XII" and
+  "Part 12" are one part, a letter part and a numbered part are two.
+- **Deduplication keeps two works apart.** `calculateSimilarity` scores just under the threshold,
+  as for two different DOIs, when the two titles name different parts of a series, or when one is
+  a notice (`Corrigendum: <title>`, `Erratum to: ...`, `Retraction notice to "..."`) and the other
+  is not. The consumer passes titles lowercased with the punctuation removed, so the notice is also
+  read in that form, when the notice word is followed by exactly the other title
+  (`corrigendum <title>`); a title that only opens with the word (`correction for attenuation ...`)
+  is not a notice. In the labelled set this fixes 21 false merges (19 Part I/Part II pairs, 2
+  notice pairs).
+- **`findDuplicateGroups` never puts two works in one group through a third reference.** Pairs are
+  joined from the most similar down; a pair is left out when joining it would put two references
+  with different DOIs, different parts, or a notice and its paper in one group. A reference without
+  a DOI that is close to both joins the side it is closer to. Before, transitive closure joined
+  both into one group. **New:** `DuplicateGroupingDiagnostics.notJoined` counts the pairs left out
+  (optional in the type, always set when a diagnostics object is passed).
+- **A DOI written only as a doi.org link is a DOI for deduplication.** When `doi` is empty, a
+  doi.org link in `url` (read by the shared link reader: `www.`, `dx.`, default ports) is compared;
+  a publisher page in `url` is not. It also counts toward `scoreMetadataCompleteness`.
+- **A one-word record title is compared back.** A record titled "Data" was never compared, so any
+  reference by the same authors in the same year took its DOI ("Data trends now"). The reference's
+  own title must now be mostly the record's (the 60% allowance used for longer titles), and that
+  mismatch is not softened by the short-title allowance.
+- **The author check is `not_comparable` only when no record author could be compared.** A record
+  listing two Han-script authors and "Jones", against a reference by Smith, was `not_comparable`
+  (the other-script authors were the majority) and accepted on its title alone; it is now
+  `mismatched`.
+- **A journal name is not read as title words.** The reference's journal name (the record's
+  container title, written after the title) no longer supplies words to the title check, so a
+  record whose title shares words only with the journal name ("Journal of Neural Networks") is not
+  accepted; a reference whose own title has two or more words the record lacks is rejected, and the
+  short-title allowance no longer softens that.
+- **Invisible format characters inside a word.** Every invisible format character (Unicode
+  category Cf: soft hyphen, zero-width joiner and non-joiner, byte-order mark, direction marks,
+  tag characters and the rest, 170 in all) is removed inside words before matching, on the
+  reference and the record side; before, 18 were and the other 152 split the word in two (a PDF
+  extraction leaves them). U+200B ZERO WIDTH SPACE is still a word boundary. **New export:**
+  `withoutInvisibleInWord(text)`.
+- **Syriac and Arabic optional marks.** Syriac vowel points and other optional Syriac marks
+  (U+0730–074A) and the Arabic marks U+08CA–08D2 fold away, as Hebrew points and Arabic harakat
+  already did.
+- **Kana voicing marks are not letters of their own.** The title word-length rules count a voiced
+  kana (が, パ, halfwidth ｶﾞ) as one letter, as its unvoiced kana. Hangul is still counted by its
+  letters (a two-syllable word is five), so one-syllable Korean words (및, 수) are not distinctive
+  title words; Korean references still match their own records. **New export:** `matchLength(word)`.
+- **A reference written without a title.** A reference that gives authors, year, journal, volume
+  and page but no title (physics, chemistry: "Perdew JP, Burke K, Ernzerhof M (1996) Phys Rev Lett
+  77: 3865") is matched when its authors and year match and the record's volume and first page are
+  written together; the title check is then `not_comparable`. Before, no DOI was returned. A first
+  page of one digit is no evidence.
+- **Grouped references "(a) article; (b) Erratum ...".** The `(a)` label is no longer read as an
+  author, and the entry is matched on its first sub-entry: the result is the article; the erratum
+  in (b) is a linked notice and is not returned. Real case: Fournier and Boroukhovskaia (2004),
+  refs. 11 and 13, which returned no DOI in 0.8.0 whichever record came first.
+- **One year range.** `isValidReference` reads years in the same 1500–2099 range as the year
+  readers.
+
+### Tests
+- The labelled set's DOI candidates are now coherent records: a swapped-in candidate's URL is its
+  own DOI's (520 of 1,093 candidates had pointed at another work), and a preprint candidate is a
+  full PsyArXiv record. A new test fails if any candidate's DOI and URL disagree. Wrong accepts in
+  the labelled set: 44 → 3 (the 3 left are one-letter surnames, "R SK").
+- Held-out check of notice/work matching on 22 published references (10 retraction-notice
+  references, 12 retracted works, live Crossref): 21 correct DOIs, 0 wrong, 1 no DOI (a notice
+  cited with no year, author or title).
+- Each change has a test that failed on the code before it, except the Korean title check and the
+  year-range parity test (the latter shown failing when only one copy of the range was narrowed).
+
 ## 0.8.0 — 2026-12-11
 
 Years, read as a set. Every earlier attempt read ONE year from a reference, and a reference holds
