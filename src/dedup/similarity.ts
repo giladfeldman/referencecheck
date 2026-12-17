@@ -1,7 +1,7 @@
 import { distance } from 'fastest-levenshtein';
 import type { ReferenceInput } from '../types.js';
 import type { DeduplicationConfig } from './types.js';
-import { DOI_SHAPE, PAGE_ENDING, SHORT_DOI, doiIdentityKey, splitDoiFragment, foldForMatch, parseName, parseDoi, splitAuthorList } from '../util/normalize.js';
+import { DOI_SHAPE, PAGE_ENDING, SHORT_DOI, doiIdentityKey, splitDoiFragment, foldForMatch, parseName, parseDoi, splitAuthorList, matchLength } from '../util/normalize.js';
 import type { ParsedName } from '../util/normalize.js';
 import { closestYearGap, valueYears } from '../util/years.js';
 import { doiWithoutVersion } from '../doi/doiShape.js';
@@ -451,7 +451,7 @@ export const SAME_DOI_CONTRADICTION = 0.3;
 function titleWordShare(t1: string, t2: string): number {
   // Length is counted on the decomposed form: a two-syllable Hangul word ("과학") is five
   // letters, as its romanisation is, not two (consult 2026-12-09).
-  const words = (t: string) => new Set(foldForMatch(t).split(' ').filter((w) => [...w.normalize('NFKD')].length >= 3));
+  const words = (t: string) => new Set(foldForMatch(t).split(' ').filter((w) => matchLength(w) >= 3));
   const a = words(t1);
   const b = words(t2);
   const [s, l] = a.size <= b.size ? [a, b] : [b, a];

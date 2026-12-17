@@ -209,7 +209,15 @@ rejected if any check is `mismatched`, in this order:
 reference that writes no part against a record that names one (`..., Part II`, or a roman
 numeral ending the title). A numeral opening the next sentence is a part only after `Part`
 (`II Farmaco` is a journal). A reference with
-  no punctuation is not compared back;
+  no punctuation is not compared back; the journal name (the record's container title) written
+  in the reference does not supply title words (0.9.0). A reference written without a title
+  (`Perdew JP, Burke K, Ernzerhof M (1996) Phys Rev Lett 77: 3865`) has the title check
+  `not_comparable` when author and year are both `matched` and the record's volume and first page
+  (two or more characters) are written together (`77: 3865`, `77, 3865`, `77(18):3865`,
+  `vol. 77, no. 18, pp. 3865-3868`; 0.9.0). Word lengths are counted with `matchLength`.
+
+A grouped reference `(a) <article>; (b) Erratum ...` is matched on its first sub-entry, without
+the `(a)` label: the result is the article, and the erratum in (b) is not returned (0.9.0).
 
 A `not_comparable` check does not reject; the returned result carries all three checks.
 Theses, dissertations, unpublished manuscripts, personal communications, and works "in
@@ -305,6 +313,7 @@ patterns); it is not exported (`tests/parity/yearSets.test.ts`, `yearRules02.tes
 | `foldForMatch(text)` | lower-cased, accents removed (`Müller` → `muller`; also ø ł ß đ ı æ œ þ: `Østergaard` → `ostergaard`), letters and digits of every script kept, everything else one space |
 | `splitAuthorList(authors)` | one entry per author from a string or an array (every element split the same way); `;`, `&` and "and" always separate; a trailing `et al.` is dropped; a comma separates, except that initials join the piece before them when that piece has no comma (`Smith, J., Jones, K.` and `LI, X., WU, Y.` → 2 authors), a given part mixing full names and initials joins a bare surname (`Smith, John A.` → 1; `Smith JA, Jones KB` → 2), and a suffix (`Jr`, `Sr`, `II`–`IV`) always joins; a string with one comma and no initials on either side is one name, surname first (`Smith, John` → 1, and so is `Smith, Jones`) |
 | `withoutInvisibleInWord(text)` | the text without the characters `foldForMatch` removes from inside words: every invisible format character (Unicode category Cf: soft hyphen, zero-width joiners, byte-order mark, direction marks, tag characters) except U+200B ZERO WIDTH SPACE, and Arabic tatweel. For a reader that splits text into words before folding it (`Psy<U+00AD>chology` → `Psychology`) |
+| `matchLength(word)` | the length of a `word` for the title word-length rules: its letters after full Unicode decomposition (a two-syllable Hangul word counts five, as its romanisation does), with a kana voicing mark (dakuten, handakuten) not counted, so a voiced kana counts as one letter |
 | `parseName(name)` | `ParsedName` `{ surname, initials, given?, order, raw }`: the one reading of a name that deduplication uses. `surname` folded with `foldForMatch`, particles kept (`van der berg`); `initials` folded (`Smith, J. A.` = `Smith JA` = `J. A. Smith` → `ja`; `Lee J-H` → `jh`); `given` the full given names when written out; suffixes and `et al.` dropped. `order` is `'known'` when the name shows its surname (a comma, Vancouver initials, initials first, a folded `smith j`) and `'unknown'` for full words in no shown order (`John Smith`, `Wang Wei`), where `surname` holds the whole name and deduplication tries every reading |
 | `formatDateParts(parts)` | Crossref `date-parts` as ISO at the given precision: `[2019, 3, 5]` → `"2019-03-05"`, `[2019]` → `"2019"`; `undefined` for anything that is not a real calendar date (`[2024, 2, 30]`, `[2024, 13]`) |
 | `formatRawDateParts(parts)` | the same padding without the calendar check: what was deposited, shown as is (`[2024, 13]` → `"2024-13"`); digit text reads as its number, as in `formatDateParts` (0.7.0) |

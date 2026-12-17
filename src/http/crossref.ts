@@ -7,7 +7,7 @@ import axios, { AxiosRequestConfig, AxiosResponse } from 'axios';
 import { formatError } from '../util/formatError.js';
 import type { MetadataCredentials } from './credentials.js';
 import { DEFAULT_POLITE_EMAIL } from './credentials.js';
-import { cleanDoiInput, DOI_SHAPE, doiIdentityKey, foldForMatch, formatDateParts, parseDoi, withoutInvisibleInWord } from '../util/normalize.js';
+import { cleanDoiInput, DOI_SHAPE, doiIdentityKey, foldForMatch, formatDateParts, parseDoi, withoutInvisibleInWord, matchLength } from '../util/normalize.js';
 import { log } from '../util/log.js';
 import { closestYearGap, crossrefYears, referenceYears } from '../util/years.js';
 import { noticeMismatch, recordIsNotice } from '../util/notices.js';
@@ -715,7 +715,7 @@ function titleSequence(title: string): string[] {
 
 /** The distinctive words of a title: folded, 4+ letters, no stopwords. */
 function distinctive(words: readonly string[]): string[] {
-  return [...new Set(words.filter((w) => [...w.normalize('NFKD')].length >= 4 && !TITLE_STOPWORDS.has(w)))];
+  return [...new Set(words.filter((w) => matchLength(w) >= 4 && !TITLE_STOPWORDS.has(w)))];
 }
 
 /**
@@ -836,7 +836,7 @@ function ownTitle(referenceText: string, item: any, titleStems: ReadonlySet<stri
     for (const tok of tokens) {
       const ws = titleSequence(tok);
       ws.forEach((w, i) => {
-        const counts = [...w.normalize('NFKD')].length >= 4 && !TITLE_STOPWORDS.has(w) && !/^\d+$/u.test(w) && !names.has(w);
+        const counts = matchLength(w) >= 4 && !TITLE_STOPWORDS.has(w) && !/^\d+$/u.test(w) && !names.has(w);
         seq.push({ w, counts, hit: counts && titleStems.has(titleStem(w)), tok: i === ws.length - 1 ? tok : '', initials: INITIALS_TOKEN.test(tok) });
       });
     }
@@ -1243,6 +1243,33 @@ function givenVetoes(words: readonly SectionWord[], family: string, given: strin
  * first, then author, then title, for the reason given); a `not_comparable` one does not.
  */
 /** A list number before the first author: "15. ", "[3] ", "(4) ", "4) " (round 30). */
+/** A grouped reference's first sub-entry label: "(a) Perdew JP, ...". */
+const SUB_ENTRY_A = /^\s*\(a\)\s+(?=\p{Lu})/u;
+/** The start of a later sub-entry: "; (b) Erratum ...". */
+const LATER_SUB_ENTRY = /[;,.]\s*\([b-h]\)\s/u;
+
+/** The first sub-entry of a grouped reference ("(a) ...; (b) ..."), without its label; any
+ * other reference as it is (0.9.0, d-31fa15). */
+function firstSubEntry(text: string): string {
+  if (!SUB_ENTRY_A.test(text)) return text;
+  return text.replace(SUB_ENTRY_A, '').split(LATER_SUB_ENTRY)[0];
+}
+
+/**
+ * Does the reference give the record's volume and first page together ("77: 3865", "77,
+ * 3865", "vol. 77, no. 18, pp. 3865-3868", "77(18):3865")? A first page must be two or more
+ * characters, so a volume and a page 1 or 2 are no evidence (0.9.0, d-31fa15).
+ */
+function locatorMatches(referenceText: string, record: any): boolean {
+  const volume = typeof record?.volume === 'string' || typeof record?.volume === 'number' ? String(record.volume).trim() : '';
+  const pageField = typeof record?.page === 'string' ? record.page : typeof record?.['article-number'] === 'string' ? record['article-number'] : '';
+  const first = pageField.split(/[-–—,]/u)[0].trim();
+  if (!/^\d{1,4}$/u.test(volume) || !/^[A-Za-z]?\d{2,8}$/u.test(first)) return false;
+  const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const re = new RegExp(String.raw`(?<![\p{L}\p{N}])${esc(volume)}(?:\s*\(\s*[\p{L}\p{N}–-]{1,12}\s*\))?\s*[,:;]?\s*(?:no\.?\s*[\p{N}–-]{1,8}\s*[,:;]?\s*)?(?:pp?\.?\s*)?${esc(first)}(?![\p{L}\p{N}])`, 'iu');
+  return re.test(referenceText);
+}
+
 const LIST_NUMBER = /^\s*(?:\[\d{1,3}\]|\(\d{1,3}\)|\d{1,3}[.)])\s+(?=\p{Lu})/u;
 
 function validateDOIMatch(rawReferenceText: string, crossrefResult: any): MatchValidation {
@@ -1250,7 +1277,10 @@ function validateDOIMatch(rawReferenceText: string, crossrefResult: any): MatchV
   // it gave the authors "MA" and "AI" (round 30; a real reference list).
   // Invisible format characters inside a word are removed first, as foldForMatch removes them:
   // the readers below split on `\s`, which matches U+FEFF (0.9.0, d-fa5add).
-  const referenceText = withoutInvisibleInWord(rawReferenceText).replace(LIST_NUMBER, '');
+  // A grouped entry "(a) article; (b) Erratum ..." is matched on its first sub-entry: the
+  // reference cites the work in (a), and the (b) notice is linked to it (0.9.0, d-31fa15:
+  // the label was read as an author, "[jp]", and the erratum's year and pages were in play).
+  const referenceText = firstSubEntry(withoutInvisibleInWord(rawReferenceText).replace(LIST_NUMBER, ''));
   // Years as sets (0.8.0, d-83c186): any year the reference may give within one of any of the
   // record's dates (published, online, print, issued). A single picked year was wrong for some
   // real shape whatever the rule (a year in the title, an access date, online-first vs print),
@@ -1355,6 +1385,12 @@ function validateDOIMatch(rawReferenceText: string, crossrefResult: any): MatchV
   // a third or half of it), so it is `not_comparable`, not a rejection (round 11). A short
   // title sharing no word still rejects.
   if (titleCheck === 'mismatched' && !notNotice && !title.back && title.words <= 3 && title.share > 0 && authorCheck === 'matched' && yearCheck === 'matched') {
+    titleCheck = 'not_comparable';
+  }
+  // A reference written without a title (physics, chemistry: "Perdew JP, Burke K, Ernzerhof M
+  // (1996) Phys Rev Lett 77: 3865"): authors, year, and the record's volume and first page
+  // together identify the work, and the title cannot be compared (0.9.0, d-31fa15).
+  if (titleCheck === 'mismatched' && !notNotice && authorCheck === 'matched' && yearCheck === 'matched' && locatorMatches(referenceText, crossrefResult)) {
     titleCheck = 'not_comparable';
   }
   const checks = { authorCheck, yearCheck, titleCheck };

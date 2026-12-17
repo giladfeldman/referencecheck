@@ -331,9 +331,11 @@ const FOLD_EXTRA: Record<string, string> = { 'ø': 'o', 'ł': 'l', 'ß': 'ss', '
  * Hebrew points and cantillation, Arabic harakat, Quranic and extended Arabic marks: optional
  * vocalisation. Not the marks that spell a different letter: U+0653-0655 (madda, hamza above
  * and below; U+0623 decomposes to alef + hamza) and U+065F wavy hamza (review round 2), the
- * Hebrew shin and sin dots U+05C1-05C2, and the tone marks U+08EA-08EF (review round 3).
+ * Hebrew shin and sin dots U+05C1-05C2, and the tone marks U+08EA-08EF (review round 3). Syriac
+ * vowel points and its other optional marks (U+0730-074A) and the Arabic marks U+08CA-08D2 since 0.9.0
+ * (d-08b392).
  */
-const OPTIONAL_POINTS = /[\u0591-\u05C0\u05C3-\u05C7\u0610-\u061A\u064B-\u0652\u0656-\u065E\u0670\u06D6-\u06ED\u08D3-\u08E9\u08F0-\u08FF]/gu;
+const OPTIONAL_POINTS = /[\u0591-\u05C0\u05C3-\u05C7\u0610-\u061A\u064B-\u0652\u0656-\u065E\u0670\u06D6-\u06ED\u0730-\u074A\u08CA-\u08E9\u08F0-\u08FF]/gu;
 /** Variation selectors, Mongolian free variation selectors included. */
 const VARIATION_SELECTORS = /[\uFE00-\uFE0F\u180B-\u180D\u180F\u{E0100}-\u{E01EF}]/gu;
 /**
@@ -355,6 +357,18 @@ const INVISIBLE_IN_WORD = /\u0640|(?!\u200B)\p{Cf}/gu;
  */
 export function withoutInvisibleInWord(text: string): string {
   return text.replace(INVISIBLE_IN_WORD, '');
+}
+
+/** Kana voicing marks (dakuten, handakuten): part of one kana, not a letter of their own. */
+const KANA_VOICING = /[\u3099\u309A]/gu;
+
+/**
+ * The length of a word for the title word-length rules: its letters after full decomposition
+ * (a two-syllable Hangul word is five, as its romanisation is), with a kana voicing mark not
+ * counted ("ga" is as long as "ka"; 0.9.0, d-035dff).
+ */
+export function matchLength(word: string): number {
+  return [...word.normalize('NFKD').replace(KANA_VOICING, '')].length;
 }
 
 export function foldForMatch(text: string | null | undefined): string {
