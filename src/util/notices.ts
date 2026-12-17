@@ -1,3 +1,5 @@
+import { YEAR_SRC } from './years.js';
+
 /**
  * Correction, erratum and retraction NOTICES, told apart from the work they are about (0.8.0,
  * consult round 1).
@@ -122,6 +124,24 @@ const NOTE_OF_MARK = new RegExp(String.raw`(?:[.;]\s*${NOTE_OF_WORDS}\s+(?:of|fo
 const NOTE_OF_AUTHOR = new RegExp(String.raw`[([]\s*(?:[Rr]etraction|[Ee]rratum|[Ee]rrata|[Cc]orrigendum|[Cc]orrection|[Ww]ithdrawal|[Ee]xpression\s+of\s+concern)\s+(?:of|for)\s+\p{Lu}[\p{L}'’-]+\s+\p{Lu}{1,3}\b`, 'u');
 const NOTE_OF = { test: (s: string): boolean => NOTE_OF_MARK.test(s) || NOTE_OF_AUTHOR.test(s) };
 
+/**
+ * A notice sentence appended after a complete citation: "... Arch. Rational Mech. Anal. 57 (1975)
+ * 291-323. Addenda to our paper ..., ibid. 59 (1975) 389-390." (a dissertation's entry for
+ * 10.1007/BF00261375; 0.9.0 consult round 6). The citation before it must carry a year and a
+ * volume-and-page locator ("57 (1975) 291-323", "2020;5:1-2"), so a notice's own citation, whose
+ * notice title follows only the authors or the year ("Smith, J. (2020). Correction to ..."), is
+ * kept. Built on first use: years.ts imports this module.
+ */
+let appendedLocator: RegExp | undefined;
+function appendedNoticeAt(t: string): number {
+  appendedLocator ??= new RegExp(String.raw`(?:^|[^\d])(?:${YEAR_SRC})(?!\d)[\s\S]*\d\s*[-–:,]\s*\d|\d\s*[-–:,]\s*\d[\s\S]*(?:${YEAR_SRC})(?!\d)`, 'u');
+  for (const m of t.matchAll(/[.;]\s+(?=\S)/gu)) {
+    const at = (m.index ?? 0) + m[0].length;
+    if (NOTICE_START.test(t.slice(at, at + 80).split(/[.?!](?:\s|$)/u)[0]) && appendedLocator.test(t.slice(0, m.index))) return m.index ?? -1;
+  }
+  return -1;
+}
+
 /** The reference without its linked-notice notes ("Erratum in: ...", "[published correction appears in ...]"). */
 export function withoutLinkedNotes(text: string): string {
   if (typeof text !== 'string') return '';
@@ -129,7 +149,9 @@ export function withoutLinkedNotes(text: string): string {
   const m = LINKED_NOTE.exec(t);
   const cut = m ? t.slice(0, m.index + 1) : t;
   const at = physicsErratumAt(cut);
-  return at >= 0 ? cut.slice(0, at + 1).trimEnd() : cut;
+  const kept = at >= 0 ? cut.slice(0, at + 1).trimEnd() : cut;
+  const appended = appendedNoticeAt(kept);
+  return appended >= 0 ? kept.slice(0, appended + 1).trimEnd() : kept;
 }
 
 /** A title (of a record) that names a correction, erratum, retraction or expression-of-concern notice. */

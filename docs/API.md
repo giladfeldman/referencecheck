@@ -264,7 +264,9 @@ Lett. 113, 119901 (2014)`, `. Erratum: Phys. Rev. Lett. 113 (2014) 119901.` or `
 71:129901(2005).`, when the text before it already cites something (holds a number) and what
 follows, once brackets, `ibid.` and an issue `no.` are set aside, has no word starting in lowercase,
 at most 80 characters, a year and another number; a sub-entry label such as `(b)` does not count as
-the citation before it); or that says it is the notice
+the citation before it), or (0.9.0) a sentence opening with a notice name after a citation that
+already holds a year and a volume-and-page locator (`... 57 (1975) 291-323. Addenda to our paper ...`);
+or that says it is the notice
 (`Retraction of: ...`, `(Retraction of 351, 637, 1998)`, `[retraction of Garey CE, ...]`); or,
 for a notice titled `[Retracted] <title>` (Spandidos), that writes `Retracted` just before that
 title, bracketed or not. The

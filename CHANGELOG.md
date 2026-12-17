@@ -90,6 +90,8 @@ merged as duplicates, because every word of one appeared in the other.
   Исправление, Поправка and 勘误 (and German "... zu:", Russian "... к статье", and the Chinese
   full-width colon, brackets and full stop, "勘误：") are notices, and so is "Addenda" (the plural
   of Addendum: a citation of Springer's 10.1134/S0005117916010070 returned the original paper). A
+  notice sentence appended after a complete citation ("... 57 (1975) 291-323. Addenda to our paper
+  ...", a dissertation's entry for 10.1007/BF00261375) is a note, and the entry cites the paper. A
   notice titled in another language matches its English citation (PubMed's
   "[Correction in article by ...]"), in matching and in deduplication
   (also with punctuation and accented letters stripped). Real cases: 10.1103/PhysRevE.88.039904 was
