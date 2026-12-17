@@ -9,7 +9,7 @@ import type { MetadataCredentials } from './credentials.js';
 import { DEFAULT_POLITE_EMAIL } from './credentials.js';
 import { cleanDoiInput, DOI_SHAPE, doiIdentityKey, foldForMatch, formatDateParts, parseDoi, withoutInvisibleInWord, matchLength } from '../util/normalize.js';
 import { log } from '../util/log.js';
-import { closestYearGap, crossrefYears, referenceYears } from '../util/years.js';
+import { closestYearGap, crossrefYears, referenceYears, YEAR_SRC } from '../util/years.js';
 import { noticeMismatch, recordIsNotice } from '../util/notices.js';
 import { classifyRequestError, expect200, type Unavailable } from '../util/unavailable.js';
 import { NO_DOI_READ } from '../doi/shortDoi.js';
@@ -1244,8 +1244,9 @@ function givenVetoes(words: readonly SectionWord[], family: string, given: strin
  */
 /** A list number before the first author: "15. ", "[3] ", "(4) ", "4) " (round 30). */
 /** The opening of a grouped reference: an optional list number ("21.", "(12)", "[3]"), then the
- * first sub-entry label "(a)" or "a)" before a capital (ACS, Wiley ChemSusChem, physics). */
-const SUB_ENTRY_A = /^\s*(?:(?:\[\d{1,3}\]|\(\d{1,3}\)|\d{1,3}[.)])\s*)?(?:\(a\)|a\))\s+(?=\p{Lu})/u;
+ * first sub-entry label "(a)" or "a)" before a capital or a name particle ("(a) van Gunsteren, W. F.";
+ * ACS, Wiley ChemSusChem, physics). */
+const SUB_ENTRY_A = /^\s*(?:(?:\[\d{1,3}\]|\(\d{1,3}\)|\d{1,3}[.)])\s*)?(?:\(a\)|a\))\s+(?=\p{Lu}|(?:van|von|de|del|der|den|di|du|da|la|le|ten|ter)\s+\p{Lu})/u;
 
 /**
  * The sub-entries of a grouped reference ("(a) Becke, A. D. ... 5648. (b) Lee, C. ..."), each
@@ -1282,52 +1283,47 @@ function firstSubEntry(text: string): string {
 const JOURNAL_DROPPED: ReadonlySet<string> = new Set(['the', 'of', 'and', 'for', 'in', 'on', 'a', 'an', 'de', 'la', 'le', 'des', 'der', 'die', 'und', 'y', 'e', 'et']);
 
 /**
- * Does a reference WRITTEN WITHOUT A TITLE identify this record by its journal, volume, issue and
- * first page (0.9.0, d-31fa15; consult round 1)? All must hold:
- * - the record's volume and first page (two or more characters) are written together ("77: 3865",
- *   "77, 3865", "77(18):3865", "vol. 77, no. 18, pp. 3865-3868");
- * - an issue written with them ("2019(3) 082", "no. 18") is the record's issue, when it has one:
- *   JHEP reuses article numbers across issues (10.1007/JHEP03(2019)082, 10.1007/JHEP11(2019)082);
- * - before the volume, the reference names the record's journal: a word that is the start of a
- *   word of its container title or short container title ("Phys Rev Lett"), or its acronym
- *   ("JHEP");
- * - the reference has no title of its own: before the volume, at most one word of four or more
- *   letters that is not an author's name, a stopword or a word of the journal's name.
+ * Does a reference WRITTEN WITHOUT A TITLE identify this record by its volume, issue and first
+ * page (0.9.0, d-31fa15; consult rounds 1 and 2)? All must hold:
+ * - the record's volume and first page (two or more characters, leading zeros allowed: JHEP's
+ *   article 82 is written "082") are written together: "77: 3865", "77, 3865", "77(18):3865",
+ *   "vol. 77, no. 18, pp. 3865-3868", "77 (1996) 3865" (a year in brackets is not an issue),
+ *   "B45, 13244" (a series letter on the volume), or with the issue first, "JHEP 03 (2019) 082";
+ * - an issue written with them is the record's issue, when it has one: JHEP reuses article
+ *   numbers across issues (10.1007/JHEP03(2019)082, 10.1007/JHEP11(2019)082);
+ * - the reference has no title of its own: before the volume, fewer than two words of four or more
+ *   letters written in lower case that are not stopwords or author names. A sentence-case title
+ *   has them ("Magnetic ordering in transition metal oxides"); an author list and a journal name
+ *   ("Phys Rev B Condens Matter", "J. Chem. Phys.") do not. The journal need not be written
+ *   (Fournier and Boroukhovskaia 2004, ref. 22: "Almeida LM, Perdew JP, Fiolhais C (2002) 66: 075115").
  */
 function locatorMatches(referenceText: string, record: any, authorNames: readonly string[]): boolean {
   const volume = typeof record?.volume === 'string' || typeof record?.volume === 'number' ? String(record.volume).trim() : '';
   const pageField = typeof record?.page === 'string' ? record.page : typeof record?.['article-number'] === 'string' ? record['article-number'] : '';
   const first = pageField.split(/[-–—,]/u)[0].trim();
   if (!/^\d{1,4}$/u.test(volume) || !/^[A-Za-z]?\d{2,8}$/u.test(first)) return false;
-  const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const re = new RegExp(String.raw`(?<![\p{L}\p{N}])${esc(volume)}(?:\s*\(\s*([\p{L}\p{N}–-]{1,12})\s*\))?\s*[,:;]?\s*(?:no\.?\s*([\p{N}–-]{1,8})\s*[,:;]?\s*)?(?:pp?\.?\s*)?0*${esc(first)}(?![\p{L}\p{N}])`, 'iu');
-  const m = re.exec(referenceText);
-  if (!m) return false;
-  const writtenIssue = m[1] ?? m[2];
   const recordIssue = typeof record?.issue === 'string' || typeof record?.issue === 'number' ? String(record.issue).trim() : '';
-  if (writtenIssue && recordIssue && foldForMatch(writtenIssue) !== foldForMatch(recordIssue)) return false;
-  // The journal, named in order, each word in full or abbreviated to its start ("Phys Rev B",
-  // "J. High Energ. Phys."), or as an acronym of its words ("JHEP").
-  const variants = [record?.['container-title'], record?.['short-container-title']]
-    .flatMap((v) => (Array.isArray(v) ? v : []))
-    .filter((v): v is string => typeof v === 'string')
-    .map((v) => foldForMatch(v).split(' ').filter((w) => w.length > 0 && !JOURNAL_DROPPED.has(w)))
-    .filter((ws) => ws.length > 0);
-  if (variants.length === 0) return false;
-  const prefix = (w: string) => [...w].reverse().reduce((acc, c, k) => (k === 0 ? esc(c) : `${esc(c)}(?:${acc})?`), '');
-  const before = ` ${foldForMatch(referenceText.slice(0, m.index))} `;
-  const named = variants.some((ws) => {
-    const seq = new RegExp(String.raw`(?<= )${ws.map(prefix).join(' ')}(?= )`, 'u').exec(before);
-    if (seq && seq[0].replace(/ /g, '').length >= 4) return true;
-    const acronym = ws.map((w) => w[0]).join('');
-    return acronym.length >= 3 && before.includes(` ${acronym} `);
-  });
-  if (!named) return false;
-  const journalWords = variants.flat();
-  const isJournalWord = (w: string) => journalWords.some((jw) => jw.startsWith(w)) || variants.some((ws) => ws.map((x) => x[0]).join('') === w);
+  const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const page = String.raw`(?:pp?\.?\s*)?0*${esc(first)}(?![\p{L}\p{N}])`;
+  const volumeFirst = new RegExp(String.raw`(?<!\p{N})(?<!\p{L}\p{L})${esc(volume)}(?:\s*\(\s*([\p{L}\p{N}–-]{1,12})\s*\))?\s*[,:;]?\s*(?:no\.?\s*([\p{N}–-]{1,8})\s*[,:;]?\s*)?${page}`, 'iu');
+  let at = -1;
+  const m = volumeFirst.exec(referenceText);
+  if (m) {
+    const written = m[2] ?? (m[1] && !new RegExp(String.raw`^(?:${YEAR_SRC})$`, 'u').test(m[1]) ? m[1] : undefined);
+    if (!(written && recordIssue && foldForMatch(written).replace(/^0+/u, '') !== foldForMatch(recordIssue).replace(/^0+/u, ''))) at = m.index;
+  }
+  if (at < 0 && recordIssue && /^\d{1,3}$/u.test(recordIssue)) {
+    const issueFirst = new RegExp(String.raw`(?<![\p{L}\p{N}])0*${esc(recordIssue)}\s*\(\s*${esc(volume)}\s*\)\s*[,:;]?\s*${page}`, 'iu');
+    const k = issueFirst.exec(referenceText);
+    if (k) at = k.index;
+  }
+  if (at < 0) return false;
   const names = new Set(authorNames.flatMap((n) => foldForMatch(n).split(' ')));
-  const own = before.trim().split(' ').filter((w) => /\p{L}/u.test(w) && matchLength(w) >= 4 && !TITLE_STOPWORDS.has(w) && !names.has(w) && !isJournalWord(w));
-  return own.length <= 1;
+  const own = withoutInvisibleInWord(referenceText.slice(0, at)).split(/[^\p{L}\p{M}'’-]+/u)
+    .filter((w) => /^\p{Ll}/u.test(w) && matchLength(w) >= 4)
+    .map((w) => foldForMatch(w))
+    .filter((w) => !TITLE_STOPWORDS.has(w) && !JOURNAL_DROPPED.has(w) && !names.has(w) && w !== 'et' && w !== 'al');
+  return own.length < 2;
 }
 
 const LIST_NUMBER = /^\s*(?:\[\d{1,3}\]|\(\d{1,3}\)|\d{1,3}[.)])\s+(?=\p{Lu})/u;

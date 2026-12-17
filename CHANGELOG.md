@@ -65,14 +65,14 @@ merged as duplicates, because every word of one appeared in the other.
   kana (が, パ, halfwidth ｶﾞ) as one letter, as its unvoiced kana. Hangul is still counted by its
   letters (a two-syllable word is five), so one-syllable Korean words (및, 수) are not distinctive
   title words; Korean references still match their own records. **New export:** `matchLength(word)`.
-- **A reference written without a title.** A reference that gives authors, year, journal, volume
-  and page but no title (physics, chemistry: "Perdew JP, Burke K, Ernzerhof M (1996) Phys Rev Lett
-  77: 3865") is matched when its authors and year match, the record's volume and first page are
-  written together (leading zeros allowed), an issue written with them is the record's, and the
-  record's journal is named before them (in full, abbreviated, or as an acronym such as JHEP); the
-  title check is then `not_comparable`. A reference with a title of its own is never accepted this
-  way. Before, no DOI was returned. JHEP reuses article numbers across issues
-  (10.1007/JHEP03(2019)082 and 10.1007/JHEP11(2019)082): the issue decides.
+- **A reference written without a title.** A reference that gives authors, year, volume and page
+  but no title (physics, chemistry: "Perdew JP, Burke K, Ernzerhof M (1996) Phys Rev Lett 77: 3865")
+  is matched when its authors and year match, the record's volume and first page are written
+  together (also "77 (1996) 3865", "B45, 13244", issue first "JHEP 03 (2019) 082", leading zeros),
+  an issue written with them is the record's, and the reference has no sentence-case title of its
+  own; the title check is then `not_comparable`. The journal need not be written. Before, no DOI
+  was returned. JHEP reuses article numbers across issues (10.1007/JHEP03(2019)082 and
+  10.1007/JHEP11(2019)082): the issue decides.
 - **Grouped references "(a) ...; (b) ...".** A new reader, `subEntries(text)`, splits a grouped
   reference after any list number ("21. (a)", ACS "(12) (a)", Wiley "a) ... b)"). The lookup
   searches for and matches sub-entry (a), so its label is no longer read as an author; the text of
@@ -81,11 +81,13 @@ merged as duplicates, because every word of one appeared in the other.
   **a consumer that wants every cited work checked must look each one up**. Real cases: Fournier and
   Boroukhovskaia (2004), refs. 11, 13 and 21, which returned no DOI in 0.8.0.
 - **Part words in other languages.** German Teil, French Partie, Spanish/Italian/Portuguese Parte,
-  Dutch Deel and Polish Część are read as "Part" by matching and deduplication: "Teil 1" and "Teil
+  Dutch Deel, Polish Część and Russian Часть are read as "Part" by matching and deduplication: "Teil 1" and "Teil
   2" (10.1002/cite.201100002, 10.1002/cite.201100003) were one work.
 - **Notice names in other languages.** APS's "Publisher's Note: ..." and "Corrección en el artículo
   de ...", "Fe de erratas", "Berichtigung", "Korrigendum", "Rectificatif", "Errata corrige",
-  "Retractación", "Rétractation" and "Retratação" are notices, in matching and in deduplication
+  "Retractación", "Rétractation", "Retratação" and "Retratação pública" (and German "... zu:") are
+  notices, and a notice titled in another language matches its English citation (PubMed's
+  "[Correction in article by ...]"), in matching and in deduplication
   (also with punctuation and accented letters stripped). Real cases: 10.1103/PhysRevE.88.039904 was
   accepted for a reference to the article it corrects; 10.1016/j.recesp.2020.09.041 was not read as
   a notice.

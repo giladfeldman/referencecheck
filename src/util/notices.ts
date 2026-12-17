@@ -17,7 +17,7 @@ const LEAD = String.raw`(?:(?:Publisher(?:['’]s)?|Authors?['’]?|Editorial|Ed
 /** What may follow a notice name in a notice title: a colon, "to", a bracket or quote, a dash,
  * or the end. Not "of" / "for": "Withdrawal of antiepileptic drugs", "Retraction of fibrin
  * clots" and "Correction for attenuation" are works (consult round 2). */
-const FOLLOW = String.raw`(?:\s*:|\s+to\b|\s*[\[(“"‘'—–]|\s+-\s|\s*\.?\s*$)`;
+const FOLLOW = String.raw`(?:\s*:|\s+(?:to|zu)\b|\s*[\[(“"‘'—–]|\s+-\s|\s*\.?\s*$)`;
 /**
  * Notice names that are not English, and APS's "Publisher's Note", each read from real Crossref
  * notice titles (0.9.0, consult round 1): `raw` matches the title as written, `folded` its
@@ -37,6 +37,7 @@ export const OTHER_NOTICE_NAMES: ReadonlyArray<{ raw: string; folded: string; fr
   { raw: String.raw`Errata\s+corrige`, folded: 'errata corrige' }, // 10.5194/acp-2016-627-ac2
   { raw: String.raw`Retractaci[oó]n`, folded: 'retractaci?o?n' }, // 10.24875/gcb.m25000013
   { raw: String.raw`R[eé]tractation`, folded: 'r?e?tractation' }, // 10.1007/s13546-011-0231-5
+  { raw: String.raw`Retrata[cç][aã]o\s+p[uú]blica`, folded: 'retrata?c?a?o p?u?blica', free: true }, // 10.1590/S0104-12902012000200023
   { raw: String.raw`Retrata[cç][aã]o`, folded: 'retrata?c?a?o' }, // 10.31417/retratacao
 ];
 const OTHER_NAMES = OTHER_NOTICE_NAMES.filter((n) => !n.free).map((n) => n.raw).join('|');
@@ -187,7 +188,9 @@ export function referenceIsNotice(text: string): boolean {
 }
 
 /** The notice word of a notice title ("Correction", "Erratum", "Retraction", "Concern", ...). */
-const NOTICE_WORD = /(?<![\p{L}])(erratum|errata|corrigend\p{L}*|correction|addendum|concern|retraction|withdrawal|correcci[oó]n|erratas|berichtigung|korrigendum|rectificatif|retractaci[oó]n|r[eé]tractation|retrata[cç][aã]o)/iu;
+/** Every notice word, English and other languages, as regex alternatives. */
+const NOTICE_WORDS = String.raw`erratum|errata|corrigend\p{L}*|correction|addendum|concern|retraction|withdrawal|correcci[oó]n|erratas|berichtigung|korrigendum|rectificatif|retractaci[oó]n|r[eé]tractation|retrata[cç][aã]o`;
+const NOTICE_WORD = new RegExp(String.raw`(?<![\p{L}])(${NOTICE_WORDS})`, 'iu');
 
 /** A notice word opening a title that is not a notice title by its shape ("Withdrawal of ..."). */
 const LEADING_NOTICE_WORD = /^\s*(?:Notice\s+of\s+)?(erratum|errata|corrigend\p{L}*|correction|addendum|retraction|withdrawal)/iu;
@@ -214,7 +217,11 @@ export function noticeMismatch(referenceText: string, item: unknown): boolean {
   // Bounded on both sides ("Journal of Correctional Health Care" holds no "correction", consult
   // round 5); a plural and the Latin singular/plural count as the word.
   const w = word.toLowerCase();
-  const stem = /^corrigend/.test(w) ? 'corrigend(?:um|a)' : /^errat/.test(w) ? 'errat(?:um|a)' : `${w}s?`;
+  // A notice titled in another language may be cited by its English title (PubMed: "[Correction
+  // in article by Bonanad et al. ...]" for 10.1016/j.recesp.2020.09.041, consult round 2): any notice
+  // word counts for it.
+  const foreign = !/^(?:erratum|errata|corrigend|correction|addendum|concern|retraction|withdrawal|removal)/u.test(w);
+  const stem = foreign ? `(?:${NOTICE_WORDS})s?` : /^corrigend/.test(w) ? 'corrigend(?:um|a)' : /^errat/.test(w) ? 'errat(?:um|a)' : `${w}s?`;
   const wordRe = new RegExp(String.raw`(?<![\p{L}])${stem}(?![\p{L}])`, 'giu');
   const source = (notice ?? titles[0] ?? '').replace(/<[^>]+>/g, '');
   const marked = notice !== undefined || LEADING_NOTICE_WORD.test(titles[0] ?? '');
