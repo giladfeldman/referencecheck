@@ -1244,9 +1244,11 @@ function givenVetoes(words: readonly SectionWord[], family: string, given: strin
  */
 /** A list number before the first author: "15. ", "[3] ", "(4) ", "4) " (round 30). */
 /** The opening of a grouped reference: an optional list number ("21.", "(12)", "[3]"), then the
- * first sub-entry label "(a)" or "a)" before a capital or a name particle ("(a) van Gunsteren, W. F.";
- * ACS, Wiley ChemSusChem, physics). */
-const SUB_ENTRY_A = /^\s*(?:(?:\[\d{1,3}\]|\(\d{1,3}\)|\d{1,3}[.)])\s*)?(?:\(a\)|a\))\s+(?=\p{Lu}|(?:van|von|de|del|der|den|di|du|da|la|le|ten|ter)\s+\p{Lu})/u;
+ * first sub-entry label "(a)" or "a)" before a capital, a digit ("(a) 1,3-Dipolar Cycloaddition
+ * Chemistry") or a name particle ("(a) van Gunsteren, W. F."; ACS, Wiley ChemSusChem, physics). The
+ * list number may be bare ("4 (a)") and a lead-in may precede the label ("For selected reviews, see:
+ * (a)"; RSC, 0.9.0 consult round 8). */
+const SUB_ENTRY_A = /^\s*(?:(?:\[\d{1,3}\]|\(\d{1,3}\)|\d{1,3}[.)]|\d{1,3}(?=\s))\s*)?(?:[^()\n]{0,60}?\b[Ss]ee(?:\s+also)?\s*:\s*)?(?:\(a\)|a\))\s+(?=\p{Lu}|\p{N}|(?:van|von|de|del|der|den|di|du|da|la|le|ten|ter)\s+\p{Lu})/u;
 
 /**
  * The sub-entries of a grouped reference ("(a) Becke, A. D. ... 5648. (b) Lee, C. ..."), each
@@ -1264,7 +1266,8 @@ export function subEntries(text: string): string[] | null {
   // Through (z): a group may hold more than eight works (ten in 10.1039/C5DT01801C ref. 4; consult round 7).
   for (let code = 98; code <= 122; code++) {
     const l = String.fromCharCode(code);
-    const re = new RegExp(String.raw`[;,.]\s*(?:\(${l}\)|${l}\))\s+(?=\S)`, 'gu');
+    // A lead-in may stand before a label: ". See also: (b)" (10.1039/D4DT01433B ref. 2).
+    const re = new RegExp(String.raw`[;,.]\s*(?:[Ss]ee(?:\s+also)?\s*:\s*)?(?:\(${l}\)|${l}\))\s+(?=\S)`, 'gu');
     re.lastIndex = from;
     const m = re.exec(rest);
     if (!m) break;
