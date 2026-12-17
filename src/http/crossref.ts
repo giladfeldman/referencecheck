@@ -1261,7 +1261,8 @@ export function subEntries(text: string): string[] | null {
   const rest = text.slice(open[0].length);
   const out: string[] = [];
   let from = 0;
-  for (let code = 98; code <= 104; code++) {
+  // Through (z): a group may hold more than eight works (ten in 10.1039/C5DT01801C ref. 4; consult round 7).
+  for (let code = 98; code <= 122; code++) {
     const l = String.fromCharCode(code);
     const re = new RegExp(String.raw`[;,.]\s*(?:\(${l}\)|${l}\))\s+(?=\S)`, 'gu');
     re.lastIndex = from;

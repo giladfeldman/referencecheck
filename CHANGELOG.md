@@ -77,7 +77,8 @@ merged as duplicates, because every word of one appeared in the other.
 - **Grouped references "(a) ...; (b) ...".** A new reader, `subEntries(text)`, splits a grouped
   reference after any list number ("21. (a)", ACS "(12) (a)", Wiley "a) ... b)"). The lookup
   searches for and matches sub-entry (a), so its label is no longer read as an author; the text of
-  every later sub-entry is returned in the new `DoiSearchOutcome.otherSubEntries`, not looked up.
+  every later sub-entry (labels (b) to (z)) is returned in the new `DoiSearchOutcome.otherSubEntries`,
+  not looked up.
   A later sub-entry may be another article (ACS "(a) Becke ... (b) Lee ...") or a notice about (a):
   **a consumer that wants every cited work checked must look each one up**. Real cases: Fournier and
   Boroukhovskaia (2004), refs. 11, 13 and 21, which returned no DOI in 0.8.0.

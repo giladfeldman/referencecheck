@@ -226,7 +226,7 @@ numeral ending the title). A numeral opening the next sentence is a part only af
 A grouped reference is read with `subEntries(text)`: an optional list number (`21.`, `(12)`), then
 `(a)` or `a)` before a capital, then `(b)`/`b)`, `(c)`/`c)` ... in order, each after `;`, `,` or
 `.`. The lookup searches for and matches the first sub-entry, without its label; the text of
-each later sub-entry is returned in `otherSubEntries`, not looked up. A later sub-entry may be
+each later sub-entry, labels `(b)` to `(z)`, is returned in `otherSubEntries`, not looked up. A later sub-entry may be
 another work (`(a) Becke ...; (b) Lee ...`) or a notice about the first (`(b) Erratum ...`): look
 each up on its own to check it (0.9.0).
 
