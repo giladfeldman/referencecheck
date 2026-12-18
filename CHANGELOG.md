@@ -74,7 +74,13 @@ record whatever the rest of the cited list said.
   this rule. Evidence: in 3,836 real reference/record pairs, 11 had a different first initial, 7 of
   them the right paper (0.18%); under this rule 5 of those 7 are now rejected (Tsvetkov, Yang, Kato,
   Nyíri, Reichenbach; Sinclair keeps its match on his second initial, Ott was already rejected for
-  the year). Of 47 real same-surname, other-initial wrong candidates, the 1 accepted (Singh) is now
+  the year). Those were first authors; the rule reads co-authors too. Replaying all 4,027 real
+  reference/record pairs (review round 2), it rejects 14 pairs accepted before (0.35%): the 5 above,
+  and 9 where a co-author's initial differs: typos (`Prosser, P.` for Michael Prosser,
+  `Rodríguez-Pacheco, R.` for J.), author lists garbled so the initials shifted to the next name
+  (`Haupenthal DPDS, ... de Haupenthal B`, `Camp D, Martinez-Gomez HJMO`), and lists naming an
+  author the record does not (`Cheng, S. Z.` against Xianghong Cheng). Each is rejected with
+  `Initial mismatch:`. Of 47 real same-surname, other-initial wrong candidates, the 1 accepted (Singh) is now
   rejected. **What a consumer sees:** for a likely typo ("if it's a typo, should be flagged"), when
   the initial is the only failing check, `findDOIFromReferenceDetailed` returns a new optional
   `flags` entry `{ code: 'author_initial_conflict', detail, doi, author: { surname, citedInitial,
@@ -107,6 +113,30 @@ record whatever the rest of the cited list said.
   The other side of this decision: two different people sharing a first surname and an initial
   score 1 too (`García, G.` for Gabriel García, 10.1039/c2dt12187e, and `García Márquez, G.`,
   10.22201/fpsi.20074778e.3.2.6.46095); title and year still decide whether two references merge.
+
+### Review fixes (consult round 2, real references)
+- **A word Crossref filed in the family field counts as a given name (initials rule).** Records
+  with family `Leslie Dutton` / given `P.` (10.1016/S0076-6879(78)54026-3, cited `Dutton L`), family
+  `Malvern Karidozo` / given `Ferrel V. Osborn` (10.4172/2332-2543.1000144, cited `Karidozo M`),
+  `Santos Silva` / `A.` (10.1111/arcm.12020, cited `Santos SA`), `García Dauder` / `Silvia`
+  (cited `García D.`), `Latif Anas` / `Abdul` (cited `Anas LA`) and `Dubuc Messier` / `Gabrielle`
+  were rejected by the first version of the rule; now accepted. Of the 21 extra rejections that
+  version gave in the real-pair replay, 7 are accepted again: these 6, and `Schlemm, I., Charles, E.`
+  for Charles E. Schlemm II (family `Schlemm II`).
+- **A record group the author section opens with is matched.** `DDD study et al.` against
+  10.1038/s41431-018-0281-5 (author `DDD study` and 44 persons) was rejected (`Study` is no group
+  word); `UNESCO, World Bank, United Nations Children's Fund` against 10.54675/JLUG7649 was
+  `not_comparable`. Both now `matched`.
+- **Up to four words of an organisation after "and".** Round 1 split `Department of Education and
+  Early Childhood Development` in two; after the word "and" up to four words join again, after `&`
+  or a comma two.
+- **A hyphen- or slash-joined surname is one surname in deduplication.** `Andrews, J.` /
+  `Andrews-Hanna, J.` and `West, M.` / `Kesler/West, M.` (different people, real records) scored 1
+  under the two-word surname rule; now 0.
+- **Compare-back and wrong author lists.** A reference whose author list is wrong for the paper it
+  cites (`Bhuiyan SA, Croft BJ, Burgess LW, ...` for 10.1094/PHYTO-05-21-0221-RVW, by Bhuiyan,
+  Magarey, McNeil and Aitken) is rejected (`Author mismatch`) although title, year and pages agree:
+  the reference is wrong, as the owner's rule wants it reported. Unchanged.
 
 ### Review fixes (consult round 1, real references)
 - **An organisation of three words after `&` or a comma is its own author (`splitAuthorList`).**

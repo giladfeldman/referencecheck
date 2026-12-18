@@ -557,12 +557,14 @@ function isOrgHead(piece: string): boolean {
  * The rest of an organisation's name after "and" or a comma ("Human Services", "Engineering",
  * "Prevention", "Social Care"): one or two capitalised words written out (no initial), none
  * naming an organisation of its own ("National Research Council"), no connector, and not a surname
- * whose initials come next ("..., Smith, J."). Three words are an organisation of their own: "Department
- * of Health and Social Care & Public Health England" names two (v0.10.0 consult round 1).
+ * whose initials come next ("..., Smith, J."). After the word "and" up to four words ("Department of
+ * Education and Early Childhood Development"); after "&" or a comma three words are an organisation
+ * of their own ("Department of Health and Social Care & Public Health England" names two; v0.10.0
+ * consult rounds 1-2).
  */
-function isOrgTail(piece: string, next: string | undefined): boolean {
+function isOrgTail(piece: string, next: string | undefined, sep = ''): boolean {
   const words = piece.split(/\s+/).filter(Boolean);
-  if (words.length === 0 || words.length > 2) return false;
+  if (words.length === 0 || words.length > (/^\s*and\s*$/iu.test(sep) ? 4 : 2)) return false;
   if (!words.every((w) => /^\p{Lu}\p{Ll}/u.test(w)) || GROUP_WORD.test(piece)) return false;
   return next === undefined || !tokensOf(next).every((t) => isInitialsToken(t, false));
 }
@@ -582,7 +584,7 @@ function groupRuns(text: string): Array<{ text: string; group: boolean }> | null
     if (!piece) continue;
     const last = units[units.length - 1];
     const next = parts[k + 2]?.trim();
-    if (last && !sep.includes(';') && isOrgHead(last.text) && isOrgTail(piece, parts[k + 1]?.includes(',') ? next : undefined)) {
+    if (last && !sep.includes(';') && isOrgHead(last.text) && isOrgTail(piece, parts[k + 1]?.includes(',') ? next : undefined, sep)) {
       last.text = `${last.text}${sep}${piece}`;
       last.group = true;
       found = true;

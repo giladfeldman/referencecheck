@@ -224,7 +224,7 @@ checks.
   "we did not find out".
 - **DOI search flags:** `findDOIFromReferenceDetailed` returns `flags` when the reference itself
   may have an issue to report: `author_initial_conflict` (a candidate that failed no other check but a
-  cited first initial: a likely typo in the reference, or a name the author also goes by; with the candidate `doi` and `author`
+  cited first initial: a likely typo in the reference, a name the author also goes by, or a wrong record; with the candidate `doi` and `author`
   `{ surname, citedInitial, recordGiven }`) and `ambiguous_author_list` (a comma-only author list
   such as `Smith, Jones, Brown, Lee` that cannot be read one way; the authors were not compared).
   A flag never changes `status` or `result` ([details](./docs/API.md)).

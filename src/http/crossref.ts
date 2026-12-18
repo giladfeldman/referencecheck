@@ -1339,8 +1339,9 @@ function initialAgrees(initial: string, givenWord: string): boolean {
  *   ambiguous order and is left to the given-name veto).
  * The cited first initial conflicts when it is not the first letter of any given name of any
  * record person of that surname ("Sinclair J" agrees with "I.J."; "Nyíri KJC" conflicts with
- * "J. C."). A record person with no given name, or one in a script that cannot be compared,
- * decides nothing. Written-out given names ("Smith, John", "John Smith") are not read here.
+ * "J. C."); a word of the record person's family other than the cited surname counts as a given
+ * name (a misfiled deposit: family "Leslie Dutton", given "P."). A record person with no given
+ * name, or one in a script that cannot be compared, decides nothing. Written-out given names ("Smith, John", "John Smith") are not read here.
  */
 function initialConflicts(words: readonly SectionWord[], titleAt: number, people: ReadonlyArray<{ family: string; given: string | null }>): InitialConflict[] {
   const out: InitialConflict[] = [];
@@ -1380,7 +1381,12 @@ function initialConflicts(words: readonly SectionWord[], titleAt: number, people
       const first = [...initials[0]][0];
       const givens = matched.map((p) => givenInitials(p.given));
       if (givens.some((g) => g === null)) break;
-      if (!givens.some((g) => g!.some((w) => initialAgrees(first, w)))) {
+      // A word of the record's family beside the cited surname counts too: Crossref files a given
+      // name or a second surname there ("Leslie Dutton" / P. cited "Dutton L", "Santos Silva" / A.
+      // cited "Santos SA"; v0.10.0 consult round 2).
+      const cited = new Set(foldForMatch(surname).split(' '));
+      const extra = matched.flatMap((p) => foldForMatch(p.family).split(' ').filter((w) => w && !cited.has(w) && !PARTICLES.has(w)));
+      if (!givens.some((g) => g!.some((w) => initialAgrees(first, w))) && !extra.some((w) => initialAgrees(first, w))) {
         out.push({ surname, citedInitial: first, recordGiven: matched.map((p) => p.given).join(' / ') });
       }
       break;
@@ -1738,7 +1744,11 @@ function validateDOIMatch(rawReferenceText: string, crossrefResult: any): MatchV
   const recordGroups = (Array.isArray(crossrefResult.author) ? crossrefResult.author : [])
     .filter((a: any) => typeof a?.name === 'string' && !(typeof a?.family === 'string' && a.family.trim()))
     .map((a: any) => groupKey(a.name));
-  if (!ambiguousList && authorCheck !== 'matched' && recordGroups.length > 0 && referenceGroups(authorSectionText, read.names).some((g) => recordGroups.includes(g))) authorCheck = 'matched';
+  // The author section may also open with the record's group name in words the group reader does
+  // not know ("DDD study et al.", "UNESCO, World Bank, ..."; v0.10.0 consult round 2).
+  const opening = foldForMatch(authorSectionText).replace(/^the /u, '');
+  const opensWithGroup = (g: string) => g.replace(/ /gu, '').length >= 3 && (opening === g || opening.startsWith(`${g} `));
+  if (!ambiguousList && authorCheck !== 'matched' && recordGroups.length > 0 && (referenceGroups(authorSectionText, read.names).some((g) => recordGroups.includes(g)) || recordGroups.some(opensWithGroup))) authorCheck = 'matched';
   // One-letter surnames (0.10.0, d-b12723): a person of the record with that one-letter family
   // and a given name starting with the cited initial matches; with no other surname read, a
   // record of persons none of whom is one of them is another work.
@@ -1952,7 +1962,7 @@ export async function findDOIFromReferenceDetailed(
   // Flagged after the search: when the record found opens the reference with its title, the comma
   // list is that title, not an author list.
   if (ambiguousAuthorList(first) && !(outcome.result?.title && opensWithTitle(first, outcome.result.title))) {
-    addFlag(outcome, { code: 'ambiguous_author_list', detail: 'The author list is separated only by commas and has no initials, so surnames cannot be told from given names; the authors were not compared.' });
+    addFlag(outcome, { code: 'ambiguous_author_list', detail: 'The reference opens with a comma-only list of single words and no initials: if it is the author list, surnames cannot be told from given names, so the authors were not compared.' });
   }
   return outcome;
 }
