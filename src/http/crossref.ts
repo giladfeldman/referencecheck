@@ -1371,7 +1371,10 @@ function initialConflicts(words: readonly SectionWord[], titleAt: number, people
       // A surname that is a particle alone ("Le", "De") counts when the record's family name is
       // that word (Thanh Thao Le against Hao Van Le; v0.10.0 consult round 6).
       if (particle(run[run.length - 1].word) && !(run.length === 1 && people.some((p) => foldForMatch(p.family) === foldForMatch(run[0].word)))) continue;
-      if (run.some((w, i) => [...w.word].length < 2 || /^(?:and|et|al)$/i.test(w.word) || (i > 0 && (IS_INITIAL.test(w.word) || (IS_INITIAL4.test(w.word) && written(run[i - 1].word))) && !particle(w.word)) || (givenFirst && !written(w.word)))) continue;
+      // "al" is "et al." unless it is a record person's family name and no "et" comes before it
+      // (Umut Al cited "Al, U."; v0.10.0 consult round 8).
+      const etAl = (w: SectionWord, i: number) => /^al$/i.test(w.word) && ((at + i > 0 && /^et$/i.test(words[at + i - 1].word)) || !people.some((p) => foldForMatch(p.family) === 'al'));
+      if (run.some((w, i) => [...w.word].length < 2 || /^(?:and|et)$/i.test(w.word) || etAl(w, i) || (i > 0 && (IS_INITIAL.test(w.word) || (IS_INITIAL4.test(w.word) && written(run[i - 1].word))) && !particle(w.word)) || (givenFirst && !written(w.word)))) continue;
       if (run.slice(0, -1).some((w) => w.after.trim() !== '')) continue;
       const surname = run.map((w) => w.word).join(' ');
       const matched = people.filter((p) => surnamesMatch(surname, p.family) === true);
@@ -1387,7 +1390,10 @@ function initialConflicts(words: readonly SectionWord[], titleAt: number, people
       } else {
         if (at > 0 && sameEntry(words, at - 1)) break;
         let k = j;
-        for (; k < words.length - 1 && sameEntry(words, k) && IS_INITIAL4.test(words[k + 1].word); k++) initials.push(words[k + 1].word);
+        // Four initials right after the surname's comma ("Kerr, AAFS"; consult round 8), when no
+        // more initials follow them ("SMITH, BERG KH" names a second surname).
+        const fourAfterComma = (at2: number) => at2 === j && words[at2].after.trim() === ',' && /^\p{Lu}{4}$/u.test(words[at2 + 1].word) && !(at2 + 2 < words.length && IS_INITIAL.test(words[at2 + 2].word) && words[at2 + 1].after.trim() === '');
+        for (; k < words.length - 1 && (sameEntry(words, k) || fourAfterComma(k)) && IS_INITIAL4.test(words[k + 1].word); k++) initials.push(words[k + 1].word);
         if (k < words.length - 1 && words[k].after.trim() === '' && written(words[k + 1].word) && !NAME_SUFFIX.test(words[k + 1].word)) break;
       }
       if (initials.length === 0) break;

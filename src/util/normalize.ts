@@ -641,6 +641,8 @@ function splitPeople(text: string): string[] {
   // an array element: a full given name, not a second author.
   if (!/[;&]|\band\b/i.test(trimmed)) {
     const sides = trimmed.split(',');
+    // Two organisation acronyms are two authors ("UNICEF, WHO"; v0.10.0 consult round 8).
+    if (sides.length === 2 && sides.every((s) => ORG_ACRONYM.has(s.trim()))) return sides.map((s) => s.trim());
     if (sides.length === 2 && sides.every((s) => s.trim().length > 0 && !hasInitial(s))) return [trimmed];
   }
   const out: string[] = [];

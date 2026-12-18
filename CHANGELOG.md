@@ -126,6 +126,13 @@ record whatever the rest of the cited list said.
 - **Round 4 regression fixed:** four-capital words were read as initials everywhere, so in `VAN DER
   BERG KH` the word `BERG` was taken for initials; four initials are now read only after a surname.
 
+### Review fixes (consult round 8, real references)
+- **Four initials after a comma are read for the initial check.** `Kerr, AAFS` (US EPA HERO 1998)
+  against Norbert L. Kerr (10.1207/s15327957pspr0203_4) was `author: matched`; the conflict is now seen.
+- **The surname `Al` is read.** `Taşkın, Z. & Al, U.` (Umut Al, 10.1108/OIR-07-2018-0217) against
+  Arzu Al (10.14782/ipsus.623254) was `author: matched`, because `al` was taken for "et al.".
+- **`UNICEF, WHO` is two authors** (a 2019 UNICEF-WHO estimate cited that way); it was one name.
+
 ### Withdrawn in consult round 7 (real counter-examples)
 - Two round-6 rules were taken out because each broke another real reference: four undotted
   capitals read as initials in deduplication (`Gioia SMCL`) also read `Walter van BEEK` (a surname
