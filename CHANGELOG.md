@@ -114,6 +114,20 @@ record whatever the rest of the cited list said.
   score 1 too (`García, G.` for Gabriel García, 10.1039/c2dt12187e, and `García Márquez, G.`,
   10.22201/fpsi.20074778e.3.2.6.46095); title and year still decide whether two references merge.
 
+### Review fixes (consult round 5, real references)
+- **The Cyrillic initial rule reads abbreviated given names only.** Round 3 let `Smith, J.` agree with
+  Ian Smith (10.1111/fcre.12553); now only a two-letter `Ia.`/`Ya.`/`Iu.` agrees with `Y`/`I`/`J`.
+- **Organisations that repeat a word stay whole.** Round 4 split `Division of Mental Health and Mental
+  Retardation Services` and `Commission for Mental Health and Mental Retardation Services`; a tail
+  is now its own body only when it also ends in a country.
+- **Initials alone do not join across "and".** `UNESCO, UNICEF, and WFP` was two authors (`UNICEF,
+  WFP`); now three.
+- **The words of an opening group name are no person.** `Cholesterol Treatment Trialists,
+  Collaboration.` still read `Trialists` as a surname after round 4 and the right record
+  (10.1016/S0140-6736(18)31942-1) was rejected; now accepted, author `not_comparable`.
+- Not a defect: `Wigner, J. (1960)` (Jenő Wigner) for Eugene P. Wigner (10.1002/cpa.3160130102) is
+  rejected with `Initial mismatch:` (owner's rule); no flag, because the title check fails too.
+
 ### Review fixes (consult round 4, real references)
 - **Collective bylines are group authors.** `GBD 2019 Diseases and Injuries Collaborators`
   (10.1016/S0140-6736(20)30925-9), `GBD 2016 Neurology Collaborators` (10.1016/S1474-4422(18)30499-X)
@@ -127,7 +141,8 @@ record whatever the rest of the cited list said.
   Martinez-Gomez (10.1007/s00775-020-01752-9) is now named in the `Initial mismatch:` reason.
 - **Organisations after "and".** Round 3's country rule split `Department of Health and Social
   Services Northern Ireland`; now three words or more that repeat a word of the organisation before
-  them name a body of their own (`Department of Health and Public Health England` → 2), others join.
+  them name a body of their own (`Department of Health and Public Health England` → 2), others join
+  (narrowed in round 5).
 - Refuted: `Tian Xia, S. C. & Tao, S.` (10.1080/09500340.2019.1609614, by Tian Xia, Shubo Cheng and
   Shaohua Tao) is rejected with `Initial mismatch:`; the citation as published gives Tian Xia the
   initials S. C. and drops Cheng, so it is a wrong citation, which the owner's rule rejects.

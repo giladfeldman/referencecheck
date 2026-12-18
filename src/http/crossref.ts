@@ -1328,9 +1328,10 @@ function initialAgrees(initial: string, givenWord: string): boolean {
     const i = foldForMatch(initial).slice(0, 1);
     const g = foldForMatch(givenWord);
     if (i === g.slice(0, 1)) return true;
-    // A romanised Cyrillic Я, Ю, Ё or Е is written Ia, Ya or Ja (Iu, Yu, Ju ...): Yakov G. Sinai is
-    // deposited "Ia.G." and cited "Sinai, Y.G." (10.1016/0021-8928(62)90149-1; v0.10.0 consult round 3).
-    return /^[iyj][aeou]/u.test(g) && /^[iyj]$/u.test(i);
+    // A romanised Cyrillic Я, Ю, Ё or Е abbreviated to two letters ("Ia.", "Iu.", "Ya."): Yakov G.
+    // Sinai is deposited "Ia.G." and cited "Sinai, Y.G." (10.1016/0021-8928(62)90149-1; consult round 3).
+    // A written-out name is not read this way: Ian is no J (round 5).
+    return /^[iyj][aeou]$/u.test(g) && /^[iyj]$/u.test(i);
   }
   return looseInitial(initial) === looseInitial(givenWord);
 }
@@ -1656,7 +1657,13 @@ function validateDOIMatch(rawReferenceText: string, crossrefResult: any): MatchV
   // Mendelian Randomization ... (2024)") names no author before it: a word of that title read
   // as a surname ("Instrumental", the "and" read as joining two authors) is not one (review 11).
   const titleFirst = opensWithTitle(referenceText, crossrefTitle(crossrefResult));
-  const refAuthors = read.names.filter((r) => !(read.uncertain.has(r) || titleFirst) || !foldForMatch(r).split(' ').some((w) => titleWords.has(w)));
+  // A reference opening with a group's name ("Cholesterol Treatment Trialists, Collaboration.") reads
+  // no person from the words of that name (consult round 4, 10.1016/S0140-6736(18)31942-1).
+  const groupHead = (referenceText.split(/\(\d{4}/)[0] || '').split(/[.,;(]/)[0].trim();
+  const groupWords = isGroupName(groupHead) ? new Set(foldForMatch(groupHead).split(' ')) : null;
+  const refAuthors = read.names
+    .filter((r) => !(read.uncertain.has(r) || titleFirst) || !foldForMatch(r).split(' ').some((w) => titleWords.has(w)))
+    .filter((r) => groupWords === null || !foldForMatch(r).split(' ').every((w) => groupWords.has(w)));
   // A family of one letter is an initial filed as the family ("R" with given "Shakthi Kiran",
   // a common deposit of names written "Shakthi Kiran R"): the surname is then in `given`, and
   // there is no given name to compare. A given in capitals ("SHAKTHI KIRAN") is a written-out

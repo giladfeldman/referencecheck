@@ -64,8 +64,8 @@ describe('collective bylines are group authors', () => {
 describe('compare-back counts two cited persons with one surname (d-126965)', () => {
   const T = 'Artificial Intelligence in Education: A Review';
   const REF = 'Chen L, Chen P, Lin Z (2020) Artificial intelligence in education: a review. IEEE Access 8:75264–75278';
-  it('real reference against a stand-in record by one Chen and another person: rejected (compare-back runs)', async () => {
-    const l = await look(REF, { DOI: '10.5555/other', title: [T], 'container-title': ['IEEE Access'], issued: date(2020), published: date(2020), author: [P('Chen', 'Lijia'), P('Wang', 'Yue')] });
+  it('real reference against a stand-in record by one Chen (no given name, so no initial check) and another person: rejected (compare-back runs)', async () => {
+    const l = await look(REF, { DOI: '10.5555/other', title: [T], 'container-title': ['IEEE Access'], issued: date(2020), published: date(2020), author: [{ family: 'Chen' }, P('Wang', 'Yue')] });
     expect(l.accepted).toBe(false);
   });
   it('control: real record 10.1109/ACCESS.2020.2988510 (Lijia Chen, Pingping Chen, Zhijian Lin): accepted', async () => {

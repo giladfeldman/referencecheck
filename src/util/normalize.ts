@@ -558,18 +558,21 @@ function isOrgHead(piece: string): boolean {
  * "Prevention", "Social Care"): one or two capitalised words written out (no initial), none
  * naming an organisation of its own ("National Research Council"), no connector, and not a surname
  * whose initials come next ("..., Smith, J."). After the word "and" up to four words ("Department of
- * Education and Early Childhood Development"), unless three or more repeat a word of the head
- * ("Department of Health and Public Health England" names two; consult rounds 3-4); after "&" or a comma three words are an organisation
+ * Education and Early Childhood Development"), unless three or more end in a country and repeat a
+ * word of the head ("Department of Health and Public Health England" names two; consult rounds 3-5); after "&" or a comma three words are an organisation
  * of their own ("Department of Health and Social Care & Public Health England" names two; v0.10.0
  * consult rounds 1-2).
  */
+const NATION = /^(?:England|Scotland|Wales|Ireland|Britain|Kingdom|Canada|Australia|Zealand|America|States|Europe|Africa|India)$/u;
+
 function isOrgTail(piece: string, next: string | undefined, sep = '', head?: string): boolean {
   const words = piece.split(/\s+/).filter(Boolean);
   if (words.length === 0 || words.length > (/^\s*and\s*$/iu.test(sep) ? 4 : 2)) return false;
-  // Three words or more that repeat a word of the organisation before them ("Department of Health
-  // and Public Health England") name a body of their own; "Department of Health and Social Services
-  // Northern Ireland" is one (consult rounds 3-4).
-  if (words.length >= 3 && head !== undefined) {
+  // Three words or more ending in a country and repeating a word of the organisation before them
+  // ("Department of Health and Public Health England") name a body of their own; "Department of
+  // Health and Social Services Northern Ireland" and "Division of Mental Health and Mental
+  // Retardation Services" are one (consult rounds 3-5).
+  if (words.length >= 3 && head !== undefined && NATION.test(words[words.length - 1])) {
     const own = new Set(head.split(/\s+/).filter((w) => /^\p{Lu}/u.test(w)));
     if (words.some((w) => own.has(w))) return false;
   }
@@ -645,7 +648,9 @@ function splitPeople(text: string): string[] {
       // and initials ("John A.", "J. Alan") joins a bare surname (no initial of its own:
       // "Smith JA, Jones KB" stays two Vancouver names) written before it after a comma, never
       // one before ";", "&" or "and" ("Department of Health and Smith J" is two authors; 0.10.0).
-      const givenPart = allInitials(piece) || (hasInitial(piece) && out.length > groupStart && prev !== undefined && !hasInitial(prev));
+      // Initials alone join only within their group either: "UNESCO, UNICEF, and WFP" is three
+      // (WFP is no initials of UNICEF; consult round 5).
+      const givenPart = (allInitials(piece) && out.length > groupStart) || (hasInitial(piece) && out.length > groupStart && prev !== undefined && !hasInitial(prev));
       if (prev !== undefined && (isSuffix || (givenPart && !prev.includes(',')))) {
         out[out.length - 1] = `${prev}, ${piece}`;
       } else {
