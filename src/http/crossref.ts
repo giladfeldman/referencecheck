@@ -318,9 +318,10 @@ const PARTICLE_ANY_CASE = `(?:${NAME_PARTICLES.map((w) => `[${w[0]}${w[0].toUppe
  * further surname words ("Garcia Lopez Marquez G"), dotted initials ("Smith J.A.", "Jones
  * K."), a suffix after the initials ("Smith JA Jr", "Smith JA 3rd"); entries may be joined by
  * ",", ";", "&" or "and" (those lists were not read, the list came back empty and any record
- * with the title was accepted).
+ * with the title was accepted). 0.10.0 (consult round 3): up to four initials ("Gioia SMCL") and a
+ * particle with an initial after them ("Gomes LE de O", Luiz Eduardo de Oliveira Gomes).
  */
-const VANCOUVER_ENTRY = new RegExp(`^((?:${PARTICLE_ANY_CASE}\\s+)*\\p{Lu}[\\p{L}'’-]*\\p{Ll}[\\p{L}'’-]*(?:\\s+\\p{Lu}[\\p{L}'’-]*\\p{Ll}[\\p{L}'’-]*){0,2})\\s+(\\p{Lu}\\.?(?:-?\\p{Lu}\\.?){0,2})(?:\\s+(?:Jr|Sr|II|III|IV|2nd|3rd|4th)\\.?)?$`, 'u');
+const VANCOUVER_ENTRY = new RegExp(`^((?:${PARTICLE_ANY_CASE}\\s+)*\\p{Lu}[\\p{L}'’-]*\\p{Ll}[\\p{L}'’-]*(?:\\s+\\p{Lu}[\\p{L}'’-]*\\p{Ll}[\\p{L}'’-]*){0,2})\\s+(\\p{Lu}\\.?(?:-?\\p{Lu}\\.?){0,3})(?:\\s+(?:de|da|do|dos|das)\\s+\\p{Lu}\\.?)?(?:\\s+(?:Jr|Sr|II|III|IV|2nd|3rd|4th)\\.?)?$`, 'u');
 /**
  * A Vancouver entry written in capitals ("IWAMOTO J", "VAN DER BERG JH", "GARCIA MARQUEZ G",
  * "MÜLLER K"): the surname words have no lower-case letter, so VANCOUVER_ENTRY did not read
@@ -328,7 +329,7 @@ const VANCOUVER_ENTRY = new RegExp(`^((?:${PARTICLE_ANY_CASE}\\s+)*\\p{Lu}[\\p{L
  * has two letters or more; the initials one to three capitals.
  */
 const PARTICLE_CAPS = `(?:${NAME_PARTICLES.map((w) => w.toUpperCase()).join('|')})`;
-const VANCOUVER_CAPS_ENTRY = new RegExp(`^((?:${PARTICLE_CAPS}\\s+)*\\p{Lu}[\\p{Lu}'’-]*\\p{Lu}(?:\\s+\\p{Lu}[\\p{Lu}'’-]*\\p{Lu}){0,2})\\s+(\\p{Lu}\\.?(?:-?\\p{Lu}\\.?){0,2})(?:\\s+(?:JR|SR|II|III|IV|Jr|Sr|2nd|3rd|4th)\\.?)?$`, 'u');
+const VANCOUVER_CAPS_ENTRY = new RegExp(`^((?:${PARTICLE_CAPS}\\s+)*\\p{Lu}[\\p{Lu}'’-]*\\p{Lu}(?:\\s+\\p{Lu}[\\p{Lu}'’-]*\\p{Lu}){0,2})\\s+(\\p{Lu}\\.?(?:-?\\p{Lu}\\.?){0,3})(?:\\s+(?:JR|SR|II|III|IV|Jr|Sr|2nd|3rd|4th)\\.?)?$`, 'u');
 /** Separators between Vancouver entries ("and others" closes a list, it is not one). */
 const VANCOUVER_SEPARATOR = /\s*(?:,|;|&|\band\b(?!\s+others\b))\s*/;
 /** "et al", "et al.", "and others" closing a Vancouver entry without a comma before it. */
@@ -1323,7 +1324,14 @@ function givenInitials(given: string | null): string[] | null {
 
 /** A cited initial is the first letter of a given name: the folded letters in one script; across scripts, the loose romanisation. */
 function initialAgrees(initial: string, givenWord: string): boolean {
-  if (scriptOf(initial) === scriptOf(givenWord)) return foldForMatch(initial).slice(0, 1) === foldForMatch(givenWord).slice(0, 1);
+  if (scriptOf(initial) === scriptOf(givenWord)) {
+    const i = foldForMatch(initial).slice(0, 1);
+    const g = foldForMatch(givenWord);
+    if (i === g.slice(0, 1)) return true;
+    // A romanised Cyrillic Я, Ю, Ё or Е is written Ia, Ya or Ja (Iu, Yu, Ju ...): Yakov G. Sinai is
+    // deposited "Ia.G." and cited "Sinai, Y.G." (10.1016/0021-8928(62)90149-1; v0.10.0 consult round 3).
+    return /^[iyj][aeou]/u.test(g) && /^[iyj]$/u.test(i);
+  }
   return looseInitial(initial) === looseInitial(givenWord);
 }
 

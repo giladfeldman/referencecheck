@@ -81,12 +81,13 @@ describe('splitAuthorList: up to four words of an organisation after the word "a
   });
 });
 
-describe('deduplication: a hyphen- or slash-joined surname is not two surnames', () => {
-  it('real: Andrews (10.1103/PhysRevLett.122.211803) vs Andrews-Hanna (10.1016/j.neuron.2010.02.005) with one initial: not the same author', () => {
-    expect(lib.compareAuthors(['Andrews, J.'], ['Andrews-Hanna, J.'])).toBeLessThan(1);
-  });
-  it('real: West (10.1051/swsc/2021004) vs Kesler/West (10.1016/S0926-6410(00)00073-2) with one initial: not the same author', () => {
-    expect(lib.compareAuthors(['West, M.'], ['Kesler/West, M.'])).toBeLessThan(1);
+describe('deduplication: one word of a joined surname follows the matcher (owner decision; consult rounds 2-3)', () => {
+  // Round 2 kept hyphen- and slash-joined surnames apart; round 3 showed the DOI matcher accepts
+  // "Andrews J" for Andrews-Hanna, and normalizeAuthorName removes the hyphen anyway, so
+  // deduplication follows the matcher (owner: "Dedup follows the matcher"). Different people
+  // sharing such a surname word and an initial score 1; title and year decide a merge.
+  it('real: Andrews (10.1103/PhysRevLett.122.211803) vs Andrews-Hanna (10.1016/j.neuron.2010.02.005) with one initial: 1, as the matcher', () => {
+    expect(lib.compareAuthors(['Andrews, J.'], ['Andrews-Hanna, J.'])).toBe(1);
   });
   it('control (owner decision): "García D." vs "García Dauder, D." is 1', () => {
     expect(lib.compareAuthors(['García D.'], ['García Dauder, D.'])).toBe(1);

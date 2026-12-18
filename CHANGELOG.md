@@ -114,6 +114,24 @@ record whatever the rest of the cited list said.
   score 1 too (`García, G.` for Gabriel García, 10.1039/c2dt12187e, and `García Márquez, G.`,
   10.22201/fpsi.20074778e.3.2.6.46095); title and year still decide whether two references merge.
 
+### Review fixes (consult round 3, real references)
+- **A romanised Cyrillic `Ya`/`Ia`/`Ja` is one initial.** `Sinai, Y.G.` for 10.1016/0021-8928(62)90149-1
+  (deposited `Sinai, Ia.G.`) was rejected with `Initial mismatch:`; now accepted.
+- **Vancouver entries with four initials, or a particle and an initial after them.** `Gioia SMCL,
+  Babinski M, Weiss DJ, Kerr AAFS` (10.1016/j.atmosres.2010.08.016) and `Gomes LE de O, Correa LB,
+  ...` (10.1016/j.marpolbul.2017.04.056) were read wrong and the right records rejected; now matched
+  (d-0b4ecd). In the replay of 4,027 real reference/record pairs, 9 right records rejected since
+  before 0.10.0 are now accepted (`Aguiar VM de C`, `Richard E da C`, `Khyrul WAKM`, ...); with
+  the group fix the replay rejects 119 (115 at 0.9.x's reading, plus the 14 initial differences,
+  minus these 10).
+- **An organisation of three words or more ending in a country is its own author.** `Department of
+  Health and Public Health England` was one author after round 2; now two.
+- **Hyphen- and slash-joined surnames in deduplication follow the matcher.** Round 2 kept
+  `Andrews, J.` and `Andrews-Hanna, J.` apart; the DOI matcher accepts `Andrews J` for a record by
+  Andrews-Hanna, and `normalizeAuthorName` removes the hyphen before deduplication sees it, so the
+  round-2 rule is withdrawn (owner decision: deduplication follows the matcher). Different people
+  sharing one word of such a surname and an initial score 1, as with `García` / `García Márquez`.
+
 ### Review fixes (consult round 2, real references)
 - **A word Crossref filed in the family field counts as a given name (initials rule).** Records
   with family `Leslie Dutton` / given `P.` (10.1016/S0076-6879(78)54026-3, cited `Dutton L`), family
@@ -130,9 +148,6 @@ record whatever the rest of the cited list said.
 - **Up to four words of an organisation after "and".** Round 1 split `Department of Education and
   Early Childhood Development` in two; after the word "and" up to four words join again, after `&`
   or a comma two.
-- **A hyphen- or slash-joined surname is one surname in deduplication.** `Andrews, J.` /
-  `Andrews-Hanna, J.` and `West, M.` / `Kesler/West, M.` (different people, real records) scored 1
-  under the two-word surname rule; now 0.
 - **Compare-back and wrong author lists.** A reference whose author list is wrong for the paper it
   cites (`Bhuiyan SA, Croft BJ, Burgess LW, ...` for 10.1094/PHYTO-05-21-0221-RVW, by Bhuiyan,
   Magarey, McNeil and Aitken) is rejected (`Author mismatch`) although title, year and pages agree:
@@ -172,6 +187,9 @@ record whatever the rest of the cited list said.
 - A comma list of full names (`Smith, John, Jones, Kate`) is still split at every comma in
   deduplication: it cannot be told from a list of four surnames (`Smith, Jones, Brown, Lee`). The DOI
   matcher flags it (see Owner decisions).
+- A word of the record's family beside the cited surname counts as a given name (round 2), so
+  `Ruiz, J.` agrees with a record by Ismael Jiménez Ruiz; title and year still decide (real records
+  10.1038/srep04338 and 10.1080/07399332.2017.1289211 differ in both).
 - `Smith, John` and `John Smith` against Karen Smith still differ (accepted and rejected): the
   initials rule reads initials only, and a written-out given name after a comma cannot be told from
   a second surname.

@@ -27,7 +27,7 @@ export function normalizeAuthorName(name: string): string {
 interface AuthorEntry { folded: string; name: ParsedName }
 
 /** One reading of a name: a surname and the given names as initial letters or full words. */
-interface Reading { surname: string; items: string[]; joined?: boolean }
+interface Reading { surname: string; items: string[] }
 
 function itemsOf(name: ParsedName): string[] {
   return name.given ? name.given.split(' ').filter(Boolean) : [...name.initials];
@@ -39,22 +39,8 @@ function itemsOf(name: ParsedName): string[] {
  * surname and given names, either way round, plus the whole name as a surname.
  */
 function readings(name: ParsedName): Reading[] {
-  const rs = name.order === 'known' ? [{ surname: name.surname, items: itemsOf(name) }] : unknownReadings(name);
-  const joined = joinedSurname(name);
-  return joined ? rs.map((r) => (r.surname === name.surname ? { ...r, joined: true } : r)) : rs;
-}
-
-/**
- * The surname is written joined by a hyphen or a slash ("Andrews-Hanna", "Kesler/West"): one
- * surname, not two words of which one may be cited alone (v0.10.0 consult round 2: Andrews and
- * Andrews-Hanna, West and Kesler/West are different people).
- */
-function joinedSurname(name: ParsedName): boolean {
-  const words = name.surname.split(' ').filter(Boolean);
-  if (words.length < 2) return false;
-  const raw = name.raw.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
-  const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return words.some((w) => new RegExp(`[-\u2010\u2011/]\\s*${esc(w)}|${esc(w)}\\s*[-\u2010\u2011/]`, 'u').test(raw));
+  if (name.order === 'known') return [{ surname: name.surname, items: itemsOf(name) }];
+  return unknownReadings(name);
 }
 
 /**
@@ -130,7 +116,7 @@ function readingScore(a: Reading, b: Reading): number {
   // "García Dauder, D.", "Ruiz, M." / "Hernández Ruiz, M."): the same author, as the DOI matcher
   // reads it (owner decision 2026-12-18, d-86f43a: "dedup follows the matcher"). Given names
   // missing on a side or conflicting keep the two apart.
-  if (!cross && given === 'compatible' && ((!b.joined && wordOfSurname(a.surname, b.surname)) || (!a.joined && wordOfSurname(b.surname, a.surname)))) return 1.0;
+  if (!cross && given === 'compatible' && (wordOfSurname(a.surname, b.surname) || wordOfSurname(b.surname, a.surname))) return 1.0;
   if (!cross && given !== 'conflict') {
     const ka = surnameKey(a.surname);
     const kb = surnameKey(b.surname);
