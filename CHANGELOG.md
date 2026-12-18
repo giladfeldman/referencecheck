@@ -119,16 +119,19 @@ record whatever the rest of the cited list said.
   10.54517/esp.v9i3.2261) against Hao Van Le (10.52296/vje.2023.283) was `author: matched`; the
   initial conflict is now seen when the record's family name is exactly that word (`Le`, `De`).
 - **Organisation acronyms take no initials.** `EC, IMF, OECD, UN and World Bank` was three authors
-  (`EC, IMF`, `OECD, UN`, `World Bank`); now five. `IMF, OECD, UN, and World Bank` is four. A closed
-  list of intergovernmental and public bodies' acronyms (`EC`, `IMF`, `OECD`, `UN`, `WHO`, ...) is
-  never followed by its own initials.
-- **Deduplication reads four undotted initials like the matcher.** `Gioia SMCL` against `Gioia,
-  Simone M.C.L.` and `Kerr AAFS` against `Kerr, Américo A.F.S.` (10.1016/j.atmosres.2010.08.016)
-  scored 0.5 in `compareAuthors`; now 1, as with three initials.
-- **"Food and Agriculture Organization of the United Nations" is one author.** One capitalised word,
-  then "and" and an organisation's name, at the start of the list is one organisation.
+  (`EC, IMF`, `OECD, UN`, `World Bank`); now five. `IMF, OECD, UN, and World Bank` is four. Two
+  acronyms from a closed list of intergovernmental and public bodies (`EC`, `IMF`, `OECD`, `UN`,
+  `WHO`, ...) after a comma are two organisations; one alone still takes initials (`UN, K.` is
+  Kheang Un, 10.1177/0192512111417120; consult round 7).
 - **Round 4 regression fixed:** four-capital words were read as initials everywhere, so in `VAN DER
   BERG KH` the word `BERG` was taken for initials; four initials are now read only after a surname.
+
+### Withdrawn in consult round 7 (real counter-examples)
+- Two round-6 rules were taken out because each broke another real reference: four undotted
+  capitals read as initials in deduplication (`Gioia SMCL`) also read `Walter van BEEK` (a surname
+  in capitals, UQAM citation style) as initials, and `<Word> and <Organisation>` read as one
+  organisation (`Food and Agriculture Organization of the United Nations`) also joined `Gallup and
+  Lumina Foundation`. Both shapes behave as in round 5 and are listed under Known.
 
 ### Review fixes (consult round 5, real references)
 - **The Cyrillic initial rule reads abbreviated given names only.** Round 3 let `Smith, J.` agree with
@@ -230,6 +233,10 @@ record whatever the rest of the cited list said.
   applies the rule only with agreeing given names on both sides (see Owner decisions).
 
 ### Known
+- Four undotted initials (`Gioia SMCL`) score 0.5 against `Gioia, Simone M.C.L.` in deduplication,
+  because `Walter van BEEK` is the same shape with a surname in capitals; whole references still merge
+  on title and year. `Food and Agriculture Organization of the United Nations` and `Food and Drug
+  Administration` are split in two, because `Gallup and Lumina Foundation` is two organisations.
 - One-letter surnames in deduplication (`R SK` vs `R Shakthi Kiran` vs `r s k`; 4 labelled missed
   merges) are unchanged: `parseName` cannot tell `R Shakthi Kiran` from `J Smith`.
 - A comma list of full names (`Smith, John, Jones, Kate`) is still split at every comma in
