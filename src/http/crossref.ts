@@ -1390,10 +1390,9 @@ function initialConflicts(words: readonly SectionWord[], titleAt: number, people
       } else {
         if (at > 0 && sameEntry(words, at - 1)) break;
         let k = j;
-        // Four initials right after the surname's comma ("Kerr, AAFS"; consult round 8), when no
-        // more initials follow them ("SMITH, BERG KH" names a second surname).
-        const fourAfterComma = (at2: number) => at2 === j && words[at2].after.trim() === ',' && /^\p{Lu}{4}$/u.test(words[at2 + 1].word) && !(at2 + 2 < words.length && IS_INITIAL.test(words[at2 + 2].word) && words[at2 + 1].after.trim() === '');
-        for (; k < words.length - 1 && (sameEntry(words, k) || fourAfterComma(k)) && IS_INITIAL4.test(words[k + 1].word); k++) initials.push(words[k + 1].word);
+        // Four capitals after the surname's comma are not read: "Kerr, AAFS" are initials but
+        // "Bibbins-Domingo, NEJM 2010" is a journal (v0.10.0 consult rounds 8-9).
+        for (; k < words.length - 1 && sameEntry(words, k) && IS_INITIAL4.test(words[k + 1].word); k++) initials.push(words[k + 1].word);
         if (k < words.length - 1 && words[k].after.trim() === '' && written(words[k + 1].word) && !NAME_SUFFIX.test(words[k + 1].word)) break;
       }
       if (initials.length === 0) break;

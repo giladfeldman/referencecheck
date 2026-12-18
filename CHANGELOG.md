@@ -127,11 +127,14 @@ record whatever the rest of the cited list said.
   BERG KH` the word `BERG` was taken for initials; four initials are now read only after a surname.
 
 ### Review fixes (consult round 8, real references)
-- **Four initials after a comma are read for the initial check.** `Kerr, AAFS` (US EPA HERO 1998)
-  against Norbert L. Kerr (10.1207/s15327957pspr0203_4) was `author: matched`; the conflict is now seen.
 - **The surname `Al` is read.** `Taşkın, Z. & Al, U.` (Umut Al, 10.1108/OIR-07-2018-0217) against
   Arzu Al (10.14782/ipsus.623254) was `author: matched`, because `al` was taken for "et al.".
 - **`UNICEF, WHO` is two authors** (a 2019 UNICEF-WHO estimate cited that way); it was one name.
+
+### Withdrawn in consult round 9 (real counter-example)
+- A round-8 rule read four capitals after a surname's comma as initials (`Kerr, AAFS`). It also read
+  the journal in `Bibbins-Domingo, NEJM 2010;362:590` as initials and rejected the right paper
+  (10.1056/NEJMoa0907355). Withdrawn; `Kerr, AAFS` is listed under Known.
 
 ### Withdrawn in consult round 7 (real counter-examples)
 - Two round-6 rules were taken out because each broke another real reference: four undotted
@@ -244,6 +247,9 @@ record whatever the rest of the cited list said.
   because `Walter van BEEK` is the same shape with a surname in capitals; whole references still merge
   on title and year. `Food and Agriculture Organization of the United Nations` and `Food and Drug
   Administration` are split in two, because `Gallup and Lumina Foundation` is two organisations.
+- Four capitals after a surname's comma are not read as initials, so `Kerr, AAFS` against Norbert L.
+  Kerr (10.1207/s15327957pspr0203_4) gives no initial conflict: `Bibbins-Domingo, NEJM` is the same
+  shape with a journal abbreviation.
 - One-letter surnames in deduplication (`R SK` vs `R Shakthi Kiran` vs `r s k`; 4 labelled missed
   merges) are unchanged: `parseName` cannot tell `R Shakthi Kiran` from `J Smith`.
 - A comma list of full names (`Smith, John, Jones, Kate`) is still split at every comma in

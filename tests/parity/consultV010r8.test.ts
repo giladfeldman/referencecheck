@@ -17,17 +17,17 @@ const look = async (ref: string, item: any) => {
   return o.result ?? o.rejected[0];
 };
 
-describe('four initials after a comma are read for the initial check', () => {
-  // Real: "Kerr, AAFS (1998)" in the US EPA HERO database (reference 1712150); record 10.1207/s15327957pspr0203_4 by Norbert L. Kerr.
-  const kerr = { score: 90, type: 'journal-article', DOI: '10.1207/s15327957pspr0203_4', title: ['HARKing: Hypothesizing After the Results are Known'], 'container-title': ['Personality and Social Psychology Review'], issued: date(1998, 8), published: date(1998, 8), author: [{ family: 'Kerr', given: 'Norbert L.' }] };
-  it('real: "Kerr, AAFS (1998). Sources of atmospheric aerosol ..." against Norbert L. Kerr: author not matched', async () => {
-    const c = await look('Kerr, AAFS (1998). Sources of atmospheric aerosol impacting the Serra do Mar sierra, in Cubatao, Brazil.', kerr);
-    expect(c?.authorCheck).not.toBe('matched');
-  });
-  it('control: "Kerr, NL (1998). HARKing ..." is accepted', async () => {
-    const c = await look('Kerr, NL (1998). HARKing: Hypothesizing after the results are known. Personality and Social Psychology Review, 2(3), 196-217.', kerr);
-    expect(c?.accepted ?? c?.doi).toBeTruthy();
+describe('a four-capital word after a comma is not read as initials (round 9 withdrew the round-8 rule)', () => {
+  // Real: "Bibbins-Domingo, NEJM 2010;362:590" (slide citation) for 10.1056/NEJMoa0907355. The round-8
+  // rule read NEJM as initials and rejected the right paper. "Kerr, AAFS" (EPA HERO 1712150) is left
+  // unread again: a known limit, logged as debt.
+  const nejm = { score: 90, type: 'journal-article', DOI: '10.1056/NEJMoa0907355', title: ['Projected Effect of Dietary Salt Reductions on Future Cardiovascular Disease'], 'container-title': ['New England Journal of Medicine'], 'short-container-title': ['N Engl J Med'], volume: '362', issue: '7', page: '590-599', issued: date(2010, 2, 18), published: date(2010, 2, 18), author: [{ family: 'Bibbins-Domingo', given: 'Kirsten' }, { family: 'Chertow', given: 'Glenn M.' }] };
+  it('real: "Bibbins-Domingo, NEJM 2010;362:590" has no initial conflict', async () => {
+    axiosGetMock.mockResolvedValue({ status: 200, data: { message: { items: [nejm] } } });
+    const o = await lib.findDOIFromReferenceDetailed('Bibbins-Domingo, NEJM 2010;362:590');
+    const c = o.result ?? o.rejected[0];
     expect(c?.authorCheck).toBe('matched');
+    expect((o.flags ?? []).map((f: any) => f.code)).not.toContain('author_initial_conflict');
   });
 });
 
