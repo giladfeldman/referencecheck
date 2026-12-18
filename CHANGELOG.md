@@ -114,6 +114,22 @@ record whatever the rest of the cited list said.
   score 1 too (`García, G.` for Gabriel García, 10.1039/c2dt12187e, and `García Márquez, G.`,
   10.22201/fpsi.20074778e.3.2.6.46095); title and year still decide whether two references merge.
 
+### Review fixes (consult round 6, real references)
+- **A surname that is a particle alone is read for the initial check.** `Le, T. T.` (Thanh Thao Le,
+  10.54517/esp.v9i3.2261) against Hao Van Le (10.52296/vje.2023.283) was `author: matched`; the
+  initial conflict is now seen when the record's family name is exactly that word (`Le`, `De`).
+- **Organisation acronyms take no initials.** `EC, IMF, OECD, UN and World Bank` was three authors
+  (`EC, IMF`, `OECD, UN`, `World Bank`); now five. `IMF, OECD, UN, and World Bank` is four. A closed
+  list of intergovernmental and public bodies' acronyms (`EC`, `IMF`, `OECD`, `UN`, `WHO`, ...) is
+  never followed by its own initials.
+- **Deduplication reads four undotted initials like the matcher.** `Gioia SMCL` against `Gioia,
+  Simone M.C.L.` and `Kerr AAFS` against `Kerr, Américo A.F.S.` (10.1016/j.atmosres.2010.08.016)
+  scored 0.5 in `compareAuthors`; now 1, as with three initials.
+- **"Food and Agriculture Organization of the United Nations" is one author.** One capitalised word,
+  then "and" and an organisation's name, at the start of the list is one organisation.
+- **Round 4 regression fixed:** four-capital words were read as initials everywhere, so in `VAN DER
+  BERG KH` the word `BERG` was taken for initials; four initials are now read only after a surname.
+
 ### Review fixes (consult round 5, real references)
 - **The Cyrillic initial rule reads abbreviated given names only.** Round 3 let `Smith, J.` agree with
   Ian Smith (10.1111/fcre.12553); now only a two-letter `Ia.`/`Ya.`/`Iu.` agrees with `Y`/`I`/`J`.

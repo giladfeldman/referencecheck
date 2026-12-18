@@ -1116,7 +1116,9 @@ interface SectionWord { word: string; after: string }
 function sectionWords(section: string): SectionWord[] {
   return [...section.matchAll(/([\p{L}'’-]+)([^\p{L}'’-]*)/gu)].map((m) => ({ word: m[1], after: m[2] }));
 }
-const IS_INITIAL = /^\p{Lu}(?:-?\p{Lu}){0,3}$/u;
+const IS_INITIAL = /^\p{Lu}(?:-?\p{Lu}){0,2}$/u;
+/** Up to four initials after a surname ("Martinez-Gomez HJMO"); a four-capital word elsewhere may be a surname in capitals ("BERG"). */
+const IS_INITIAL4 = /^\p{Lu}(?:-?\p{Lu}){0,3}$/u;
 
 /** Two neighbouring words are one author entry: no separator, a period after an initial ("J.
  *  Smith"), or a comma before initials ("Little, M."); "and" / "et al." and a period after a
@@ -1366,8 +1368,10 @@ function initialConflicts(words: readonly SectionWord[], titleAt: number, people
       // A name particle in capitals ("VAN DER BERG JH": DER) is part of the surname, never its
       // last word, and a run of particles alone is no surname.
       const particle = (w: string) => PARTICLES.has(foldForMatch(w));
-      if (particle(run[run.length - 1].word)) continue;
-      if (run.some((w, i) => [...w.word].length < 2 || /^(?:and|et|al)$/i.test(w.word) || (i > 0 && IS_INITIAL.test(w.word) && !particle(w.word)) || (givenFirst && !written(w.word)))) continue;
+      // A surname that is a particle alone ("Le", "De") counts when the record's family name is
+      // that word (Thanh Thao Le against Hao Van Le; v0.10.0 consult round 6).
+      if (particle(run[run.length - 1].word) && !(run.length === 1 && people.some((p) => foldForMatch(p.family) === foldForMatch(run[0].word)))) continue;
+      if (run.some((w, i) => [...w.word].length < 2 || /^(?:and|et|al)$/i.test(w.word) || (i > 0 && (IS_INITIAL.test(w.word) || (IS_INITIAL4.test(w.word) && written(run[i - 1].word))) && !particle(w.word)) || (givenFirst && !written(w.word)))) continue;
       if (run.slice(0, -1).some((w) => w.after.trim() !== '')) continue;
       const surname = run.map((w) => w.word).join(' ');
       const matched = people.filter((p) => surnamesMatch(surname, p.family) === true);
@@ -1383,7 +1387,7 @@ function initialConflicts(words: readonly SectionWord[], titleAt: number, people
       } else {
         if (at > 0 && sameEntry(words, at - 1)) break;
         let k = j;
-        for (; k < words.length - 1 && sameEntry(words, k) && IS_INITIAL.test(words[k + 1].word); k++) initials.push(words[k + 1].word);
+        for (; k < words.length - 1 && sameEntry(words, k) && IS_INITIAL4.test(words[k + 1].word); k++) initials.push(words[k + 1].word);
         if (k < words.length - 1 && words[k].after.trim() === '' && written(words[k + 1].word) && !NAME_SUFFIX.test(words[k + 1].word)) break;
       }
       if (initials.length === 0) break;

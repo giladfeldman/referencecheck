@@ -447,12 +447,15 @@ function withoutTrailingEtAl(text: string): string {
   return text.trim().replace(/,?\s*\bet\.?\s+al\b\.?$/i, '').trim();
 }
 
+/** Four undotted capitals ("SMCL"): initials only as the last word of a Vancouver name. */
+const FOUR_INITIALS = /^\p{Lu}{4}$/u;
+
 /** Initials and given names from the given-name tokens. */
-function givenParts(tokens: string[], caseless: boolean): { initials: string; given?: string } {
+function givenParts(tokens: string[], caseless: boolean, four = false): { initials: string; given?: string } {
   const items: string[] = [];
   let anyFull = false;
   for (const t of tokens) {
-    if (isInitialsToken(t, caseless)) {
+    if (isInitialsToken(t, caseless) || (four && FOUR_INITIALS.test(t))) {
       items.push(...[...foldForMatch(t).replace(/ /g, '')]);
     } else {
       const words = foldForMatch(t).split(' ').filter(Boolean);
@@ -473,9 +476,9 @@ export function parseName(raw: string): ParsedName {
   const original = typeof raw === 'string' ? raw : '';
   const text = withoutTrailingEtAl(original);
   const caseless = isCaseless(text);
-  const known = (surname: string, given: string[]): ParsedName => ({
+  const known = (surname: string, given: string[], four = false): ParsedName => ({
     surname: foldForMatch(surname),
-    ...givenParts(given, caseless),
+    ...givenParts(given, caseless, four),
     order: 'known',
     raw: original,
   });
@@ -508,8 +511,11 @@ export function parseName(raw: string): ParsedName {
   if (p === 1 && tokens.length === 2 && /^d$/i.test(tokens[0])) return known(tokens[1], [tokens[0]]);
   if (p === tokens.length - 1) return known(tokens.join(' '), []);
 
-  const flags = tokens.map((t) => isInitialsToken(t, caseless));
   const n = tokens.length;
+  // Four undotted capitals after a surname written in mixed case are initials ("Gioia SMCL",
+  // "Kerr AAFS"), as the matcher reads them (v0.10.0 consult rounds 3 and 6).
+  const four = !caseless && n >= 2 && FOUR_INITIALS.test(tokens[n - 1]) && /\p{Ll}/u.test(tokens[n - 2]);
+  const flags = tokens.map((t, i) => isInitialsToken(t, caseless) || (four && i === n - 1));
   // Leading particles are part of the surname, even a one-letter one ("o brien z" is
   // O'Brien Z. folded, not three unknown words: round 11).
   if (!flags[p] && flags[n - 1]) {
@@ -524,7 +530,7 @@ export function parseName(raw: string): ParsedName {
     if (periodInitial && !caseless && r - p >= 2 && tokens.slice(p + 1, r).every((t) => /^\p{Lu}\p{Ll}+(?:-\p{Lu}\p{Ll}+)?$/u.test(t))) {
       return known(tokens.slice(0, p + 1).join(' '), tokens.slice(p + 1));
     }
-    return known(tokens.slice(0, r).join(' '), tokens.slice(r));
+    return known(tokens.slice(0, r).join(' '), tokens.slice(r), four);
   }
   if (!flags[n - 1] && flags.some(Boolean)) {
     // Given names first: the surname is everything after the last initial
@@ -538,6 +544,13 @@ export function parseName(raw: string): ParsedName {
 function isEtAl(piece: string): boolean {
   return /^et\.?\s+al\b\.?$/i.test(piece.trim());
 }
+
+/**
+ * Acronyms of intergovernmental and public bodies. Written alone in an author list they are
+ * an organisation, so the capitals after them are the next author, not their initials
+ * ("EC, IMF, OECD, UN and World Bank" is five; v0.10.0 consult round 6).
+ */
+const ORG_ACRONYM = new Set(['EC', 'EU', 'IMF', 'OECD', 'UN', 'WHO', 'UNESCO', 'UNICEF', 'WFP', 'FAO', 'ILO', 'UNDP', 'UNEP', 'UNHCR', 'UNFPA', 'UNAIDS', 'UNCTAD', 'UNIDO', 'IFAD', 'WTO', 'IEA', 'IPCC', 'NASA', 'NOAA', 'CDC', 'NIH', 'NSF', 'ECB', 'ADB', 'AfDB', 'IDB', 'EBRD', 'EIB', 'IOM', 'WMO', 'ITU', 'UNODC', 'OHCHR', 'UNRWA', 'NICE']);
 
 /** A connector inside an organisation's name: "Department OF Health", "Centers FOR Disease Control". */
 const ORG_CONNECTOR = /^(?:of|for|on)$/;
@@ -595,7 +608,13 @@ function groupRuns(text: string): Array<{ text: string; group: boolean }> | null
     if (!piece) continue;
     const last = units[units.length - 1];
     const next = parts[k + 2]?.trim();
-    if (last && !sep.includes(';') && isOrgHead(last.text) && isOrgTail(piece, parts[k + 1]?.includes(',') ? next : undefined, sep, last.text)) {
+    // One capitalised word, then "and" and an organisation's name, opening the list is one
+    // organisation ("Food and Agriculture Organization of the United Nations"; consult round 6).
+    if (last && k === 2 && /^\s*and\s*$/iu.test(sep) && /^\p{Lu}\p{Ll}+$/u.test(last.text) && /^\p{Lu}/u.test(piece) && GROUP_WORD.test(piece)) {
+      last.text = `${last.text}${sep}${piece}`;
+      last.group = true;
+      found = true;
+    } else if (last && !sep.includes(';') && isOrgHead(last.text) && isOrgTail(piece, parts[k + 1]?.includes(',') ? next : undefined, sep, last.text)) {
       last.text = `${last.text}${sep}${piece}`;
       last.group = true;
       found = true;
@@ -651,7 +670,7 @@ function splitPeople(text: string): string[] {
       // Initials alone join only within their group either: "UNESCO, UNICEF, and WFP" is three
       // (WFP is no initials of UNICEF; consult round 5).
       const givenPart = (allInitials(piece) && out.length > groupStart) || (hasInitial(piece) && out.length > groupStart && prev !== undefined && !hasInitial(prev));
-      if (prev !== undefined && (isSuffix || (givenPart && !prev.includes(',')))) {
+      if (prev !== undefined && (isSuffix || (givenPart && !prev.includes(',') && !ORG_ACRONYM.has(prev)))) {
         out[out.length - 1] = `${prev}, ${piece}`;
       } else {
         out.push(piece);
