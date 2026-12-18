@@ -558,18 +558,21 @@ function isOrgHead(piece: string): boolean {
  * "Prevention", "Social Care"): one or two capitalised words written out (no initial), none
  * naming an organisation of its own ("National Research Council"), no connector, and not a surname
  * whose initials come next ("..., Smith, J."). After the word "and" up to four words ("Department of
- * Education and Early Childhood Development"), unless three or more end in a country ("Department of
- * Health and Public Health England" names two; consult round 3); after "&" or a comma three words are an organisation
+ * Education and Early Childhood Development"), unless three or more repeat a word of the head
+ * ("Department of Health and Public Health England" names two; consult rounds 3-4); after "&" or a comma three words are an organisation
  * of their own ("Department of Health and Social Care & Public Health England" names two; v0.10.0
  * consult rounds 1-2).
  */
-const NATION = /^(?:England|Scotland|Wales|Ireland|Britain|Kingdom|Canada|Australia|Zealand|America|States|Europe|Africa|India)$/u;
-
-function isOrgTail(piece: string, next: string | undefined, sep = ''): boolean {
+function isOrgTail(piece: string, next: string | undefined, sep = '', head?: string): boolean {
   const words = piece.split(/\s+/).filter(Boolean);
   if (words.length === 0 || words.length > (/^\s*and\s*$/iu.test(sep) ? 4 : 2)) return false;
-  // Three words or more ending in a country ("Public Health England") name a body of their own.
-  if (words.length >= 3 && NATION.test(words[words.length - 1])) return false;
+  // Three words or more that repeat a word of the organisation before them ("Department of Health
+  // and Public Health England") name a body of their own; "Department of Health and Social Services
+  // Northern Ireland" is one (consult rounds 3-4).
+  if (words.length >= 3 && head !== undefined) {
+    const own = new Set(head.split(/\s+/).filter((w) => /^\p{Lu}/u.test(w)));
+    if (words.some((w) => own.has(w))) return false;
+  }
   if (!words.every((w) => /^\p{Lu}\p{Ll}/u.test(w)) || GROUP_WORD.test(piece)) return false;
   return next === undefined || !tokensOf(next).every((t) => isInitialsToken(t, false));
 }
@@ -589,7 +592,7 @@ function groupRuns(text: string): Array<{ text: string; group: boolean }> | null
     if (!piece) continue;
     const last = units[units.length - 1];
     const next = parts[k + 2]?.trim();
-    if (last && !sep.includes(';') && isOrgHead(last.text) && isOrgTail(piece, parts[k + 1]?.includes(',') ? next : undefined, sep)) {
+    if (last && !sep.includes(';') && isOrgHead(last.text) && isOrgTail(piece, parts[k + 1]?.includes(',') ? next : undefined, sep, last.text)) {
       last.text = `${last.text}${sep}${piece}`;
       last.group = true;
       found = true;

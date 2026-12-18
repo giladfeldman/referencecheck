@@ -1116,7 +1116,7 @@ interface SectionWord { word: string; after: string }
 function sectionWords(section: string): SectionWord[] {
   return [...section.matchAll(/([\p{L}'’-]+)([^\p{L}'’-]*)/gu)].map((m) => ({ word: m[1], after: m[2] }));
 }
-const IS_INITIAL = /^\p{Lu}(?:-?\p{Lu}){0,2}$/u;
+const IS_INITIAL = /^\p{Lu}(?:-?\p{Lu}){0,3}$/u;
 
 /** Two neighbouring words are one author entry: no separator, a period after an initial ("J.
  *  Smith"), or a comma before initials ("Little, M."); "and" / "et al." and a period after a
@@ -1455,7 +1455,9 @@ function citedList(section: string): string[] {
   const v = vancouverReading(section);
   const names = v.alternative === null && v.surnames.length >= 2 ? v.surnames : [...section.matchAll(APA_PAIR)].map((m) => m[1]);
   const out: string[] = [];
-  for (const n of names) if (!isGroupName(n) && !out.some((o) => foldForMatch(o) === foldForMatch(n))) out.push(n);
+  // Each entry is a person: two persons may share a surname ("Chen L, Chen P, Lin Z", 10.1109/ACCESS.2020.2988510;
+  // consult round 4, d-126965).
+  for (const n of names) if (!isGroupName(n)) out.push(n);
   return out.length >= 3 ? out : [];
 }
 

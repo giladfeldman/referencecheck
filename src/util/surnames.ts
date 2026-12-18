@@ -25,7 +25,7 @@ const PARTICLE_SET = new Set<string>(NAME_PARTICLES);
  * Collaboration", "Research Group"), not a person. Shared by the DOI matcher and the author
  * list splitter.
  */
-export const GROUP_WORD = /\b(?:Organi[sz]ation|Association|Society|Committee|Consortium|Institute|Council|Collaboration|Group|Team|Network|Agency|Department|Ministry|Office|Foundation|Cent(?:er|re)|University|Commission|Board|Panel|Initiative|Project|Bureau|Federation|Union|Alliance|Authority)\b/u;
+export const GROUP_WORD = /\b(?:Organi[sz]ation|Association|Society|Committee|Consortium|Institute|Council|Collaboration|Collaborators|Trialists|Investigators|Group|Team|Network|Agency|Department|Ministry|Office|Foundation|Cent(?:er|re)|University|Commission|Board|Panel|Initiative|Project|Bureau|Federation|Union|Alliance|Authority)\b/u;
 
 /** The script a name is written in, from its first letter. */
 export type NameScript = 'latin' | 'cyrillic' | 'greek' | 'other' | 'none';

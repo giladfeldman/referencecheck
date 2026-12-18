@@ -114,6 +114,24 @@ record whatever the rest of the cited list said.
   score 1 too (`García, G.` for Gabriel García, 10.1039/c2dt12187e, and `García Márquez, G.`,
   10.22201/fpsi.20074778e.3.2.6.46095); title and year still decide whether two references merge.
 
+### Review fixes (consult round 4, real references)
+- **Collective bylines are group authors.** `GBD 2019 Diseases and Injuries Collaborators`
+  (10.1016/S0140-6736(20)30925-9), `GBD 2016 Neurology Collaborators` (10.1016/S1474-4422(18)30499-X)
+  and `Cholesterol Treatment Trialists, Collaboration` (10.1016/S0140-6736(18)31942-1) were read as
+  persons (`GBD`) and the right records, which list the members, rejected; `Collaborators`,
+  `Trialists` and `Investigators` are now group words.
+- **Compare-back counts two cited persons with one surname (d-126965).** `Chen L, Chen P, Lin Z`
+  (10.1109/ACCESS.2020.2988510) was read as two names, so the three-person compare-back did not run;
+  13 references in the real-pair replay had this shape.
+- **Initial conflicts are read for four initials.** `Martinez-Gomez HJMO` against N. Cecilia
+  Martinez-Gomez (10.1007/s00775-020-01752-9) is now named in the `Initial mismatch:` reason.
+- **Organisations after "and".** Round 3's country rule split `Department of Health and Social
+  Services Northern Ireland`; now three words or more that repeat a word of the organisation before
+  them name a body of their own (`Department of Health and Public Health England` → 2), others join.
+- Refuted: `Tian Xia, S. C. & Tao, S.` (10.1080/09500340.2019.1609614, by Tian Xia, Shubo Cheng and
+  Shaohua Tao) is rejected with `Initial mismatch:`; the citation as published gives Tian Xia the
+  initials S. C. and drops Cheng, so it is a wrong citation, which the owner's rule rejects.
+
 ### Review fixes (consult round 3, real references)
 - **A romanised Cyrillic `Ya`/`Ia`/`Ja` is one initial.** `Sinai, Y.G.` for 10.1016/0021-8928(62)90149-1
   (deposited `Sinai, Ia.G.`) was rejected with `Initial mismatch:`; now accepted.
@@ -124,8 +142,7 @@ record whatever the rest of the cited list said.
   before 0.10.0 are now accepted (`Aguiar VM de C`, `Richard E da C`, `Khyrul WAKM`, ...); with
   the group fix the replay rejects 119 (115 at 0.9.x's reading, plus the 14 initial differences,
   minus these 10).
-- **An organisation of three words or more ending in a country is its own author.** `Department of
-  Health and Public Health England` was one author after round 2; now two.
+- **`Department of Health and Public Health England` is two authors** (one after round 2).
 - **Hyphen- and slash-joined surnames in deduplication follow the matcher.** Round 2 kept
   `Andrews, J.` and `Andrews-Hanna, J.` apart; the DOI matcher accepts `Andrews J` for a record by
   Andrews-Hanna, and `normalizeAuthorName` removes the hyphen before deduplication sees it, so the
