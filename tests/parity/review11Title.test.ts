@@ -44,7 +44,9 @@ const REPLACEMENT: Rec = { title: 'Instrumental Variables Analysis and Mendelian
 
 describe('review 11: the reference title is compared back with the record title', () => {
   it.each([
-    ['words before the record title (a different work)', 'Moodie, L. (2024). Instrumental Variables Analysis and Mendelian Randomization for Causal Inference. The Journal of Infectious Diseases.', COMMENTARY],
+    // Owner decision 2026-12-18 (d-84296a): "Moodie, L." would now be rejected for its initial,
+    // so the row cites E. Moodie and still tests the title compare back.
+    ['words before the record title (a different work)', 'Moodie, E. (2024). Instrumental Variables Analysis and Mendelian Randomization for Causal Inference. The Journal of Infectious Diseases.', COMMENTARY],
     ['words before, APA', 'Gilovich, T., & Medvec, V. H. (1994). The temporal pattern to the experience of regret. Journal of Personality and Social Psychology, 67(3), 357-365.', { title: 'The experience of regret: What, when, and why.', authors: [['Gilovich', 'Thomas'], ['Medvec', 'Victoria Husted']], year: 1995 } as Rec],
     ['a longer title around it', 'Okafor, Z. (2014). Field evidence on social norms and organizational behavior in rural cooperatives. J Sleep Res.', { title: 'Social norms and organizational behavior', authors: [['Okafor', 'Zara']], year: 2014 } as Rec],
     ['a part number the record does not have', 'McCullough, M. E., Rachal, K. C., & Sandage, S. J. (1998). Interpersonal forgiving in close relationships: II. Theoretical elaboration and measurement. Journal of Personality and Social Psychology.', { title: 'Interpersonal forgiving in close relationships.', authors: [['McCullough', 'Michael E.']], year: 1997 } as Rec],
@@ -56,7 +58,9 @@ describe('review 11: the reference title is compared back with the record title'
   });
 
   it.each([
-    ['the cited work itself', 'Moodie, L. (2024). Instrumental Variables Analysis and Mendelian Randomization for Causal Inference. The Journal of Infectious Diseases.', REPLACEMENT],
+    // Owner decision 2026-12-18 (d-84296a): a conflicting first initial rejects, so the cited
+    // initial is the record author's (E. E. M. Moodie); the row tests the title compare back.
+    ['the cited work itself', 'Moodie, E. (2024). Instrumental Variables Analysis and Mendelian Randomization for Causal Inference. The Journal of Infectious Diseases.', REPLACEMENT],
     ['the same part', 'Moodie, E. E. M., & le Cessie, S. (2024). Commentary: Mendelian Randomization for Causal Inference. Part II. The Journal of Infectious Diseases.', { ...COMMENTARY, title: 'Commentary: Mendelian Randomization for Causal Inference. Part II' }],
     ['a subtitle the record lacks', 'Salerno, K. E. Radiation therapy for soft tissue sarcoma: Indications, timing, benefits, and consequences. Surg. Clin. N. Am. 102(4), 567-582 (2022).', { title: 'Radiation Therapy for Soft Tissue Sarcoma', authors: [['Salerno', 'Kilian E.']], year: 2022 } as Rec],
     ['a bracketed note', 'Scheel, A. M., Schijen, M., & Lakens, D. (2020). An excess of positive results: Comparing the standard Psychology literature with Registered Reports [Preprint].', { title: 'An excess of positive results: Comparing the standard Psychology literature with Registered Reports', authors: [['Scheel', 'Anne M.']], year: 2021 } as Rec],

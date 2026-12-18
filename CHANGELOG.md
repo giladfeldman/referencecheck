@@ -13,10 +13,13 @@ record whatever the rest of the cited list said.
   `authorCheck: 'mismatched'` (before: `matched` on that one shared surname). A name two letters
   off (`Jonse`/`Jones`), a person deposited with given and family swapped, and a name in a script
   that cannot be compared count as present. Two-author references and records listing one person are
-  not compared back. **Not changed:** a shared surname whose cited initials conflict with the
-  record's given name still matches; rounds 11 and 17 and the 0.2.x parity set accept such records
-  (`Moodie, L.` for Erica E. M. Moodie). **What a consumer may see:** fewer DOIs where Crossref's
-  same-title record is by a different team that shares one surname.
+  not compared back. Each record person confirms at most one cited person, and a name two letters
+  off counts only on a record person no cited name matches exactly (d-67c771: `Sinha` counted on
+  the record's one Singh, so `Singh S, Roy D, Sinha K, Parveen S, Sharma G, Joshi G (2020)` was
+  given 10.1177/0973134220200311, by Nitika Singh, Gupta and Kar, instead of
+  10.1016/j.psychres.2020.113429; the one wrong accept among 47 real same-surname candidates).
+  Conflicting initials: see "Owner decisions" below. **What a consumer may see:** fewer DOIs where
+  Crossref's same-title record is by a different team that shares one surname.
 - **Group authors are compared (DOI matcher).** A reference whose author is a group (`Open Science
   Collaboration.`, `World Health Organization.`, `CMS Collaboration, A. M. Sirunyan et. al.`,
   `A. M. Sirunyan et al. [CMS]`) against a record listing that group as `author.name` now gets
@@ -59,21 +62,68 @@ record whatever the rest of the cited list said.
   (surname `garcia`, round 11); deduplication now also tries the two-word surname, at most 0.75:
   against `Garcia Marquez, Gabriel` or `Gabriel Garcia Marquez` 0.75 (was 0).
 
+### Owner decisions (2026-12-18)
+- **A conflicting first initial rejects (DOI matcher, d-84296a; owner: "Reject any conflict").**
+  Before, a shared surname matched whatever the cited initial (`Smith, J. A.`, `Smith JA` and
+  `J. A. Smith` were accepted for a record by Karen Smith, while `John Smith` was rejected). Now a
+  cited first initial that is not the first letter of any given name of the record person(s) of
+  that surname gets `authorCheck: 'mismatched'` and a reason starting `Initial mismatch:`. A middle
+  name counts (`Sinclair J` vs I. J. Sinclair matches), each part of a hyphenated given name counts,
+  letters are folded (`Novak, S.` = Šárka) and compared across scripts by loose romanisation; a record
+  person with no given name decides nothing; written-out given names (`Smith, John`) are not read by
+  this rule. Evidence: in 3,836 real reference/record pairs, 11 had a different first initial, 7 of
+  them the right paper (0.18%); under this rule 5 of those 7 are now rejected (Tsvetkov, Yang, Kato,
+  Nyíri, Reichenbach; Sinclair keeps its match on his second initial, Ott was already rejected for
+  the year). Of 47 real same-surname, other-initial wrong candidates, the 1 accepted (Singh) is now
+  rejected. **What a consumer sees:** for a likely typo ("if it's a typo, should be flagged"), when
+  the initial is the only failing check, `findDOIFromReferenceDetailed` returns a new optional
+  `flags` entry `{ code: 'author_initial_conflict', detail, doi, author: { surname, citedInitial,
+  recordGiven } }`; the candidate is in `rejected`. Three tests that accepted a conflicting initial
+  only as a side check now give the stand-in record the cited initial (rounds 11 and 17, the 0.2.x
+  year parity set), and the test helper that gives a synthetic record its cited author's given name
+  now finds that author when the record writes the family another way (`VanDyke`/`Van Dyke`,
+  `Mueller`/`Müller`, `Иванов`/`Ivanov`, `Smith-Jones` for `Smith`); before it gave such a record
+  the placeholder `Q.`. The labelled report is unchanged (0 rows differ).
+- **Comma-only author lists are flagged (DOI matcher, d-8b663f; owner: "should be flagged as an
+  issue").** An author section of three or more comma-separated single capitalised words with no
+  initial (`Smith, John, Jones, Kate`, `Smith, Jones, Brown, Lee`) cannot tell surnames from given
+  names: the author check is now `not_comparable` (title and year decide) and the outcome carries
+  `flags: [{ code: 'ambiguous_author_list', ... }]`. Before, it matched on one shared surname
+  (`Smith, John, Jones, Kate` accepted a record by Zoe Smith and Liam Brown) or rejected the right
+  record (`Smith, Jones, Brown, Lee` read as two persons). Evidence: none of 10 style-guide entries
+  across 8 styles produces either shape, and none of 4,122 real references has it. MLA `Smith, John,
+  and Kate Jones` (9 real references) and `Smith, J., Jones, K.` are unchanged.
+- **`S. R.`, a one-letter surname or two initials (d-9cb5d6): no change** (owner decision).
+- **Deduplication follows the matcher on two-word surnames (d-86f43a; owner: "Dedup follows the
+  matcher").** One word of a two-word (Spanish, Portuguese) surname with given names or initials
+  that agree on both sides is the same author: `compareAuthors(['García D.'], ['García Dauder,
+  D.'])`, `Vedor J. E.` / `Ereiras Vedor, J. E.`, `Ruiz, M.` / `Hernández Ruiz, M.` are 1 and such
+  pairs merge at the README weights (before, they were kept apart; `Ruiz` / `Hernández Ruiz` was
+  measured at similarity 0.600). A particle is not such a word; a missing or
+  conflicting given name keeps them apart, so the owner-labelled `Maria Garcia` / `Mario Garcia`,
+  `Wang Li` / `Wang Lin`, `John Smith` / `Jon Smith`, `Anna Mueller` / `Anne Mueller` stay different.
+  Evidence: 15 of 37 real space-separated double surnames (41%) were cited with one of the two
+  words; the matcher accepted 14 of them. The labelled report is unchanged (0 rows differ).
+
 ### Measured, not changed
 - **Title word stems on long titles (d-1721e0).** Turning the stems off changes one labelled verdict
   of 1093 DOI rows, a right accept of a nine-word title written `hepatiti` for `hepatitis`, which it
   turns into a wrong reject; no labelled verdict is wrong because of a stem. Stems stay on for every
   title length.
-- **`sameSurname` vs the DOI matcher (d-86f43a).** The matcher also accepts a surname that is a
-  whole word of the other (`Ruiz` / `Hernandez Ruiz`, kept for 0.2.x parity); giving
-  `sameSurname` the same rule made 4 owner-labelled deduplication pairs merge (`Maria Garcia` /
-  `Mario Garcia`: the whole name read as a surname held `Garcia`), so the two stay different.
+- **`sameSurname` vs the DOI matcher (d-86f43a).** Giving `sameSurname` itself the matcher's
+  whole-word rule made 4 owner-labelled deduplication pairs merge (`Maria Garcia` / `Mario Garcia`:
+  the whole name read as a surname held `Garcia`), so `sameSurname` is unchanged; deduplication
+  applies the rule only with agreeing given names on both sides (see Owner decisions).
 
 ### Known
 - One-letter surnames in deduplication (`R SK` vs `R Shakthi Kiran` vs `r s k`; 4 labelled missed
   merges) are unchanged: `parseName` cannot tell `R Shakthi Kiran` from `J Smith`.
-- A comma list of full names (`Smith, John, Jones, Kate`) is still split at every comma: it cannot
-  be told from a list of four surnames (`Smith, Jones, Brown, Lee`).
+- A comma list of full names (`Smith, John, Jones, Kate`) is still split at every comma in
+  deduplication: it cannot be told from a list of four surnames (`Smith, Jones, Brown, Lee`). The DOI
+  matcher flags it (see Owner decisions).
+- `Smith, John` and `John Smith` against Karen Smith still differ (accepted and rejected): the
+  initials rule reads initials only, and a written-out given name after a comma cannot be told from
+  a second surname.
 
 ## 0.9.0 — 2026-12-17
 

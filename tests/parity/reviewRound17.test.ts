@@ -58,7 +58,10 @@ describe('a record of the cited author is still accepted', () => {
     [`J. Michael Smith (2014). ${SD}. J Sleep Res.`, [['Smith', 'John Michael']]],
     [`Michael Smith (2014). ${SD}. J Sleep Res.`, [['Smith', 'J. Michael']]],
     [`Mark Little (2014). ${SD}. J Sleep Res.`, [['Little', undefined]]],
-    [`Smith, J. A. (2014). ${SD}. J Sleep Res.`, [['Smith', 'Karen']]],
+    // Owner decision 2026-12-18 (d-84296a, "reject any conflict"): this control pinned that the
+    // round-17 veto does not reach "Surname, I." entries; a conflicting initial now rejects
+    // (tests/parity/ownerNames1218.test.ts), so the record's given name carries the cited initial.
+    [`Smith, J. A. (2014). ${SD}. J Sleep Res.`, [['Smith', 'Jane']]],
   ] as Array<[string, Array<[string, string | undefined]>]>)('%j', async (text, people) => {
     expect(await accepts(text, people)).toBe(true);
   });

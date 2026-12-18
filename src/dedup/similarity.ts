@@ -112,12 +112,24 @@ function readingScore(a: Reading, b: Reading): number {
     if (given === 'compatible' || given === 'both_absent') return 1.0;
     return given === 'one_absent' ? 0.75 : 0.5;
   }
+  // One word of a two-word surname, with given names that agree on both sides ("García D." /
+  // "García Dauder, D.", "Ruiz, M." / "Hernández Ruiz, M."): the same author, as the DOI matcher
+  // reads it (owner decision 2026-12-18, d-86f43a: "dedup follows the matcher"). Given names
+  // missing on a side or conflicting keep the two apart.
+  if (!cross && given === 'compatible' && (wordOfSurname(a.surname, b.surname) || wordOfSurname(b.surname, a.surname))) return 1.0;
   if (!cross && given !== 'conflict') {
     const ka = surnameKey(a.surname);
     const kb = surnameKey(b.surname);
     if (ka.length >= 5 && kb.length >= 5 && ratio(ka, kb) >= 0.85 && !oneTrailingLetter(ka, kb)) return 0.75;
   }
   return 0;
+}
+
+/** `single` (one word, two letters or more, not a particle) is a whole word of the surname `multi` of two words or more. */
+function wordOfSurname(single: string, multi: string): boolean {
+  const s = foldForMatch(single).split(' ').filter(Boolean);
+  const m = foldForMatch(multi).split(' ').filter(Boolean);
+  return s.length === 1 && s[0].length >= 2 && !isParticle(s[0]) && m.length >= 2 && m.includes(s[0]);
 }
 
 /**
@@ -151,6 +163,7 @@ function ratio(a: string, b: string): number {
  * |---|---|
  * | written identically after folding | 1.0 |
  * | surname equal, given names compatible (J / JA / John) or absent on both sides | 1.0 |
+ * | one word of a two-word surname, given names compatible and present on both sides ("Ruiz, M." / "Hernández Ruiz, M."; owner decision 2026-12-18) | 1.0 |
  * | surname equal, one side has no given name | 0.75 |
  * | order unknown on a side, and one reading is compatible ("Wang Wei" / "Wei, W.") | 0.75 (never more) |
  * | surname equal, a given name or initial conflicts (J / K, John / Jane) | 0.5 |

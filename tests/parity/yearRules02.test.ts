@@ -76,15 +76,18 @@ describe('the DOI matcher accepts all 0.2.x accepted, and differs only on the li
     axiosPostMock.mockReset();
     axiosPostMock.mockRejectedValue(new Error('simple text query unavailable'));
   });
-  const item = (year: number) => ({
+  // Owner decision 2026-12-18 (d-84296a): a cited first initial that is no given initial of the
+  // record's author rejects. The stand-in record's given name is a placeholder, so it carries
+  // the cited initial ("Smith, I." for Kant's reprint, "J." for the rest): the rows pin years.
+  const item = (year: number, given = 'J.') => ({
     // No title: these references name other works, and 0.3.0's title check (not a year rule)
     // would reject the candidate; without a title it is not_comparable and only the year decides.
-    DOI: '10.1000/found', score: 90, title: [], author: [{ family: 'Smith', given: 'J.' }],
+    DOI: '10.1000/found', score: 90, title: [], author: [{ family: 'Smith', given }],
     published: { 'date-parts': [[year, 1, 1]] },
   });
   it.each(REFS)('%j', async (text) => {
     for (const crossrefYear of [2015, 2011, 2020, 1859, 1998]) {
-      axiosGetMock.mockResolvedValue({ status: 200, data: { message: { items: [item(crossrefYear)] } } });
+      axiosGetMock.mockResolvedValue({ status: 200, data: { message: { items: [item(crossrefYear, /^Smith, I\./.test(text) ? 'I.' : 'J.')] } } });
       const got = (await lib.findDOIFromReference(text))?.doi === '10.1000/found';
       const y = year02(text);
       const want = y === null || Math.abs(y - crossrefYear) <= 1 || DIFFERS.has(`${crossrefYear} | ${text}`);

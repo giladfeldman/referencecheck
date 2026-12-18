@@ -198,9 +198,29 @@ rejected if any check is `mismatched`, in this order:
   back (0.10.0):** when the reference lists three or more persons in a Vancouver or `Surname, I.`
   list and at most one of them is among the record's two or more persons, the check is
   `mismatched` whatever surname they share (a name two letters off, `Jonse`/`Jones`, a person
-  deposited given and family swapped, and a name in another script count as present). A shared
-  surname whose cited initials conflict with the record's given name still matches (rounds 11
-  and 17: `Moodie, L.` for Erica E. M. Moodie). A Vancouver list is used alone
+  deposited given and family swapped, and a name in another script count as present). Each record
+  person confirms at most one cited person, and a name two letters off counts only on a record
+  person no cited name matches exactly (0.10.0: `Singh S, Roy D, Sinha K` against a record by
+  Singh, Gupta and Kar is `mismatched`; `Sinha` no longer counts on the one Singh).
+  **Initials (owner decision 2026-12-18):** a cited first initial that is not the first letter of
+  any given name of the record person(s) of that surname is `mismatched`, and the reason starts
+  `Initial mismatch:` (`Smith, J. A.`, `Smith JA` or `J. A. Smith` against Karen Smith; `Nyíri KJC`
+  against J. C. Nyiri). Each part of a hyphenated given name counts (`Jean-Paul` gives J and P), a
+  middle name counts (`Sinclair J` against I. J. Sinclair matches), letters are compared after
+  `foldForMatch` (`Novak, S.` = Šárka), and across scripts by loose romanisation (`Ivanov, I.` =
+  Иван). The initials are read only where the entry's order is not ambiguous: family first with
+  initials after (`Smith, J. A.`, `Smith JA`, not `Smith J Sleep ...`) or, in a list opening with
+  an initial, initials before the surname (`J. A. Smith, K. Jones`). A record person with no given
+  name, or one in a script that cannot be compared, decides nothing; written-out given names
+  (`Smith, John`, `John Smith`) are left to the rules above. Until 0.10.0 a shared surname with a
+  conflicting initial matched (rounds 11 and 17: `Moodie, L.` for Erica E. M. Moodie). When the
+  initial is the only thing that fails, the search outcome carries an `author_initial_conflict`
+  flag (see `DoiSearchFlag`). **Comma-only lists (owner decision 2026-12-18):** an author section of
+  three or more comma-separated single capitalised words with no initial (`Smith, John, Jones,
+  Kate`, `Smith, Jones, Brown, Lee`, `Smith, Jones, Brown, & Lee`; read up to the first bracket,
+  period, colon, semicolon or year)
+  cannot tell surnames from given names: the author check is `not_comparable` and the outcome is
+  flagged `ambiguous_author_list`; MLA `Smith, John, and Kate Jones` is not of this shape. A Vancouver list is used alone
   when one is read; one entry of a surname and one initial is not Vancouver when the text after
   it continues a name (`Michael J. LaCour`). No surname is read from a reference that starts
   with its title (also when the title holds `and`: a reference opening with the first three
@@ -323,12 +343,20 @@ interface DoiSearchOutcome {
   errors: string[];                   // per-stage errors, in order
   notComparable: { author: number; year: number; title: number }; // checked candidates (accepted or rejected), per check that was not_comparable
   otherSubEntries?: string[]; // grouped reference "(a) ...; (b) ...": the text of each later sub-entry, not looked up (0.9.0)
+  flags?: DoiSearchFlag[];    // issues with the reference to report (0.10.0); present only when there is one; never changes status or result
+}
+
+interface DoiSearchFlag {
+  code: 'author_initial_conflict' | 'ambiguous_author_list';
+  detail: string;                     // a sentence for a report
+  doi?: string;                       // author_initial_conflict: the candidate rejected
+  author?: { surname: string; citedInitial: string; recordGiven: string }; // author_initial_conflict
 }
 
 interface RejectedDoiCandidate {
   doi: string;
   stage: 'search';                    // the only stage since 0.5.0 (Simple Text Query removed)
-  reason: string;                     // "Year mismatch: ...", "Author mismatch: ...", "Title mismatch: ...", "DOI did not validate: ..."
+  reason: string;                     // "Year mismatch: ...", "Author mismatch: ...", "Initial mismatch: ...", "Title mismatch: ...", "DOI did not validate: ..."
   authorCheck?: DoiMatchCheck;        // the three checks; absent for "DOI did not validate"
   yearCheck?: DoiMatchCheck;
   titleCheck?: DoiMatchCheck;
@@ -336,6 +364,15 @@ interface RejectedDoiCandidate {
 ```
 
 `lookup_failed` means the search never got an answer: it is not evidence that no DOI exists.
+
+`flags` (owner decisions 2026-12-18) lists issues a report may show. `author_initial_conflict`: a
+candidate that passed every other check (year, title, notice, version; surnames agree) was
+rejected only because a cited first initial is no given initial of the record's author of that
+surname (`Smith, J. A.` against Karen Smith): likely a typo in the reference. One flag per
+conflicting author per candidate; the candidate is in `rejected` with a reason starting
+`Initial mismatch:`. `ambiguous_author_list`: the reference's author section is a comma-only list
+of three or more single words with no initials, so the authors were not compared and
+title and year decided; set even when the search finds no candidate.
 
 ## Shared input readers
 
@@ -910,7 +947,7 @@ All local; no network.
 | Export | Returns |
 |---|---|
 | `calculateSimilarity(ref1, ref2, config)` | 1 when both references carry the same well-formed DOI (`doiRelation` is `'same'`); otherwise `authorWeighting × authors + titleWeighting × title + (1 − both) × year`, from `normalized_authors`, `normalized_title`, `normalized_year`, capped just under `config.threshold` (0.85 when not set) when both carry different well-formed DOIs (`'different'`), so the pair alone does not merge a preprint and its published version, or Part I and Part II with their own DOIs. The same cap applies (0.9.0) when the two `normalized_title`s name different parts of a series ("Part I"/"Part II", "Part 1"/"Part 2", "Part A"/"Part B"; "Part XII"/"Part 12" are one part; a letter part and a numbered part are two; the part word may also be German `Teil`, French `Partie`, Spanish/Italian/Portuguese `Parte`, Dutch `Deel`, Norwegian/Swedish/Danish `Del`, Polish `Część` or Russian `Часть`), or when one is a notice and the other is not (`isNoticeTitle`, or, for a title whose punctuation was stripped, a notice word such as `corrigendum`, `erratum to`, `retraction notice to` or `expression of concern`, or one of the non-English notice names below, followed by exactly the other title). A caller that compares with a lower threshold than the config's can still join them. DOIs compare after `cleanDoiInput`, lower-cased, without a query or fragment, a page ending (`PAGE_ENDING`: `/full`, `/fulltext`, `/pdf`, `/epdf`, `/abstract`, `.pdf`; `/fulltext` and `.pdf` from 0.6.0) or a trailing slash, or a version ending under a registrant with a `version` rule in `DOI_REGISTRANTS` (`doiWithoutVersion`; under any other prefix `.v1` and `.v2` are two works). Only `doi` is compared, or, when `doi` is empty, a doi.org or dx.doi.org link in `url` (0.9.0; a publisher page in `url` is not read), never `suggested_doi`: a suggestion is a DOI the tool proposed, and a wrong one must not force two references into one. **Owner decision (round 11): versions of one preprint are one work**; a preprint and its published version (different DOIs) stay two. **Owner decision (round 11): the same DOI on contradicting metadata is not forced to 1** (`'same-contradicted'`, below): the weighted score decides |
-| `compareAuthors(authors1, authors2)` | 0–1, symmetric; each argument a string or a string array, split with `splitAuthorList`, each name read by `parseName`; the best-scoring match per author, averaged both ways; 0.5 when both are empty, 0 when one is. Two names score by level: **1** identical after folding, or the same surname with compatible given names (initials agreeing with each other or with full names: `Smith, J. A.` = `J. A. Smith` = `Smith JA` = `Smith, John A.`) or none on either side; **0.75** the same surname with a given name on one side only (`Smith` vs `Smith, K.`), a name in no shown order of which one reading is compatible (`Wang Wei` vs `Wei, W.`; `John Smith` vs `Smith, J.`), or a near surname (both at least five letters, similarity at least 0.85, given names not conflicting: `Papadopoulos`/`Papadopoulou`); **0.5** the same surname with conflicting given names (`Smith, J.` vs `Smith, K.`; `John Smith` vs `Jane Smith`), never merged at the README weights; **0** otherwise (`Li` vs `Lu`). Surnames compare with spaces removed and also without leading particles (`van der Berg` = `Berg`); a Cyrillic or Greek surname and a Latin one compare by loose romanisation, a feminine ending not counted (`Иванов` = `Ivanova`). Two keys that differ only by one letter added at the end (`obrien` / `obrienz`, `wangli` / `wanglin`) are not near surnames, and a reading with equal surnames wins over a near-surname reading, so given names one letter apart (`Maria Garcia` / `Mario Garcia`, `Wang Li` / `Wang Lin`, `John Smith` / `Jon Smith`) are the same surname with conflicting given names, 0.5. Name particles include `d`, so `d angelo n` is surname `d angelo` (an apostrophe folded to a space); a separate `d` before one word alone is an initial (`D Smith` = `Smith, D.`: 1, from 0.10.0), and the folded `d angelo` also has its particle reading, at most 0.75. `Smith John A.` (capitalised given words before period-marked initials) is surname Smith, initials JA; from 0.10.0 such a name (`Garcia Marquez G.`) also has a reading with the two words as surname, scored at most 0.75 (`Garcia Marquez G.` vs `Garcia Marquez, Gabriel`: 0.75, was 0). A known two-word surname with initials and no comma (`Garcia Marquez G`) also has a reading with the first word as surname, scored at most 0.75. The Cyrillic/Greek comparison needs the vowels too from 0.10.0 (`Мартин, А.` vs `Morton, A.`: 0, was 1). **Owner decision (round 11): a list that names only the first author or authors merges with the full list.** When one list is a prefix of the other (after dropping `et al.`) and every positional pair scores at least 0.75, the score is the mean of those pairs, and `compareAuthors` returns the larger of that and the symmetric average (`["Parkevich, E. V.", "et al."]` vs the three-author list: 1; `["Medvedev, M. A."]`, the third author alone: 0.67) |
+| `compareAuthors(authors1, authors2)` | 0–1, symmetric; each argument a string or a string array, split with `splitAuthorList`, each name read by `parseName`; the best-scoring match per author, averaged both ways; 0.5 when both are empty, 0 when one is. Two names score by level: **1** identical after folding, or the same surname with compatible given names (initials agreeing with each other or with full names: `Smith, J. A.` = `J. A. Smith` = `Smith JA` = `Smith, John A.`) or none on either side; **0.75** the same surname with a given name on one side only (`Smith` vs `Smith, K.`), a name in no shown order of which one reading is compatible (`Wang Wei` vs `Wei, W.`; `John Smith` vs `Smith, J.`), or a near surname (both at least five letters, similarity at least 0.85, given names not conflicting: `Papadopoulos`/`Papadopoulou`); **1** also (owner decision 2026-12-18, the DOI matcher's reading) one word of a two-word surname with compatible given names on both sides (`García D.` vs `García Dauder, D.`, `Ruiz, M.` vs `Hernández Ruiz, M.`; a particle is not such a word, and a missing or conflicting given name keeps them apart: `Ruiz, M.` vs `Hernández Ruiz, K.`); **0.5** the same surname with conflicting given names (`Smith, J.` vs `Smith, K.`; `John Smith` vs `Jane Smith`), never merged at the README weights; **0** otherwise (`Li` vs `Lu`). Surnames compare with spaces removed and also without leading particles (`van der Berg` = `Berg`); a Cyrillic or Greek surname and a Latin one compare by loose romanisation, a feminine ending not counted (`Иванов` = `Ivanova`). Two keys that differ only by one letter added at the end (`obrien` / `obrienz`, `wangli` / `wanglin`) are not near surnames, and a reading with equal surnames wins over a near-surname reading, so given names one letter apart (`Maria Garcia` / `Mario Garcia`, `Wang Li` / `Wang Lin`, `John Smith` / `Jon Smith`) are the same surname with conflicting given names, 0.5. Name particles include `d`, so `d angelo n` is surname `d angelo` (an apostrophe folded to a space); a separate `d` before one word alone is an initial (`D Smith` = `Smith, D.`: 1, from 0.10.0), and the folded `d angelo` also has its particle reading, at most 0.75. `Smith John A.` (capitalised given words before period-marked initials) is surname Smith, initials JA; from 0.10.0 such a name (`Garcia Marquez G.`) also has a reading with the two words as surname, scored at most 0.75 (`Garcia Marquez G.` vs `Garcia Marquez, Gabriel`: 0.75, was 0). A known two-word surname with initials and no comma (`Garcia Marquez G`) also has a reading with the first word as surname, scored at most 0.75. The Cyrillic/Greek comparison needs the vowels too from 0.10.0 (`Мартин, А.` vs `Morton, A.`: 0, was 1). **Owner decision (round 11): a list that names only the first author or authors merges with the full list.** When one list is a prefix of the other (after dropping `et al.`) and every positional pair scores at least 0.75, the score is the mean of those pairs, and `compareAuthors` returns the larger of that and the symmetric average (`["Parkevich, E. V.", "et al."]` vs the three-author list: 1; `["Medvedev, M. A."]`, the third author alone: 0.67) |
 | `compareTitle(title1, title2)` | `1 − Levenshtein distance / longer length` after `foldForMatch` (non-Latin titles compared, not emptied); 0.5 when both are empty; two titles made only of symbols (`???`) score 1 when identical, else 0 |
 | `compareYear(year1, year2)` | every year each value gives (each standalone 4-digit number, plus the number `parseInt` reads: `"(2019)"`, `"c. 1984"` and `"1781/1998"` give their years) compared as sets: 1 when two years are equal, 0.5 one year apart, 0 otherwise; 0.5 when neither gives a year (empty, `"in press"`, `"n.d."`), 0 when only one does. No pair scores lower than under the 0.2.x rule (0.8.0) |
 | `normalizeAuthorName(name)` | `foldForMatch(name)`: `"Smith, J."` → `"smith j"`, `"Müller"` → `"muller"` |

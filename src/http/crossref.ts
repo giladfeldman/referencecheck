@@ -16,7 +16,7 @@ import { NO_DOI_READ } from '../doi/shortDoi.js';
 import { expandShortDoi } from '../doi/shortDoi.js';
 import { isShortFormDoi } from '../doi/doiShape.js';
 import {
-  GROUP_WORD, NAME_PARTICLES, crossScript, looseSurnameMatch, sameSurname, scriptOf, scriptsComparable,
+  GROUP_WORD, NAME_PARTICLES, crossScript, looseInitial, looseSurnameMatch, sameSurname, scriptOf, scriptsComparable,
 } from '../util/surnames.js';
 import { PART_WORD, ROMAN, partNumber, differentParts, recordParts, recordNamedPart } from '../util/parts.js';
 
@@ -722,6 +722,8 @@ interface MatchValidation {
   authorCheck: DoiMatchCheck;
   yearCheck: DoiMatchCheck;
   titleCheck: DoiMatchCheck;
+  /** Cited first initials that conflict with the record; set when they alone rejected the candidate. */
+  initialOnly?: InitialConflict[];
 }
 
 /** Words that say nothing about which work a title names. */
@@ -1295,6 +1297,130 @@ function nearSurname(a: string, b: string): boolean {
   return editDistance(ka, kb) <= (Math.max(ka.length, kb.length) >= 5 ? 2 : 1);
 }
 
+/** One cited author whose first initial is no given initial of the record person(s) of that surname. */
+interface InitialConflict { surname: string; citedInitial: string; recordGiven: string }
+
+/**
+ * The first letters of a record person's given names ("Karen A." gives K, A; "I.J." and "IJ" give
+ * I, J; "Jean-Paul" gives J, P: each part of a hyphenated name is a given name), each with its
+ * script; null when there is no given name or a part is in a script the initials cannot be
+ * compared in (Han, Arabic ...).
+ */
+function givenInitials(given: string | null): string[] | null {
+  if (!given) return null;
+  const parts = given.split(/[\s.,\-‐‑–]+/u).filter((w) => /\p{L}/u.test(w))
+    .flatMap((w) => (/^\p{Lu}{2,3}$/u.test(w) ? [...w] : [w]));
+  if (parts.length === 0 || parts.some((w) => !['latin', 'cyrillic', 'greek'].includes(scriptOf(w)))) return null;
+  return parts;
+}
+
+/** A cited initial is the first letter of a given name: the folded letters in one script; across scripts, the loose romanisation. */
+function initialAgrees(initial: string, givenWord: string): boolean {
+  if (scriptOf(initial) === scriptOf(givenWord)) return foldForMatch(initial).slice(0, 1) === foldForMatch(givenWord).slice(0, 1);
+  return looseInitial(initial) === looseInitial(givenWord);
+}
+
+/**
+ * Cited authors whose first initial conflicts with the record (owner decision 2026-12-18,
+ * d-84296a: "reject any conflict"). Read only where the author entry gives initials in an
+ * unambiguous order:
+ * - family first ("Smith, J. A.", "Smith JA", "SMITH JA"): the entry opens with the surname and
+ *   its initials follow; an entry that runs on into a written-out word ("Smith J Sleep ...") is
+ *   not read;
+ * - given first, in a list that opens with an initial ("J. A. Smith, K. Jones", "JA Smith"): the
+ *   initials before the surname, with no written-out word among them ("J. Michael Smith" is of
+ *   ambiguous order and is left to the given-name veto).
+ * The cited first initial conflicts when it is not the first letter of any given name of any
+ * record person of that surname ("Sinclair J" agrees with "I.J."; "Nyíri KJC" conflicts with
+ * "J. C."). A record person with no given name, or one in a script that cannot be compared,
+ * decides nothing. Written-out given names ("Smith, John", "John Smith") are not read here.
+ */
+function initialConflicts(words: readonly SectionWord[], titleAt: number, people: ReadonlyArray<{ family: string; given: string | null }>): InitialConflict[] {
+  const out: InitialConflict[] = [];
+  if (words.length === 0) return out;
+  const written = (w: string) => /\p{Ll}/u.test(w);
+  const givenFirst = IS_INITIAL.test(words[0].word) && (words[0].after.includes('.') || (words.length > 1 && written(words[1].word)));
+  const end = Math.min(titleAt, words.length);
+  for (let at = 0; at < end; at++) {
+    for (let j = Math.min(end, at + 4) - 1; j >= at; j--) {
+      const run = words.slice(at, j + 1);
+      // A surname word has two letters or more and is not "and" / "et al."; after its first word
+      // it is no run of capitals ("Smith JA": JA are the initials), and given first it is written out.
+      // A name particle in capitals ("VAN DER BERG JH": DER) is part of the surname, never its
+      // last word, and a run of particles alone is no surname.
+      const particle = (w: string) => PARTICLES.has(foldForMatch(w));
+      if (particle(run[run.length - 1].word)) continue;
+      if (run.some((w, i) => [...w.word].length < 2 || /^(?:and|et|al)$/i.test(w.word) || (i > 0 && IS_INITIAL.test(w.word) && !particle(w.word)) || (givenFirst && !written(w.word)))) continue;
+      if (run.slice(0, -1).some((w) => w.after.trim() !== '')) continue;
+      const surname = run.map((w) => w.word).join(' ');
+      const matched = people.filter((p) => surnamesMatch(surname, p.family) === true);
+      if (matched.length === 0) continue;
+      const initials: string[] = [];
+      if (givenFirst) {
+        let k = at - 1;
+        for (; k >= 0 && sameEntry(words, k) && IS_INITIAL.test(words[k].word); k--) initials.unshift(words[k].word);
+        // The word before the initials ends the entry before ("Smith, K. Jones": the comma), or there is none.
+        if (k >= 0 && sameEntry(words, k) && !/[,;&]/u.test(words[k].after)) break;
+        // The surname is the end of the entry (not "J. Smith Jones").
+        if (j < words.length - 1 && words[j].after.trim() === '' && written(words[j + 1].word) && !NAME_SUFFIX.test(words[j + 1].word)) break;
+      } else {
+        if (at > 0 && sameEntry(words, at - 1)) break;
+        let k = j;
+        for (; k < words.length - 1 && sameEntry(words, k) && IS_INITIAL.test(words[k + 1].word); k++) initials.push(words[k + 1].word);
+        if (k < words.length - 1 && words[k].after.trim() === '' && written(words[k + 1].word) && !NAME_SUFFIX.test(words[k + 1].word)) break;
+      }
+      if (initials.length === 0) break;
+      const first = [...initials[0]][0];
+      const givens = matched.map((p) => givenInitials(p.given));
+      if (givens.some((g) => g === null)) break;
+      if (!givens.some((g) => g!.some((w) => initialAgrees(first, w)))) {
+        out.push({ surname, citedInitial: first, recordGiven: matched.map((p) => p.given).join(' / ') });
+      }
+      break;
+    }
+  }
+  return out;
+}
+
+/**
+ * A comma-only author list of single capitalised words with no initial, three pieces or more
+ * ("Smith, John, Jones, Kate", "Smith, Jones, Brown, Lee", "Smith, Jones, Brown, & Lee"): the
+ * text cannot tell surnames from given names (owner decision 2026-12-18, d-8b663f). Read up to
+ * the first bracket, period, colon, semicolon or year. "Smith, J., Jones, K.", Vancouver lists and
+ * MLA "Smith, John, and Kate Jones" are not of this shape.
+ */
+function ambiguousAuthorList(referenceText: string): boolean {
+  if (typeof referenceText !== 'string') return false;
+  const text = withoutInvisibleInWord(referenceText).replace(LIST_NUMBER, '');
+  const stop = text.search(/[(:;]|\.(?:\s|$)|\s\d{4}(?!\d)/u);
+  const pieces = (stop >= 0 ? text.slice(0, stop) : text).trim().split(/\s*,\s*/u);
+  if (pieces.length < 3) return false;
+  const word = String.raw`\p{Lu}[\p{L}'’-]*\p{Ll}[\p{L}'’-]*`;
+  return pieces.every((p, i) => new RegExp(i === pieces.length - 1 ? `^(?:(?:&|and)\\s+)?${word}$` : `^${word}$`, 'u').test(p));
+}
+
+/**
+ * How many cited persons the record's persons confirm, each record person confirming at most one
+ * (0.10.0, d-67c771). Exact matches are paired first (a maximum one-to-one pairing); a near match
+ * then pairs a cited person left over with a record person that matches no cited person exactly.
+ */
+function personsConfirmed<P>(cited: readonly string[], people: readonly P[], exact: (r: string, p: P) => boolean, near: (r: string, p: P) => boolean): number {
+  const owner: number[] = people.map(() => -1);
+  const pair = (edges: (r: string, p: P) => boolean, allowed: (k: number) => boolean, ci: number, seen: Set<number>): boolean => {
+    for (let k = 0; k < people.length; k++) {
+      if (seen.has(k) || !allowed(k) || !edges(cited[ci], people[k])) continue;
+      seen.add(k);
+      if (owner[k] < 0 || pair(edges, allowed, owner[k], seen)) { owner[k] = ci; return true; }
+    }
+    return false;
+  };
+  const done = new Set<number>();
+  cited.forEach((_, ci) => { if (pair(exact, () => true, ci, new Set())) done.add(ci); });
+  const nearAllowed = (k: number) => !cited.some((r) => exact(r, people[k]));
+  cited.forEach((_, ci) => { if (!done.has(ci) && pair(near, nearAllowed, ci, new Set())) done.add(ci); });
+  return done.size;
+}
+
 /**
  * The persons a reference lists in an unambiguous list (0.10.0, d-84296a): three or more Vancouver
  * entries ("Smith J, Jones K, Brown L.") or "Surname, I." pairs ("Smith, J., Jones, K., & Brown,
@@ -1542,7 +1668,11 @@ function validateDOIMatch(rawReferenceText: string, crossrefResult: any): MatchV
     return a.includes(b) || b.includes(a);
   });
   let authorCheck: DoiMatchCheck = 'not_comparable';
-  if (refAuthors.length > 0 && crossrefAuthors.length > 0) {
+  // A comma-only list of single words cannot be read one way (owner decision 2026-12-18,
+  // d-8b663f): the author check is not judged on it, and the search outcome flags it.
+  const ambiguousList = ambiguousAuthorList(referenceText);
+  let conflicts: InitialConflict[] = [];
+  if (!ambiguousList && refAuthors.length > 0 && crossrefAuthors.length > 0) {
     // Crossref authors none of the reference's surnames can be compared with (Han against
     // Latin ...), and ones that were compared and differ.
     let incomparable = 0;
@@ -1580,11 +1710,20 @@ function validateDOIMatch(rawReferenceText: string, crossrefResult: any): MatchV
     // is among the record's two or more persons is another work's list, whatever surname they
     // share. A misspelt name (two letters off) and a person deposited given and family swapped
     // count as cited; a name whose script cannot be compared counts too.
+    // Each record person confirms at most one cited person, and a near name is used only for a
+    // record person no cited name matches exactly (d-67c771: "Sinha" two letters from "Singh"
+    // made the record's one Singh count for both, and a wrong DOI was accepted).
     const cited = citedList(authorSectionText);
     if (authorCheck === 'matched' && cited.length > 0 && crossrefPeople.length >= 2) {
-      const present = cited.filter((r) => crossrefPeople.some((p) => surnamesMatch(r, p.family) !== false || nearSurname(r, p.family)
-        || (p.given !== null && surnamesMatch(r, p.given) === true))).length;
-      if (present <= 1) authorCheck = 'mismatched';
+      const exact = (r: string, p: { family: string; given: string | null }) => surnamesMatch(r, p.family) !== false || (p.given !== null && surnamesMatch(r, p.given) === true);
+      if (personsConfirmed(cited, crossrefPeople, exact, (r, p) => nearSurname(r, p.family)) <= 1) authorCheck = 'mismatched';
+    }
+    // A cited first initial that is no given initial of the record person of that surname
+    // rejects (owner decision 2026-12-18, d-84296a: "reject any conflict"; 0.10.0 and earlier
+    // accepted "Smith, J. A." for a record by Karen Smith).
+    if (authorCheck === 'matched') {
+      conflicts = initialConflicts(words, titleAt, crossrefPeople);
+      if (conflicts.length > 0) authorCheck = 'mismatched';
     }
   }
   // A group author on both sides: the same group is the same author (0.10.0, d-1a3b00). Crossref
@@ -1592,16 +1731,19 @@ function validateDOIMatch(rawReferenceText: string, crossrefResult: any): MatchV
   const recordGroups = (Array.isArray(crossrefResult.author) ? crossrefResult.author : [])
     .filter((a: any) => typeof a?.name === 'string' && !(typeof a?.family === 'string' && a.family.trim()))
     .map((a: any) => groupKey(a.name));
-  if (authorCheck !== 'matched' && recordGroups.length > 0 && referenceGroups(authorSectionText, read.names).some((g) => recordGroups.includes(g))) authorCheck = 'matched';
+  if (!ambiguousList && authorCheck !== 'matched' && recordGroups.length > 0 && referenceGroups(authorSectionText, read.names).some((g) => recordGroups.includes(g))) authorCheck = 'matched';
   // One-letter surnames (0.10.0, d-b12723): a person of the record with that one-letter family
   // and a given name starting with the cited initial matches; with no other surname read, a
   // record of persons none of whom is one of them is another work.
-  const oneLetter = oneLetterEntries(authorSectionText);
+  const oneLetter = ambiguousList ? [] : oneLetterEntries(authorSectionText);
   if (oneLetter.length > 0 && authorCheck !== 'matched') {
     if (oneLetterMatches(oneLetter, crossrefResult)) authorCheck = 'matched';
     else if (authorCheck === 'not_comparable' && refAuthors.length === 0 && crossrefPeople.some((p) => scriptOf(p.family) === 'latin')) authorCheck = 'mismatched';
   }
 
+  // The surnames agree, whatever the initials say: the title rules below that lean on the author
+  // check, and whether the initials alone rejected the candidate, are judged on this.
+  const surnamesAgree = authorCheck === 'matched' || conflicts.length > 0;
   const title = checkTitle(referenceText, crossrefResult, read.names);
   let titleCheck = title.check;
   // A notice (correction, erratum, retraction) and the work it is about share authors, a title
@@ -1614,19 +1756,27 @@ function validateDOIMatch(rawReferenceText: string, crossrefResult: any): MatchV
   // a candidate whose author AND year matched: the title cannot decide (one changed word is
   // a third or half of it), so it is `not_comparable`, not a rejection (round 11). A short
   // title sharing no word still rejects.
-  if (titleCheck === 'mismatched' && !notNotice && !title.back && title.words <= 3 && title.share > 0 && authorCheck === 'matched' && yearCheck === 'matched') {
+  if (titleCheck === 'mismatched' && !notNotice && !title.back && title.words <= 3 && title.share > 0 && surnamesAgree && yearCheck === 'matched') {
     titleCheck = 'not_comparable';
   }
   // A reference written without a title (physics, chemistry: "Perdew JP, Burke K, Ernzerhof M
   // (1996) Phys Rev Lett 77: 3865"): authors, year, and the record's volume and first page
   // together identify the work, and the title cannot be compared (0.9.0, d-31fa15).
-  if (titleCheck === 'mismatched' && !notNotice && authorCheck === 'matched' && yearCheck === 'matched' && locatorMatches(referenceText, crossrefResult, [...refAuthors, ...crossrefAuthors])) {
+  if (titleCheck === 'mismatched' && !notNotice && surnamesAgree && yearCheck === 'matched' && locatorMatches(referenceText, crossrefResult, [...refAuthors, ...crossrefAuthors])) {
     titleCheck = 'not_comparable';
   }
   const checks = { authorCheck, yearCheck, titleCheck };
 
   if (yearCheck === 'mismatched') {
     return { isValid: false, reason: `Year mismatch: reference has ${refYears.join(', ')}, but DOI result has ${recordYears.join(', ')}`, ...checks };
+  }
+  const otherVersion = versionMismatch(referenceText, crossrefResult, read.names);
+  if (conflicts.length > 0) {
+    // Flagged when nothing else fails: a likely typo in the reference (owner: "if it's a typo,
+    // should be flagged"); the candidate is still rejected.
+    const only = !notNotice && titleCheck !== 'mismatched' && !otherVersion;
+    const said = conflicts.map((c) => `reference has "${c.surname}, ${c.citedInitial}.", DOI author is ${c.surname}, ${c.recordGiven}`).join('; ');
+    return { isValid: false, reason: `Initial mismatch: ${said}`, ...checks, ...(only ? { initialOnly: conflicts } : {}) };
   }
   if (authorCheck === 'mismatched') {
     return {
@@ -1641,7 +1791,6 @@ function validateDOIMatch(rawReferenceText: string, crossrefResult: any): MatchV
   if (titleCheck === 'mismatched') {
     return { isValid: false, reason: `Title mismatch: the reference does not contain the words of "${crossrefTitle(crossrefResult)}"`, ...checks };
   }
-  const otherVersion = versionMismatch(referenceText, crossrefResult, read.names);
   if (otherVersion) {
     return { isValid: false, reason: `Version mismatch: ${otherVersion}`, ...checks };
   }
@@ -1694,6 +1843,39 @@ export interface DoiSearchOutcome {
    * or a notice about the first: look each up on its own to check it.
    */
   otherSubEntries?: string[];
+  /**
+   * Issues with the reference a consumer may report (owner decisions 2026-12-18). Present only
+   * when there is one; a flag never changes `status` or `result`. See {@link DoiSearchFlag}.
+   */
+  flags?: DoiSearchFlag[];
+}
+
+/**
+ * An issue the DOI search found in the reference (owner decisions 2026-12-18):
+ * - `author_initial_conflict` (d-84296a): a candidate that would have been accepted (year, title,
+ *   notice and version checks pass, surnames agree) was rejected only because a cited first
+ *   initial is not the first letter of any given name of the record's author of that surname
+ *   ("Smith, J. A." against Karen Smith): the reference likely has a typo in the initial. `doi`
+ *   is the candidate, `author` names the surname, the reference's initial and the record's given
+ *   name. One flag per conflicting author per candidate; the candidate is in `rejected` with a
+ *   reason starting "Initial mismatch: ".
+ * - `ambiguous_author_list` (d-8b663f): the author section is a comma-only list of three or more
+ *   single capitalised words with no initial ("Smith, John, Jones, Kate", "Smith, Jones, Brown,
+ *   Lee"), which cannot be read one way; the author check of every candidate is
+ *   `not_comparable`, so title and year decide. No `doi`.
+ */
+export interface DoiSearchFlag {
+  code: 'author_initial_conflict' | 'ambiguous_author_list';
+  /** A sentence for a report. */
+  detail: string;
+  /** The candidate DOI the flag is about (author_initial_conflict). */
+  doi?: string;
+  /** The author whose initial conflicts (author_initial_conflict). */
+  author?: { surname: string; citedInitial: string; recordGiven: string };
+}
+
+function addFlag(outcome: DoiSearchOutcome, flag: DoiSearchFlag): void {
+  (outcome.flags ??= []).push(flag);
 }
 
 function countNotComparable(outcome: DoiSearchOutcome, v: MatchValidation): void {
@@ -1758,6 +1940,9 @@ export async function findDOIFromReferenceDetailed(
   // removed, not kept as a request that cannot succeed.
   const parts = subEntries(referenceText);
   if (parts && parts.length > 1) outcome.otherSubEntries = parts.slice(1);
+  if (ambiguousAuthorList(parts ? parts[0] : referenceText)) {
+    addFlag(outcome, { code: 'ambiguous_author_list', detail: 'The author list is separated only by commas and has no initials, so surnames cannot be told from given names; the authors were not compared.' });
+  }
   await findDOIFromSearchAPI(parts ? parts[0] : referenceText, creds, outcome);
   return outcome;
 }
@@ -1820,6 +2005,14 @@ async function findDOIFromSearchAPI(
       if (!matchValidation.isValid) {
         log.debug(`DOI ${item.DOI} rejected (score: ${item.score}): ${matchValidation.reason}`);
         outcome.rejected.push({ doi: cleanDoiInput(item.DOI), stage: 'search', reason: matchValidation.reason ?? 'mismatch', ...checksOf(matchValidation) });
+        for (const c of matchValidation.initialOnly ?? []) {
+          addFlag(outcome, {
+            code: 'author_initial_conflict',
+            detail: `The reference gives ${c.surname} the initial ${c.citedInitial}, but ${cleanDoiInput(item.DOI)} lists ${c.surname}, ${c.recordGiven}; everything else matches, so the initial may be a typo.`,
+            doi: cleanDoiInput(item.DOI),
+            author: { ...c },
+          });
+        }
         continue;
       }
 

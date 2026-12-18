@@ -222,6 +222,12 @@ checks.
   `complete` and `sourcesUnavailable` (`reason`: `rate_limited`, `timeout`, `server_error`,
   `network`, and for retractions `not_indexed` and `invalid_doi`). An empty result with `complete: false` means
   "we did not find out".
+- **DOI search flags:** `findDOIFromReferenceDetailed` returns `flags` when the reference itself
+  has an issue to report: `author_initial_conflict` (a candidate that matched on everything but a
+  cited first initial, so likely a typo in the reference; with the candidate `doi` and `author`
+  `{ surname, citedInitial, recordGiven }`) and `ambiguous_author_list` (a comma-only author list
+  such as `Smith, Jones, Brown, Lee` that cannot be read one way; the authors were not compared).
+  A flag never changes `status` or `result` ([details](./docs/API.md)).
 - **Issues:** the per-reference checks return issue objects with `type`, `severity`, `code`,
   `description`, `location`, `suggestion` and `metadata`. The codes are `IS_PREPRINT`,
   `HAS_PREPRINT_VERSION`, `OA_AVAILABLE`, `EOC_DETECTED`, `EOC_PUBMED`,
