@@ -12,7 +12,7 @@
  * matcher, deduplication, journal metadata) until a redesign ships on its own.
  */
 
-import { isParticle } from './surnames.js';
+import { GROUP_WORD, isParticle } from './surnames.js';
 
 /**
  * The DOI shape, the one copy every reader uses: `10.<registrant>/<suffix>`. Registrant codes
@@ -501,6 +501,11 @@ export function parseName(raw: string): ParsedName {
   // Particles before one word: a surname alone ("van der Berg").
   let p = 0;
   while (p < tokens.length - 1 && /^\p{L}+$/u.test(tokens[p]) && isParticle(tokens[p])) p++;
+  // A separate "d" or "D" before one word is an initial ("D Smith", folded "d smith"): the
+  // particle d is written joined to its surname ("D'Angelo", one token), so it is never read
+  // from a separate one-letter word here (0.10.0, d-7af332). The folded "d angelo" is read the
+  // same way; deduplication also compares its particle reading.
+  if (p === 1 && tokens.length === 2 && /^d$/i.test(tokens[0])) return known(tokens[1], [tokens[0]]);
   if (p === tokens.length - 1) return known(tokens.join(' '), []);
 
   const flags = tokens.map((t) => isInitialsToken(t, caseless));
@@ -534,7 +539,75 @@ function isEtAl(piece: string): boolean {
   return /^et\.?\s+al\b\.?$/i.test(piece.trim());
 }
 
+/** A connector inside an organisation's name: "Department OF Health", "Centers FOR Disease Control". */
+const ORG_CONNECTOR = /^(?:of|for|on)$/;
+
+/**
+ * The head of an organisation's name: three words or more, a lower-case connector ("of",
+ * "for", "on") among them, every other word capitalised ("Department of Health", "National
+ * Academies of Sciences", "U.S. Department of Health").
+ */
+function isOrgHead(piece: string): boolean {
+  const words = piece.split(/\s+/).filter(Boolean);
+  if (words.length < 3 || !words.some((w) => ORG_CONNECTOR.test(w))) return false;
+  return words.every((w) => ORG_CONNECTOR.test(w) || /^(?:and|the|&)$/.test(w) || /^\p{Lu}/u.test(w));
+}
+
+/**
+ * The rest of an organisation's name after "and" or a comma ("Human Services", "Engineering",
+ * "Prevention"): one to four capitalised words written out (no initial), none naming an
+ * organisation of its own ("National Research Council"), no connector, and not a surname whose
+ * initials come next ("..., Smith, J.").
+ */
+function isOrgTail(piece: string, next: string | undefined): boolean {
+  const words = piece.split(/\s+/).filter(Boolean);
+  if (words.length === 0 || words.length > 4) return false;
+  if (!words.every((w) => /^\p{Lu}\p{Ll}/u.test(w)) || GROUP_WORD.test(piece)) return false;
+  return next === undefined || !tokensOf(next).every((t) => isInitialsToken(t, false));
+}
+
+/**
+ * The text cut into the organisation names written in it, kept whole, and the runs between
+ * them ("Department of Health and Human Services; Smith, J." gives the group and "Smith, J.").
+ * Null when it names no organisation joined by "and", "&" or a comma (0.10.0, d-60625c).
+ */
+function groupRuns(text: string): Array<{ text: string; group: boolean }> | null {
+  const parts = text.split(/(\s*(?:,\s*(?:and\b|&)?|;|&|\band\b)\s*)/i);
+  const units: Array<{ text: string; sep: string; group: boolean }> = [];
+  let found = false;
+  for (let k = 0; k < parts.length; k += 2) {
+    const piece = parts[k].trim();
+    const sep = k > 0 ? parts[k - 1] : '';
+    if (!piece) continue;
+    const last = units[units.length - 1];
+    const next = parts[k + 2]?.trim();
+    if (last && !sep.includes(';') && isOrgHead(last.text) && isOrgTail(piece, parts[k + 1]?.includes(',') ? next : undefined)) {
+      last.text = `${last.text}${sep}${piece}`;
+      last.group = true;
+      found = true;
+    } else {
+      units.push({ text: piece, sep, group: false });
+    }
+  }
+  if (!found) return null;
+  const runs: Array<{ text: string; group: boolean }> = [];
+  for (const u of units) {
+    const last = runs[runs.length - 1];
+    if (!u.group && last && !last.group) last.text = `${last.text}${u.sep}${u.text}`;
+    else runs.push({ text: u.text, group: u.group });
+  }
+  return runs;
+}
+
 function splitOne(text: string): string[] {
+  const trimmed = text.trim();
+  if (!trimmed) return [];
+  const runs = groupRuns(trimmed);
+  if (runs) return runs.flatMap((r) => (r.group ? [r.text] : splitPeople(r.text)));
+  return splitPeople(trimmed);
+}
+
+function splitPeople(text: string): string[] {
   const trimmed = text.trim();
   if (!trimmed) return [];
   const caseless = isCaseless(trimmed);
@@ -551,6 +624,7 @@ function splitOne(text: string): string[] {
   }
   const out: string[] = [];
   for (const group of trimmed.split(/\s*(?:;|&|\band\b)\s*/i)) {
+    const groupStart = out.length;
     for (const piece of group.split(',').map((s) => s.trim()).filter((s) => s.length > 0)) {
       if (isEtAl(piece)) continue;
       const prev = out[out.length - 1];
@@ -558,8 +632,9 @@ function splitOne(text: string): string[] {
       // Initials join the surname before them, unless that entry already has its given
       // part ("Smith, J., LI, X.": LI starts a new author). A given part mixing full names
       // and initials ("John A.", "J. Alan") joins a bare surname (no initial of its own:
-      // "Smith JA, Jones KB" stays two Vancouver names).
-      const givenPart = allInitials(piece) || (hasInitial(piece) && prev !== undefined && !hasInitial(prev));
+      // "Smith JA, Jones KB" stays two Vancouver names) written before it after a comma, never
+      // one before ";", "&" or "and" ("Department of Health and Smith J" is two authors; 0.10.0).
+      const givenPart = allInitials(piece) || (hasInitial(piece) && out.length > groupStart && prev !== undefined && !hasInitial(prev));
       if (prev !== undefined && (isSuffix || (givenPart && !prev.includes(',')))) {
         out[out.length - 1] = `${prev}, ${piece}`;
       } else {

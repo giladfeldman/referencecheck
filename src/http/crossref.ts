@@ -16,7 +16,7 @@ import { NO_DOI_READ } from '../doi/shortDoi.js';
 import { expandShortDoi } from '../doi/shortDoi.js';
 import { isShortFormDoi } from '../doi/doiShape.js';
 import {
-  NAME_PARTICLES, crossScript, looseSurnameMatch, sameSurname, scriptOf, scriptsComparable,
+  GROUP_WORD, NAME_PARTICLES, crossScript, looseSurnameMatch, sameSurname, scriptOf, scriptsComparable,
 } from '../util/surnames.js';
 import { PART_WORD, ROMAN, partNumber, differentParts, recordParts, recordNamedPart } from '../util/parts.js';
 
@@ -321,6 +321,14 @@ const PARTICLE_ANY_CASE = `(?:${NAME_PARTICLES.map((w) => `[${w[0]}${w[0].toUppe
  * with the title was accepted).
  */
 const VANCOUVER_ENTRY = new RegExp(`^((?:${PARTICLE_ANY_CASE}\\s+)*\\p{Lu}[\\p{L}'’-]*\\p{Ll}[\\p{L}'’-]*(?:\\s+\\p{Lu}[\\p{L}'’-]*\\p{Ll}[\\p{L}'’-]*){0,2})\\s+(\\p{Lu}\\.?(?:-?\\p{Lu}\\.?){0,2})(?:\\s+(?:Jr|Sr|II|III|IV|2nd|3rd|4th)\\.?)?$`, 'u');
+/**
+ * A Vancouver entry written in capitals ("IWAMOTO J", "VAN DER BERG JH", "GARCIA MARQUEZ G",
+ * "MÜLLER K"): the surname words have no lower-case letter, so VANCOUVER_ENTRY did not read
+ * them and the list came back with its first word only (0.10.0, d-549047). Each surname word
+ * has two letters or more; the initials one to three capitals.
+ */
+const PARTICLE_CAPS = `(?:${NAME_PARTICLES.map((w) => w.toUpperCase()).join('|')})`;
+const VANCOUVER_CAPS_ENTRY = new RegExp(`^((?:${PARTICLE_CAPS}\\s+)*\\p{Lu}[\\p{Lu}'’-]*\\p{Lu}(?:\\s+\\p{Lu}[\\p{Lu}'’-]*\\p{Lu}){0,2})\\s+(\\p{Lu}\\.?(?:-?\\p{Lu}\\.?){0,2})(?:\\s+(?:JR|SR|II|III|IV|Jr|Sr|2nd|3rd|4th)\\.?)?$`, 'u');
 /** Separators between Vancouver entries ("and others" closes a list, it is not one). */
 const VANCOUVER_SEPARATOR = /\s*(?:,|;|&|\band\b(?!\s+others\b))\s*/;
 /** "et al", "et al.", "and others" closing a Vancouver entry without a comma before it. */
@@ -349,7 +357,8 @@ function vancouverReading(section: string): { surnames: string[]; alternative: s
   for (const raw of list.split(VANCOUVER_SEPARATOR).filter(Boolean)) {
     if (/^et al\.?$/i.test(raw)) { etAl = true; continue; }
     const closed = raw.match(ENTRY_ET_AL);
-    const m = (closed ? closed[1] : raw).match(VANCOUVER_ENTRY);
+    const entry = closed ? closed[1] : raw;
+    const m = entry.match(VANCOUVER_ENTRY) ?? entry.match(VANCOUVER_CAPS_ENTRY);
     if (!m) break;
     out.push(m[1]);
     lastInitials = m[2].replace(/[^\p{Lu}]/gu, '');
@@ -390,7 +399,18 @@ function givenFirstSurnames(section: string): GivenFirstReading {
   const entries: Array<{ name: string; runOn: boolean }> = [];
   for (const [i, piece] of pieces.entries()) {
     if (/^et\.?\s+al\.?$/i.test(piece)) continue;
-    const m = piece.match(GIVEN_FIRST_ENTRY);
+    // A group author before the persons ("CMS Collaboration, A. M. Sirunyan et al."): its name
+    // is compared as a group, and the persons after it are read (0.10.0, d-6edcfa).
+    if (entries.length === 0 && i === 0 && pieces.length > 1 && isGroupName(piece) && !GIVEN_FIRST_ENTRY.test(piece)) continue;
+    // "et al." written in the entry closes the list ("A. M. Sirunyan et al., JHEP ...", "A. M.
+    // Sirunyan et al. [CMS]"): the name before it is read (0.10.0, d-4af8ee).
+    const closed = GIVEN_FIRST_ENTRY.test(piece) ? null : piece.match(/^(.+?)\s+et\.?\s*al\b\.?/iu);
+    const m = closed ? closed[1].match(GIVEN_FIRST_ENTRY) : piece.match(GIVEN_FIRST_ENTRY);
+    if (m && closed && !CORPORATE_WORD.test(closed[1])) {
+      if (/\p{Lu}\.\s/u.test(closed[1])) out.withInitial++;
+      entries.push({ name: m[1], runOn: false });
+      break;
+    }
     if (!m || CORPORATE_WORD.test(piece)) {
       // The last entry runs on into the title ("..., Donald P. Green. Brown and the ..."): read
       // its surname up to the period (round 13), once an earlier entry was read given-first.
@@ -471,7 +491,7 @@ function extractAuthorsFromReference(referenceText: string): ReferenceAuthors {
   // family-first first word, "Wang Xiaoming and Li Hua. Wang and ..."), counts. A group author
   // ("Research Group.") reads no person, as before.
   const authorSection = (referenceText.split(/\(\d{4}/)[0] || '').trim();
-  if (read.names.length === 0 && CORPORATE_WORD.test(authorSection.split(/[.,;(]/)[0])) return read;
+  if (read.names.length === 0 && isGroupName(authorSection.split(/[.,;(]/)[0])) return read;
   const legacy = legacySurnames(referenceText);
   // A first word followed by initials ("Smith J: Smith and Jones revisited", "Smith JA Jr ...")
   // is an author even when the title repeats it.
@@ -572,7 +592,37 @@ function readAuthors(referenceText: string): ReferenceAuthors {
  * Group") is not a surname: compared with the persons of a Crossref record it says nothing,
  * so the author check is `not_comparable` (round 11).
  */
-const CORPORATE_WORD = /\b(?:Organi[sz]ation|Association|Society|Committee|Consortium|Institute|Council|Collaboration|Group|Team|Network|Agency|Department|Ministry|Office|Foundation|Cent(?:er|re)|University|Commission|Board|Panel|Initiative|Project|Bureau|Federation|Union|Alliance|Authority)\b/u;
+const CORPORATE_WORD = GROUP_WORD;
+const GROUP_WORD_ANY_CASE = new RegExp(GROUP_WORD.source, 'iu');
+
+/** A group author's name, also written in capitals ("WORLD HEALTH ORGANIZATION"; 0.10.0). */
+function isGroupName(text: string): boolean {
+  return CORPORATE_WORD.test(text) || (!/\p{Ll}/u.test(text) && GROUP_WORD_ANY_CASE.test(text));
+}
+
+/**
+ * A group author's name as compared (0.10.0, d-1a3b00): folded, a leading "the" and a closing
+ * "collaboration" set aside ("The CMS collaboration", "CMS Collaboration" and "[CMS]" are one).
+ */
+function groupKey(name: string): string {
+  return foldForMatch(name).replace(/^the /u, '').replace(/ collaboration$/u, '').trim();
+}
+
+/**
+ * The group authors a reference names: its first entry when that is a group ("Open Science
+ * Collaboration.", "CMS Collaboration, A. M. Sirunyan"), every surname read that is a group, and
+ * a group in brackets after "et al." ("A. M. Sirunyan et al. [CMS]").
+ */
+function referenceGroups(section: string, names: readonly string[]): string[] {
+  const out = new Set<string>();
+  const first = section.split(/[.,;(]/)[0].trim();
+  if (isGroupName(first)) out.add(groupKey(first));
+  for (const n of names) if (isGroupName(n)) out.add(groupKey(n));
+  const bracket = section.match(/\bet\.?\s*al\b\.?\s*\[([^\]\n]{2,60})\]/iu);
+  if (bracket) out.add(groupKey(bracket[1]));
+  out.delete('');
+  return [...out];
+}
 
 /** The German digraph spelling ("Müller" -> "Mueller"), so either spelling matches the other. */
 const DIGRAPH: Record<string, string> = { 'ä': 'ae', 'ö': 'oe', 'ü': 'ue', 'Ä': 'Ae', 'Ö': 'Oe', 'Ü': 'Ue' };
@@ -1237,12 +1287,85 @@ function givenVetoes(words: readonly SectionWord[], family: string, given: strin
   return entries.length > 0 && entries.every((e) => e !== null && givenConflicts(side(e), given, strict));
 }
 
+/** A surname written one letter off or two (a typo, "Jonse" / "Jones"): counted as cited when comparing back. */
+function nearSurname(a: string, b: string): boolean {
+  const ka = foldForMatch(a).replace(/ /g, '');
+  const kb = foldForMatch(b).replace(/ /g, '');
+  if (ka.length < 4 || kb.length < 4) return false;
+  return editDistance(ka, kb) <= (Math.max(ka.length, kb.length) >= 5 ? 2 : 1);
+}
+
+/**
+ * The persons a reference lists in an unambiguous list (0.10.0, d-84296a): three or more Vancouver
+ * entries ("Smith J, Jones K, Brown L.") or "Surname, I." pairs ("Smith, J., Jones, K., & Brown,
+ * L."); empty otherwise (given-first lists, a list read two ways, fewer than three names).
+ */
+// APA_AUTHOR's repeated ", I." also takes the first letter of the next surname ("Smith, J., J|ones"),
+// so it reads every other author of a "Surname, I." list; here an initial is not followed by a
+// lower-case letter.
+const APA_PAIR = new RegExp(`(?<![\\p{L}'’-])(${SURNAME})(?:\\s*,\\s*\\p{Lu}\\.?(?!\\p{Ll}))+`, 'gu');
+function citedList(section: string): string[] {
+  const v = vancouverReading(section);
+  const names = v.alternative === null && v.surnames.length >= 2 ? v.surnames : [...section.matchAll(APA_PAIR)].map((m) => m[1]);
+  const out: string[] = [];
+  for (const n of names) if (!isGroupName(n) && !out.some((o) => foldForMatch(o) === foldForMatch(n))) out.push(n);
+  return out.length >= 3 ? out : [];
+}
+
+/**
+ * One-letter surnames ("R" for a name written "Shakthi Kiran R", deposited in Crossref as family
+ * "R", given "Shakthi Kiran"), read from a list that opens with one (0.10.0, d-b12723): APA "R, S.
+ * K., A, S.", Vancouver "R SK, A S" or "R S.K., A S.", IEEE "S. K. R, S. A". Each entry is its
+ * letter and its initials. The other readers read no surname there (a surname has two letters or
+ * more), so the author check was not_comparable and a same-title record by anyone was accepted.
+ */
+interface OneLetterEntry { letter: string; initials: string }
+const ONE_LETTER_APA = /^\s*(?:(?:&|and)\s+)?(\p{Lu}),\s*((?:\p{Lu}\.[\s-]*){1,3})(?:,\s*|\s*$)/u;
+const ONE_LETTER_VANCOUVER = /^(\p{Lu})\s+(\p{Lu}(?:\.\s?\p{Lu}|\p{Lu}){0,2})\.?$/u;
+const ONE_LETTER_VANCOUVER_LAST = /^(\p{Lu})\s+(\p{Lu}(?:\.\s?\p{Lu}|\p{Lu}){0,2})\.\s+\S/u;
+const ONE_LETTER_IEEE = /^((?:\p{Lu}\.\s?-?\s?){1,3})(\p{Lu})$/u;
+function oneLetterEntries(section: string): OneLetterEntry[] {
+  const out: OneLetterEntry[] = [];
+  const letters = (text: string) => text.replace(/[^\p{Lu}]/gu, '');
+  let rest = section;
+  for (let m = rest.match(ONE_LETTER_APA); m; m = rest.match(ONE_LETTER_APA)) {
+    out.push({ letter: m[1], initials: letters(m[2]) });
+    rest = rest.slice(m[0].length);
+    if (!rest) break;
+  }
+  if (out.length > 0) return out;
+  const pieces = section.split(/\s*(?:[,;]|\s&\s|\sand\s)\s*/u).map((p) => p.trim());
+  const ieee = ONE_LETTER_IEEE.test(pieces[0] ?? '');
+  for (const piece of pieces) {
+    if (ieee) {
+      const m = piece.match(ONE_LETTER_IEEE);
+      if (!m) break;
+      out.push({ letter: m[2], initials: letters(m[1]) });
+      continue;
+    }
+    const m = piece.match(ONE_LETTER_VANCOUVER) ?? piece.match(ONE_LETTER_VANCOUVER_LAST);
+    if (!m) break;
+    out.push({ letter: m[1], initials: letters(m[2]) });
+    if (!ONE_LETTER_VANCOUVER.test(piece)) break;
+  }
+  return out;
+}
+
+/** A one-letter entry is a record's person of that one-letter family whose given name starts with the entry's first initial. */
+function oneLetterMatches(entries: readonly OneLetterEntry[], record: any): boolean {
+  const people = Array.isArray(record?.author) ? record.author : [];
+  return entries.some((e) => people.some((a: any) => {
+    if (typeof a?.family !== 'string' || foldForMatch(a.family).replace(/ /g, '') !== foldForMatch(e.letter)) return false;
+    if (typeof a?.given !== 'string' || scriptOf(a.given) !== 'latin') return true;
+    return foldForMatch(a.given).slice(0, 1) === foldForMatch(e.initials).slice(0, 1);
+  }));
+}
+
 /**
  * Check a DOI candidate against the reference: year within one, at least one surname in
  * common, and the title's words present. A `mismatched` check rejects the candidate (year
  * first, then author, then title, for the reason given); a `not_comparable` one does not.
  */
-/** A list number before the first author: "15. ", "[3] ", "(4) ", "4) " (round 30). */
 /** The opening of a grouped reference: an optional list number ("21.", "(12)", "[3]"), then the
  * first sub-entry label "(a)" or "a)" before a capital, a digit ("(a) 1,3-Dipolar Cycloaddition
  * Chemistry") or a name particle ("(a) van Gunsteren, W. F."; ACS, Wiley ChemSusChem, physics). The
@@ -1344,7 +1467,15 @@ function locatorMatches(referenceText: string, record: any, authorNames: readonl
   return own.length < 2;
 }
 
-const LIST_NUMBER = /^\s*(?:\[\d{1,3}\]|\(\d{1,3}\)|\d{1,3}[.)])\s+(?=\p{Lu})/u;
+/**
+ * A list number before the first author: "15. ", "[3] ", "(4) ", "4) " (round 30); also with no
+ * space ("[1]Smith", "1.Smith"), before a name particle ("[1] van der Berg JH"), and a bare number
+ * before an author entry ("1 Smith J,", "1 Smith, J."), which a title opening with a number ("10
+ * Simple Rules") is not (0.10.0, d-d9791f: the author list was read empty and any record with the
+ * title was accepted).
+ */
+const LIST_AUTHOR_ENTRY = `(?:${PARTICLE_ANY_CASE}\\s+)*\\p{Lu}[\\p{L}'’-]*\\p{Ll}[\\p{L}'’-]*(?:\\s+\\p{Lu}[\\p{L}'’-]*\\p{Ll}[\\p{L}'’-]*){0,2}(?:\\s*,\\s*\\p{Lu}\\.|\\s+\\p{Lu}{1,3}(?![\\p{L}]))`;
+const LIST_NUMBER = new RegExp(`^\\s*(?:(?:\\[\\d{1,3}\\]|\\(\\d{1,3}\\)|\\d{1,3}[.)])\\s*(?=(?:${PARTICLE_ANY_CASE}\\s+)*\\p{Lu})|\\d{1,3}\\s+(?=${LIST_AUTHOR_ENTRY}))`, 'u');
 
 function validateDOIMatch(rawReferenceText: string, crossrefResult: any): MatchValidation {
   // The list number is not part of the reference: "15. Mansournia MA, Nazemipour M" read with
@@ -1390,7 +1521,8 @@ function validateDOIMatch(rawReferenceText: string, crossrefResult: any): MatchV
       : { family: a?.family, given: typeof a?.given === 'string' ? a.given : null }))
     .filter((p: { family: unknown }) => typeof p.family === 'string' && p.family.trim().length > 0);
   const crossrefAuthors = crossrefPeople.map((p) => p.family);
-  const words = sectionWords((referenceText.split(/\(\d{4}/)[0] || '').trim());
+  const authorSectionText = (referenceText.split(/\(\d{4}/)[0] || '').trim();
+  const words = sectionWords(authorSectionText);
   // A family name written inside the record's title is not an author, and a title word next to
   // it is not a given name ("WangL. 2014. Wang Group Studies", round 23).
   const titleAt = titleStart(words, crossrefTitle(crossrefResult));
@@ -1444,6 +1576,30 @@ function validateDOIMatch(rawReferenceText: string, crossrefResult: any): MatchV
     // accepted on the title alone; 0.9.0, d-a652d9: also when the other-script authors are
     // the majority); not_comparable only when none could be.
     if (authorCheck !== 'matched' && compared === 0 && incomparable > 0) authorCheck = 'not_comparable';
+    // Compare back (0.10.0, d-84296a): a list of three or more cited persons of which at most one
+    // is among the record's two or more persons is another work's list, whatever surname they
+    // share. A misspelt name (two letters off) and a person deposited given and family swapped
+    // count as cited; a name whose script cannot be compared counts too.
+    const cited = citedList(authorSectionText);
+    if (authorCheck === 'matched' && cited.length > 0 && crossrefPeople.length >= 2) {
+      const present = cited.filter((r) => crossrefPeople.some((p) => surnamesMatch(r, p.family) !== false || nearSurname(r, p.family)
+        || (p.given !== null && surnamesMatch(r, p.given) === true))).length;
+      if (present <= 1) authorCheck = 'mismatched';
+    }
+  }
+  // A group author on both sides: the same group is the same author (0.10.0, d-1a3b00). Crossref
+  // deposits a group as author.name ("Open Science Collaboration", "The CMS collaboration").
+  const recordGroups = (Array.isArray(crossrefResult.author) ? crossrefResult.author : [])
+    .filter((a: any) => typeof a?.name === 'string' && !(typeof a?.family === 'string' && a.family.trim()))
+    .map((a: any) => groupKey(a.name));
+  if (authorCheck !== 'matched' && recordGroups.length > 0 && referenceGroups(authorSectionText, read.names).some((g) => recordGroups.includes(g))) authorCheck = 'matched';
+  // One-letter surnames (0.10.0, d-b12723): a person of the record with that one-letter family
+  // and a given name starting with the cited initial matches; with no other surname read, a
+  // record of persons none of whom is one of them is another work.
+  const oneLetter = oneLetterEntries(authorSectionText);
+  if (oneLetter.length > 0 && authorCheck !== 'matched') {
+    if (oneLetterMatches(oneLetter, crossrefResult)) authorCheck = 'matched';
+    else if (authorCheck === 'not_comparable' && refAuthors.length === 0 && crossrefPeople.some((p) => scriptOf(p.family) === 'latin')) authorCheck = 'mismatched';
   }
 
   const title = checkTitle(referenceText, crossrefResult, read.names);

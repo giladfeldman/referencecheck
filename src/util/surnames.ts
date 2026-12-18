@@ -20,6 +20,13 @@ export const NAME_PARTICLES = [
 ] as const;
 const PARTICLE_SET = new Set<string>(NAME_PARTICLES);
 
+/**
+ * A word that makes a name a group author ("World Health Organization", "Open Science
+ * Collaboration", "Research Group"), not a person. Shared by the DOI matcher and the author
+ * list splitter.
+ */
+export const GROUP_WORD = /\b(?:Organi[sz]ation|Association|Society|Committee|Consortium|Institute|Council|Collaboration|Group|Team|Network|Agency|Department|Ministry|Office|Foundation|Cent(?:er|re)|University|Commission|Board|Panel|Initiative|Project|Bureau|Federation|Union|Alliance|Authority)\b/u;
+
 /** The script a name is written in, from its first letter. */
 export type NameScript = 'latin' | 'cyrillic' | 'greek' | 'other' | 'none';
 
@@ -131,11 +138,26 @@ function skeleton(loose: string): { first: string; rest: string } {
   return { first: loose.slice(0, 1), rest };
 }
 
+/** Edit distance of two short strings. */
+function editDistance(a: string, b: string): number {
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return prev[b.length];
+}
+
 /**
  * Cross-script surname equality (Cyrillic or Greek against Latin, or Cyrillic against
  * Greek): same first letter and same consonant skeleton. With fewer than two consonants
  * after the first letter the skeleton says too little ("Li" / "Lu"), so the whole loose
- * spelling must be equal.
+ * spelling must be equal. Otherwise the vowels must agree too, within one edit per four
+ * letters (at least one), once the vowels that end the name are set aside (the feminine
+ * "Ivanova" / "Ivanov", "Petrovskaya" / "Petrovsky"): a skeleton alone made Cyrillic
+ * "Мартин" (Martin) the Latin "Morton" (0.10.0, d-86f43a). Transliteration variants differ
+ * by one or two letters ("Dostoevsky" / "Dostoyevsky", "Gorbachev" / "Gorbachov").
  */
 export function looseSurnameMatch(a: string, b: string): boolean {
   const la = looseLatin(a);
@@ -145,7 +167,9 @@ export function looseSurnameMatch(a: string, b: string): boolean {
   const sb = skeleton(lb);
   if (sa.first !== sb.first || sa.rest !== sb.rest) return false;
   if (sa.rest.length < 2) return la.replace(/(.)\1+/g, '$1') === lb.replace(/(.)\1+/g, '$1');
-  return true;
+  const ea = la.replace(/(.)\1+/g, '$1').replace(/[aeiou]+$/, '');
+  const eb = lb.replace(/(.)\1+/g, '$1').replace(/[aeiou]+$/, '');
+  return editDistance(ea, eb) <= Math.max(1, Math.floor(Math.max(ea.length, eb.length) / 4));
 }
 
 /** The first letter of a given name or initial, in loose Latin (for cross-script initials). */

@@ -1,5 +1,80 @@
 # Changelog
 
+## 0.10.0 — 2026-12-18
+
+Names and author comparison. A reference's author list was read short or not at all in several
+written shapes, so the author check was skipped (`not_comparable`) and a record with the same title
+by other people was accepted, or the right record was rejected; and one surname in common accepted a
+record whatever the rest of the cited list said.
+
+### Changed
+- **Compare back (DOI matcher).** A reference listing three or more persons in a Vancouver list or
+  `Surname, I.` pairs, of whom at most one is among the record's two or more persons, now gets
+  `authorCheck: 'mismatched'` (before: `matched` on that one shared surname). A name two letters
+  off (`Jonse`/`Jones`), a person deposited with given and family swapped, and a name in a script
+  that cannot be compared count as present. Two-author references and records listing one person are
+  not compared back. **Not changed:** a shared surname whose cited initials conflict with the
+  record's given name still matches; rounds 11 and 17 and the 0.2.x parity set accept such records
+  (`Moodie, L.` for Erica E. M. Moodie). **What a consumer may see:** fewer DOIs where Crossref's
+  same-title record is by a different team that shares one surname.
+- **Group authors are compared (DOI matcher).** A reference whose author is a group (`Open Science
+  Collaboration.`, `World Health Organization.`, `CMS Collaboration, A. M. Sirunyan et. al.`,
+  `A. M. Sirunyan et al. [CMS]`) against a record listing that group as `author.name` now gets
+  `authorCheck: 'matched'` (before: `not_comparable`, or `mismatched` for the CMS list, which
+  rejected the right JHEP record). Compared folded, a leading `The` and a closing `Collaboration` set
+  aside. Another group name (`OSC`) stays `not_comparable`. In the labelled set, the 19 `right:corporate-author` rows
+  change their `authorCheck` from `not_comparable` to `matched` (no decision changes).
+- **One-letter surnames (DOI matcher).** A name written `Shakthi Kiran R` (Crossref family `R`,
+  given `Shakthi Kiran`) cited as Vancouver `R SK`, `R S.K.`, APA `R, S. K.` or IEEE `S. K. R` is
+  read and matches a record person of that family whose given name starts with the cited initial.
+  Before, the APA and IEEE forms read no author and any same-title record was accepted, and the
+  Vancouver form read `SK` and rejected the right record. Real record: 10.1109/icaccs60874.2024.10717184;
+  the labelled set's 3 wrong accepts and 1 right reject (all this record) are now right, and 10 more
+  accepted rows of it report `matched` instead of `not_comparable`.
+  Deduplication of these names is unchanged (see Known).
+- **Vancouver lists in capitals (DOI matcher).** `IWAMOTO J, TAKEDA T`, `VAN DER BERG JH`,
+  `GARCIA MARQUEZ G`, `MÜLLER K` are read as a list. Before, only the first word was read
+  (`VAN DER BERG JH` gave `JH`), so a record listing the second author, or van der Berg himself,
+  was rejected. A group author in capitals (`WORLD HEALTH ORGANIZATION.`) is not read as a person.
+- **Authors after "et al." and list numbers (DOI matcher).** `A. M. Sirunyan et al., JHEP 03 (2019)
+  082` reads Sirunyan (before: no author, so the title-less JHEP reference was not identified by its
+  volume and page). A list number is set aside also as `[1]Smith`, `1.Smith`, before a particle
+  (`[1] van der Berg JH`, which read `JH`) and bare before an author entry (`1 Smith J,`); a title
+  opening with a number (`10 Simple Rules`) is not a list number.
+- **Cross-script surnames need the vowels (matcher and deduplication).** The loose romanisation
+  compared a Cyrillic or Greek surname with a Latin one by consonant skeleton only, so `Мартин`
+  matched `Morton` (`compareAuthors(['Мартин, А.'], ['Morton, A.'])` was 1, now 0). The vowels must
+  now agree within one edit per four letters, final vowels set aside: `Dostoevsky`/`Dostoyevsky`,
+  `Иванова`/`Ivanov`, `Петровская`/`Petrovsky`, `Горбачёв`/`Gorbachov` still match.
+- **`splitAuthorList` keeps an organisation whole.** `Department of Health and Human Services`,
+  `National Academies of Sciences, Engineering, and Medicine` and `Centers for Disease Control and
+  Prevention` are one author (before: 2, 3 and 2). A given part with initials no longer joins a
+  name before `;`, `&` or "and": `Smith and Jones J` and `Department of Health and Smith J` are two
+  authors (before: one, `Smith, Jones J`).
+- **`parseName`: a separate `d` is an initial.** `D Smith` and folded `d smith` are surname `smith`,
+  initials `d` (before: surname `d smith`), so `compareAuthors(['D Smith'], ['Smith, D.'])` is 1
+  (was 0.75). `D'Angelo` (one token) and `d angelo m` keep the particle; a folded `d angelo` alone
+  also has its particle reading in deduplication (0.75 against `D'Angelo, M.`, as before).
+- **`Garcia Marquez G.` in deduplication.** `parseName` still reads it like `Smith John A.`
+  (surname `garcia`, round 11); deduplication now also tries the two-word surname, at most 0.75:
+  against `Garcia Marquez, Gabriel` or `Gabriel Garcia Marquez` 0.75 (was 0).
+
+### Measured, not changed
+- **Title word stems on long titles (d-1721e0).** Turning the stems off changes one labelled verdict
+  of 1093 DOI rows, a right accept of a nine-word title written `hepatiti` for `hepatitis`, which it
+  turns into a wrong reject; no labelled verdict is wrong because of a stem. Stems stay on for every
+  title length.
+- **`sameSurname` vs the DOI matcher (d-86f43a).** The matcher also accepts a surname that is a
+  whole word of the other (`Ruiz` / `Hernandez Ruiz`, kept for 0.2.x parity); giving
+  `sameSurname` the same rule made 4 owner-labelled deduplication pairs merge (`Maria Garcia` /
+  `Mario Garcia`: the whole name read as a surname held `Garcia`), so the two stay different.
+
+### Known
+- One-letter surnames in deduplication (`R SK` vs `R Shakthi Kiran` vs `r s k`; 4 labelled missed
+  merges) are unchanged: `parseName` cannot tell `R Shakthi Kiran` from `J Smith`.
+- A comma list of full names (`Smith, John, Jones, Kate`) is still split at every comma: it cannot
+  be told from a list of four surnames (`Smith, Jones, Brown, Lee`).
+
 ## 0.9.0 — 2026-12-17
 
 Matching: which record is the same work. A preprint and its published version, Part I and Part II,

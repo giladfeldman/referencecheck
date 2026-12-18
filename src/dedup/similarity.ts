@@ -47,11 +47,24 @@ function readings(name: ParsedName): Reading[] {
  * The second reading of a name written surname first with no comma, two words and then
  * initials ("Garcia Marquez G", "Bazhin Alexandr V", "smith john a"): the two words may be a
  * surname of two words, or a surname and a given name. parseName keeps the two-word
- * surname (the Vancouver form); this is the other reading, scored as a name of unknown
- * order (round 11).
+ * surname (the Vancouver form) without a period, and the surname-and-given reading with one
+ * ("Garcia Marquez G.", "Smith John A."); this is the other reading, scored as a name of
+ * unknown order (round 11; with a period, 0.10.0).
  */
 function secondReading(name: ParsedName): Reading | null {
-  if (name.order !== 'known' || name.given !== undefined || !name.initials || name.raw.includes(',')) return null;
+  if (name.order !== 'known' || !name.initials || name.raw.includes(',')) return null;
+  // "D Smith" is read D. Smith; its other reading is the particle surname "d smith" (a folded
+  // "d angelo" is D'Angelo; 0.10.0, d-7af332).
+  if (name.initials === 'd' && name.given === undefined && /^d\s+\S+$/iu.test(name.raw.trim())) return { surname: `d ${name.surname}`, items: [] };
+  // "Garcia Marquez G." (a period, no comma) is read like "Smith John A.", surname first then a
+  // given name; its other reading is the two-word surname "garcia marquez" with the initials
+  // after it (0.10.0, d-9f33a3).
+  if (name.given !== undefined) {
+    const g = name.given.split(' ').filter(Boolean);
+    if (name.surname.includes(' ') || g.length < 2 || g[0].length < 2 || g.slice(1).some((x) => x.length > 1)) return null;
+    if (foldForMatch(name.raw.trim().split(/\s+/)[0]) !== name.surname) return null;
+    return { surname: `${name.surname} ${g[0]}`, items: g.slice(1) };
+  }
   const w = name.surname.split(' ').filter(Boolean);
   if (w.length !== 2 || isParticle(w[0])) return null;
   return { surname: w[0], items: [w[1], ...name.initials] };

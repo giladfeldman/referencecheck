@@ -35,13 +35,9 @@ const results = await scoreRows(lib, (items) => {
  * contains (`has`, when rows of one class and note differ in outcome), with the reason.
  */
 const KNOWN: Array<{ cls: string; note?: string; has?: string; why: string }> = [
-  { cls: 'doi/right:vancouver', note: 'retracted-title-case.json', why: 'one-letter surnames written Vancouver ("R SK"): "SK" is read as the surname' },
   { cls: 'dedup/same:consumer~vancouver', note: 'retracted-title-case.json', why: 'one-letter surnames: "R SK" with no case is read as initial R, surname SK' },
   { cls: 'dedup/same:et-al-string', note: 'retracted-title-case.json', has: 'R SK, A S, et al.', why: 'one-letter surnames: "R SK, A S, et al." is read as initials and surnames SK, S' },
   { cls: 'dedup/same:surname-full-given', note: 'retracted-title-case.json', why: 'one-letter surnames: "R Shakthi Kiran" has no surname of two letters to compare' },
-  { cls: 'doi/wrong:same-title-other-authors', note: 'retracted-title-case.json', why: 'one-letter surnames ("R, S. K.") are not read, so only the title is compared (not_comparable)' },
-  { cls: 'doi/wrong:same-title-other-authors~given-first', note: 'retracted-title-case.json', why: 'one-letter surnames are not read, so only the title is compared (not_comparable)' },
-  { cls: 'doi/wrong:same-title-other-authors~mixed-script-record', note: 'retracted-title-case.json', why: 'one-letter surnames are not read, so only the title is compared (not_comparable)' },
 ];
 const isKnown = (r: { row: any }) =>
   KNOWN.some((k) => k.cls === `${r.row.kind}/${r.row.cls}` && (k.note === undefined || k.note === r.row.note) && (k.has === undefined || JSON.stringify(r.row).includes(k.has)));
@@ -99,9 +95,13 @@ describe('labelled release set', () => {
     expect(oneWord?.decision).toBe('reject');
     const folded = results.filter((r) => r.row.cls === 'right:folded');
     expect(folded.every((r) => r.result.authorCheck === 'not_comparable')).toBe(true);
-    // A reference that starts with its title, or names a group author, has no surname to
-    // compare: accepted on title and year, and said so (round 11).
-    for (const cls of ['right:no-authors', 'right:corporate-author', 'right:corporate-reference-person-record']) {
+    // A reference that starts with its title, or a group author against a record of persons, has
+    // no surname to compare: accepted on title and year, and said so (round 11).
+    // A group author in both the reference and the record is compared (0.10.0, d-1a3b00): matched.
+    const groups = results.filter((r) => r.row.cls === 'right:corporate-author');
+    expect(groups.length).toBeGreaterThan(10);
+    expect(groups.map((r) => r.result?.authorCheck)).toEqual(groups.map(() => 'matched'));
+    for (const cls of ['right:no-authors', 'right:corporate-reference-person-record']) {
       const rows = results.filter((r) => r.row.cls === cls);
       expect(rows.length).toBeGreaterThan(10);
       expect(rows.map((r) => r.result?.authorCheck)).toEqual(rows.map(() => 'not_comparable'));
