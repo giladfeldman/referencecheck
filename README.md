@@ -223,8 +223,8 @@ checks.
   `network`, and for retractions `not_indexed` and `invalid_doi`). An empty result with `complete: false` means
   "we did not find out".
 - **DOI search flags:** `findDOIFromReferenceDetailed` returns `flags` when the reference itself
-  has an issue to report: `author_initial_conflict` (a candidate that matched on everything but a
-  cited first initial, so likely a typo in the reference; with the candidate `doi` and `author`
+  may have an issue to report: `author_initial_conflict` (a candidate that failed no other check but a
+  cited first initial: a likely typo in the reference, or a name the author also goes by; with the candidate `doi` and `author`
   `{ surname, citedInitial, recordGiven }`) and `ambiguous_author_list` (a comma-only author list
   such as `Smith, Jones, Brown, Lee` that cannot be read one way; the authors were not compared).
   A flag never changes `status` or `result` ([details](./docs/API.md)).

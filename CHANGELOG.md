@@ -95,7 +95,7 @@ record whatever the rest of the cited list said.
   and Kate Jones` (9 real references) and `Smith, J., Jones, K.` are unchanged.
 - **`S. R.`, a one-letter surname or two initials (d-9cb5d6): no change** (owner decision).
 - **Deduplication follows the matcher on two-word surnames (d-86f43a; owner: "Dedup follows the
-  matcher").** One word of a two-word (Spanish, Portuguese) surname with given names or initials
+  matcher").** One word of a surname of two words or more (Spanish, Portuguese: `López de la Torre`) with given names or initials
   that agree on both sides is the same author: `compareAuthors(['García D.'], ['García Dauder,
   D.'])`, `Vedor J. E.` / `Ereiras Vedor, J. E.`, `Ruiz, M.` / `Hernández Ruiz, M.` are 1 and such
   pairs merge at the README weights (before, they were kept apart; `Ruiz` / `Hernández Ruiz` was
@@ -104,6 +104,27 @@ record whatever the rest of the cited list said.
   `Wang Li` / `Wang Lin`, `John Smith` / `Jon Smith`, `Anna Mueller` / `Anne Mueller` stay different.
   Evidence: 15 of 37 real space-separated double surnames (41%) were cited with one of the two
   words; the matcher accepted 14 of them. The labelled report is unchanged (0 rows differ).
+  The other side of this decision: two different people sharing a first surname and an initial
+  score 1 too (`García, G.` for Gabriel García, 10.1039/c2dt12187e, and `García Márquez, G.`,
+  10.22201/fpsi.20074778e.3.2.6.46095); title and year still decide whether two references merge.
+
+### Review fixes (consult round 1, real references)
+- **An organisation of three words after `&` or a comma is its own author (`splitAuthorList`).**
+  `Department of Health and Social Care & Public Health England` was one author and `Department of
+  Health, Public Health England, and NHS England` two; now two and three. The rest of an
+  organisation's name joined to the one before is one or two words (`Human Services`, `Social Care`,
+  `Engineering`).
+- **A title-first reference whose title is a comma list is not flagged.** `News, Notes, and Queries.
+  Medical History, 43(1), 111–113 (1999).` (10.1017/S0025727300064759, no author) was flagged
+  `ambiguous_author_list` and its title read as authors; the flag and the `not_comparable` author
+  reading now skip a reference that opens with the found record's title.
+- **A group author followed by `et al.` is compared.** `International HapMap Consortium et al.`
+  against 10.1038/nature02168 (group `†The International HapMap Consortium`) was `not_comparable`;
+  now `matched`, as `International HapMap Consortium, et al.` already was.
+- **The `author_initial_conflict` flag says the initials differ, not that the reference is wrong.**
+  The cited initial can be a name the author also uses (Kristóf J. C. Nyíri cited as `Nyíri KJC`);
+  the docs no longer call it a typo for certain, and say the year or title check may be
+  `not_comparable` on a flagged candidate.
 
 ### Measured, not changed
 - **Title word stems on long titles (d-1721e0).** Turning the stems off changes one labelled verdict

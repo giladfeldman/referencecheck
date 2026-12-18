@@ -615,7 +615,7 @@ function groupKey(name: string): string {
  */
 function referenceGroups(section: string, names: readonly string[]): string[] {
   const out = new Set<string>();
-  const first = section.split(/[.,;(]/)[0].trim();
+  const first = section.split(/[.,;(]/)[0].replace(/\s+et\.?\s*al\b\.?$/iu, '').trim();
   if (isGroupName(first)) out.add(groupKey(first));
   for (const n of names) if (isGroupName(n)) out.add(groupKey(n));
   const bracket = section.match(/\bet\.?\s*al\b\.?\s*\[([^\]\n]{2,60})\]/iu);
@@ -761,6 +761,13 @@ function majorityScript(text: string): string {
 }
 
 /** Every word of a title, folded, in order (markup removed). */
+/** The reference opens with the first three words (two at least) of this title: it names no author before it. */
+function opensWithTitle(referenceText: string, title: string): boolean {
+  const head = titleSequence(title).slice(0, 3);
+  const opening = foldForMatch(referenceText).split(' ');
+  return head.length >= 2 && head.every((w, i) => opening[i] === w);
+}
+
 function titleSequence(title: string): string[] {
   return foldForMatch(title.replace(/<[^>]+>/g, ' ')).split(' ').filter(Boolean);
 }
@@ -1632,9 +1639,7 @@ function validateDOIMatch(rawReferenceText: string, crossrefResult: any): MatchV
   // A reference that starts with this record's title ("Instrumental Variables Analysis and
   // Mendelian Randomization ... (2024)") names no author before it: a word of that title read
   // as a surname ("Instrumental", the "and" read as joining two authors) is not one (review 11).
-  const head = titleSequence(crossrefTitle(crossrefResult)).slice(0, 3);
-  const opening = foldForMatch(referenceText).split(' ');
-  const titleFirst = head.length >= 2 && head.every((w, i) => opening[i] === w);
+  const titleFirst = opensWithTitle(referenceText, crossrefTitle(crossrefResult));
   const refAuthors = read.names.filter((r) => !(read.uncertain.has(r) || titleFirst) || !foldForMatch(r).split(' ').some((w) => titleWords.has(w)));
   // A family of one letter is an initial filed as the family ("R" with given "Shakthi Kiran",
   // a common deposit of names written "Shakthi Kiran R"): the surname is then in `given`, and
@@ -1670,7 +1675,9 @@ function validateDOIMatch(rawReferenceText: string, crossrefResult: any): MatchV
   let authorCheck: DoiMatchCheck = 'not_comparable';
   // A comma-only list of single words cannot be read one way (owner decision 2026-12-18,
   // d-8b663f): the author check is not judged on it, and the search outcome flags it.
-  const ambiguousList = ambiguousAuthorList(referenceText);
+  // A title-first reference whose title is a comma list ("News, Notes, and Queries.") has no
+  // author section (v0.10.0 consult round 1, 10.1017/S0025727300064759).
+  const ambiguousList = !titleFirst && ambiguousAuthorList(referenceText);
   let conflicts: InitialConflict[] = [];
   if (!ambiguousList && refAuthors.length > 0 && crossrefAuthors.length > 0) {
     // Crossref authors none of the reference's surnames can be compared with (Han against
@@ -1855,7 +1862,7 @@ export interface DoiSearchOutcome {
  * - `author_initial_conflict` (d-84296a): a candidate that would have been accepted (year, title,
  *   notice and version checks pass, surnames agree) was rejected only because a cited first
  *   initial is not the first letter of any given name of the record's author of that surname
- *   ("Smith, J. A." against Karen Smith): the reference likely has a typo in the initial. `doi`
+ *   ("Smith, J. A." against Karen Smith): a likely typo in the initial, or a name the author also goes by. `doi`
  *   is the candidate, `author` names the surname, the reference's initial and the record's given
  *   name. One flag per conflicting author per candidate; the candidate is in `rejected` with a
  *   reason starting "Initial mismatch: ".
@@ -1940,10 +1947,13 @@ export async function findDOIFromReferenceDetailed(
   // removed, not kept as a request that cannot succeed.
   const parts = subEntries(referenceText);
   if (parts && parts.length > 1) outcome.otherSubEntries = parts.slice(1);
-  if (ambiguousAuthorList(parts ? parts[0] : referenceText)) {
+  const first = parts ? parts[0] : referenceText;
+  await findDOIFromSearchAPI(first, creds, outcome);
+  // Flagged after the search: when the record found opens the reference with its title, the comma
+  // list is that title, not an author list.
+  if (ambiguousAuthorList(first) && !(outcome.result?.title && opensWithTitle(first, outcome.result.title))) {
     addFlag(outcome, { code: 'ambiguous_author_list', detail: 'The author list is separated only by commas and has no initials, so surnames cannot be told from given names; the authors were not compared.' });
   }
-  await findDOIFromSearchAPI(parts ? parts[0] : referenceText, creds, outcome);
   return outcome;
 }
 
@@ -2008,7 +2018,7 @@ async function findDOIFromSearchAPI(
         for (const c of matchValidation.initialOnly ?? []) {
           addFlag(outcome, {
             code: 'author_initial_conflict',
-            detail: `The reference gives ${c.surname} the initial ${c.citedInitial}, but ${cleanDoiInput(item.DOI)} lists ${c.surname}, ${c.recordGiven}; everything else matches, so the initial may be a typo.`,
+            detail: `The reference gives ${c.surname} the initial ${c.citedInitial}, but ${cleanDoiInput(item.DOI)} lists ${c.surname}, ${c.recordGiven}; no other check failed, so the initial may be a typo or a name the author also goes by.`,
             doi: cleanDoiInput(item.DOI),
             author: { ...c },
           });
