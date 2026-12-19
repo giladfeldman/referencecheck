@@ -4,7 +4,7 @@
  * ssrn.com overriding a journal DOI; a suggested DOI switching off the link; a DOI Crossref
  * cannot answer for read as clean; a junk DOI hiding the DOI in a doi.org link; a suggested
  * DOI beating the author's link; a junk DOI reported as the reference's DOI). This matrix
- * states the rule once, independently of the code, and checks all 210 combinations:
+ * states the rule once, independently of the code, and checks all 324 combinations:
  *
  *   author's DOI = the `doi` field when it is a full DOI, else the DOI in a doi.org `url`.
  *   With an author's DOI: a known preprint prefix decides; else Crossref decides; when
@@ -30,13 +30,18 @@ jest.unstable_mockModule('axios', () => {
 });
 const preprint = await import('../../src/preprint/preprintDetectionService.js');
 
-const J = '10.1016/j.cell.2020.01.001'; // journal article in Crossref
-const J2 = '10.1037/xge0001234'; // journal article in Crossref
-const P = '10.31234/osf.io/abcde'; // PsyArXiv
-const P2 = '10.2139/ssrn.999'; // SSRN
-const D = '10.5281/zenodo.1'; // DataCite: Crossref 404
-const E = '10.1000/empty'; // Crossref 200 without a work record
-const PREFIX_SERVER: Record<string, string> = { [P]: 'PsyArXiv', [P2]: 'SSRN', '10.2139/ssrn.123': 'SSRN' };
+// Real records (Crossref, 2026-12-19), each checked by hand: two journal articles, two
+// preprints, a DataCite DOI Crossref answers 404 for. E (a 200 with no record) is a transport
+// shape, constructed. v0.11.0 (d-408d74): every axis is a hand-written table of written forms
+// with the reading a person gives it, never a copy of the code's DOI pattern.
+const J = '10.1177/0956797611417632'; // False-Positive Psychology, journal-article
+const J2 = '10.1126/science.aac4716'; // Estimating the reproducibility..., journal-article
+const P = '10.31234/osf.io/9654g'; // Many Labs 2, PsyArXiv preprint
+const P2 = '10.2139/ssrn.2160588'; // A 21 Word Solution, SSRN preprint
+const PU = '10.2139/ssrn.2694998'; // Specification Curve, SSRN preprint (in a doi.org link)
+const D = '10.5281/zenodo.3233853'; // Zenodo (DataCite): Crossref 404
+const E = '10.1000/empty'; // Crossref 200 without a work record (constructed)
+const PREFIX_SERVER: Record<string, string> = { [P]: 'PsyArXiv', [P2]: 'SSRN', [PU]: 'SSRN' };
 
 const httpError = (status: number) => Object.assign(new Error(`status ${status}`), { isAxiosError: true, response: { status }, toJSON: () => ({}) });
 
@@ -48,48 +53,62 @@ beforeEach(() => {
   crossrefGetMock.mockReset();
   crossrefGetMock.mockImplementation(async (u: unknown) => {
     const doi = decodeURIComponent(String(u).split('/works/')[1]);
-    if (doi === D) throw httpError(404);
+    if (doi.toLowerCase() === D) throw httpError(404);
     if (doi === E) return { status: 200, data: {} };
-    return { status: 200, data: { message: { DOI: doi, type: 'journal-article', relation: {} } } };
+    const preprintRecord = PREFIX_SERVER[doi.toLowerCase()] !== undefined;
+    return { status: 200, data: { message: { DOI: doi, type: preprintRecord ? 'posted-content' : 'journal-article', ...(preprintRecord ? { subtype: 'preprint' } : {}), relation: {} } } };
   });
 });
 
-const DOIS = [undefined, 'n/a', '10/abc', J, P, D, E];
-const SUGGESTED = [undefined, J2, P2];
-const URLS = [undefined, 'https://arxiv.org/abs/2301.12345', `https://doi.org/${J}`, 'https://doi.org/10.2139/ssrn.123', 'https://example.org/page'];
-const TEXTS = ['Smith (2020). A study.', 'Smith (2020). A study. Earlier version at ssrn.com/abstract=1'];
-
-const full = (v?: string) => (v && /^10\.\d{3,9}\/\S+$/.test(v) ? v : '');
-const linkDoi = (u?: string) => (u?.startsWith('https://doi.org/') ? u.slice('https://doi.org/'.length) : '');
-const urlServer = (u?: string) => (u?.includes('arxiv.org') ? 'arXiv' : null);
-const textServer = (t: string) => (t.includes('ssrn.com') ? 'SSRN' : null);
-// What Crossref says: 'journal' (answered, not a preprint) or 'none' (cannot answer).
-const crossref = (doi: string) => (doi === D || doi === E ? 'none' : 'journal');
+// [written in the doi field, the DOI a person reads there ('' = none)].
+const DOIS: Array<[string | undefined, string]> = [
+  [undefined, ''], ['n/a', ''], ['10/abc', ''], // shortDOI that is not registered
+  [J, J], [`doi:${J}`, J], [`https://doi.org/${P}`, P], [`${P}.`, P], [D, D], [E, E],
+];
+// [written in suggested_doi, the DOI read there].
+const SUGGESTED: Array<[string | undefined, string]> = [[undefined, ''], [J2, J2], [P2, P2]];
+// [written in the url field, the DOI it carries, the server it names].
+const URLS: Array<[string | undefined, string, string | null]> = [
+  [undefined, '', null],
+  ['https://arxiv.org/abs/1706.03762', '', 'arXiv'],
+  [`https://doi.org/${J}`, J, null],
+  [`http://dx.doi.org/${J}`, J, null],
+  [`https://doi.org/${PU}`, PU, null],
+  ['https://example.org/page', '', null],
+];
+// [citation text, the server it names].
+const TEXTS: Array<[string, string | null]> = [
+  ['Smith (2020). A study.', null],
+  ['Smith (2020). A study. Earlier version at ssrn.com/abstract=1', 'SSRN'],
+];
+// What Crossref says: 'journal'/'preprint' (answered) or 'none' (cannot answer).
+const crossref = (doi: string) => (doi === D || doi === E ? 'none' : 'answered');
 
 /** The rule, written from the header above, not from the code. [server or null, reported DOI]. */
-function expected(doi: string | undefined, suggested: string | undefined, url: string | undefined, text: string): [string | null, string | undefined] {
-  const author = full(doi) || linkDoi(url);
+function expected(doi: string, suggested: string, url: [string, string | null], text: string | null): [string | null, string | undefined] {
+  const [urlDoi, urlServer] = url;
+  const author = doi || urlDoi;
   if (author) {
     if (PREFIX_SERVER[author]) return [PREFIX_SERVER[author], author];
-    if (crossref(author) === 'journal') return [null, undefined];
-    const u = urlServer(url);
-    return [u, undefined];
+    if (crossref(author) === 'answered') return [null, undefined];
+    return [urlServer, undefined];
   }
-  const t = urlServer(url) ?? textServer(text);
+  const t = urlServer ?? text;
   if (t) return [t, undefined];
-  const s = full(suggested);
-  if (s && PREFIX_SERVER[s]) return [PREFIX_SERVER[s], s];
+  if (suggested && PREFIX_SERVER[suggested]) return [PREFIX_SERVER[suggested], suggested];
   return [null, undefined];
 }
 
-const cases: Array<[string | undefined, string | undefined, string | undefined, string]> = [];
-for (const doi of DOIS) for (const s of SUGGESTED) for (const url of URLS) for (const t of TEXTS) cases.push([doi, s, url, t]);
+type Case = [string | undefined, string | undefined, string | undefined, string, string, string, [string, string | null], string | null];
+const cases: Case[] = [];
+for (const [doi, doiRead] of DOIS) for (const [s, sRead] of SUGGESTED) for (const [url, urlDoi, urlServer] of URLS) for (const [t, tServer] of TEXTS)
+  cases.push([doi, s, url, t, doiRead, sRead, [urlDoi, urlServer], tServer]);
 
 describe('preprint check: every combination of doi, suggested_doi, url and citation text', () => {
-  it('covers 210 combinations', () => { expect(cases.length).toBe(210); });
-  it.each(cases)('doi %j, suggested %j, url %j, text %j', async (doi, suggested_doi, url, raw_text) => {
+  it('covers 324 combinations', () => { expect(cases.length).toBe(324); });
+  it.each(cases)('doi %j, suggested %j, url %j, text %j', async (doi, suggested_doi, url, raw_text, doiRead, sRead, urlRead, tServer) => {
     const issues = await preprint.checkReferenceForPreprint({ id: 'r', raw_text, doi, suggested_doi, url } as any);
-    const [server, reportedDoi] = expected(doi, suggested_doi, url, raw_text);
+    const [server, reportedDoi] = expected(doiRead, sRead, urlRead, tServer);
     expect(issues.map((i: any) => [i.code, i.metadata?.preprintServer])).toEqual(server ? [['IS_PREPRINT', server]] : []);
     for (const i of issues as any[]) {
       // A reported DOI is a full DOI, and the one the decision was made on.
