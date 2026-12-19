@@ -356,7 +356,7 @@ interface DoiSearchOutcome {
 }
 
 interface DoiSearchFlag {
-  code: 'author_initial_conflict' | 'ambiguous_author_list';
+  code: 'author_initial_conflict' | 'ambiguous_author_list' | 'published_version_of_cited_preprint';
   detail: string;                     // a sentence for a report
   doi?: string;                       // author_initial_conflict: the candidate rejected
   author?: { surname: string; citedInitial: string; recordGiven: string }; // author_initial_conflict
@@ -386,7 +386,13 @@ conflicting author per candidate; the candidate is in `rejected` with a reason s
 of three or more single words with no initials, so the authors were not compared and
 title and year decided; set even when the search finds no candidate, but not when the record
 found opens the reference with its title (a title-first reference whose title is a comma list:
-`News, Notes, and Queries.`, 10.1017/S0025727300064759).
+`News, Notes, and Queries.`, 10.1017/S0025727300064759). `published_version_of_cited_preprint`
+(0.11.0): the reference cites a preprint (`arXiv preprint`, `Preprint at arXiv`, a `…rXiv` server,
+`SSRN`, `Research Square`, `Authorea`, `Qeios`) and names no other venue, and the DOI found is a
+journal article, chapter or proceedings paper: the DOI is kept (it is the published version) and
+`doi` names it, so the author can decide which version to cite. Not set when the reference also
+names the journal (physics references add the arXiv number to a journal citation), or when the
+DOI found is itself on a preprint prefix (old SSRN records are typed journal-article).
 
 ## Shared input readers
 
@@ -496,7 +502,8 @@ was unreachable.
 
 `Promise<Map<doi, RetractionInfo>>`, 5 at a time with a 1 s pause. Read each `verdict`. All
 DOIs share one `options.citing`; its Crossref record is fetched at most once per batch, and only
-if something is flagged.
+if something is flagged. From 0.11.0 a transient failure of that lookup (rate limit, timeout,
+network, 5xx) is not kept: the next flagged reference asks again.
 
 ```ts
 interface RetractionCheckOptions {
@@ -567,6 +574,21 @@ interface RetractionSourceUnavailable {
   publisher stamping the article's date, so `retractionDate` comes from another entry or is
   absent. When the chosen entry names the work's own DOI, `retractionNoticeUrl` uses the one
   distinct notice DOI another entry of that type carries, else it is absent.
+  From 0.11.0 an entry whose type is a recognised non-retraction type (`correction`, `erratum`,
+  `corrigendum`, `expression_of_concern`, `addendum`, `clarification`, `new_version`,
+  `new_edition`) is never read as a retraction by its label ("Correction to Retraction Policy");
+  an unrecognised type is still read by its label (the real `retracion` deposit).
+- Title markers (the fallback when no `updated-by` entry is one): `[Retracted]`, `(Retracted)`,
+  `[Retracted Article]`; `Retracted:` / `Retracted –` / `Retracted - ` (an ASCII hyphen only
+  followed by a space; "Retracted-article ..." is a word); `RETRACTED` in capitals when followed by
+  the end, punctuation, a non-Latin script, `ARTICLE`/`CHAPTER`/`PAPER` or a word with a
+  lower-case letter (an all-caps title ABOUT retraction, "RETRACTED PUBLICATIONS IN ...", is not a
+  marker); the same for Removed and Withdrawn. From 0.11.0 **a retraction notice for another work
+  is not flagged by its title**: a record whose `update-to` names another DOI with a
+  retraction-like type, and not itself, is the notice (10.3892/ol.2018.7943 "[Retracted]
+  Pediatric sarcomas (Review)" retracts 10.3892/ol.2017.7467; Hindawi notices are titled
+  "Retracted: <original title>"). A notice that is itself retracted is still flagged by its own
+  `updated-by`.
 - `RetractionUnavailableReason`: `rate_limited`, `timeout`, `server_error` (a 5xx), `network`,
   `internal_error`, `not_indexed` (a Crossref 404: the DOI is not a Crossref work, which says
   nothing about retraction), `http_error` and `malformed_response`. From 0.7.0 these name a
@@ -596,24 +618,43 @@ interface RetractionSourceUnavailable {
   not "not replaced"**: Crossref Labs serves an empty Retraction Watch block for
   10.1093/carcin/bgs140, whose own title reads "RETRACTED AND REPLACED", and Crossref's
   `updated-by` entry is a plain `retraction` on every retract-and-replace case probed.
+  From 0.11.0 Crossref Labs' silence counts only when Labs holds the Retraction Watch record:
+  when Crossref's own `updated-by` names a Retraction Watch retraction (`source:
+  "retraction-watch"`) and Labs has no Retraction Watch record for the work, the status is
+  `unknown` / `source_incomplete` (measured 2026-12-19: 10.1093/carcin/bgs140 and
+  10.1093/ecam/neq027, and 3 of 24 sampled Retraction Watch retractions, all recorded in 2026).
+  Labs is still read because only it serves the Retraction Watch reason and notes.
 - `RetractionReplacementEvidence`, cheapest first: `crossref_is_replaced_by` (Crossref
   `relation['is-replaced-by']` naming another DOI), `title_marker` (the work's own title starts
   "RETRACTED AND REPLACED" (or REPUBLISHED, "&" for "and") in capitals, bracketed or followed by a separator; a sentence-case title
-  about retraction is not a marker), `notice_title` (the retraction notice's title starts "Notice of
-  Retraction and Replacement", "Retraction and Republication" (NEJM) or "Retraction and
-  replacement of"), `retraction_watch_reason` (the Retraction Watch record served by Crossref Labs,
-  `api.labs.crossref.org`, gives the reason "Retract and Replace"; Crossref labels that block's
+  about retraction is not a marker), `notice_title` (a retraction notice's title starts "Notice of
+  Retraction and Replacement", "Retraction and Republication" (NEJM), "Retraction and
+  Re-publication" or "Retraction and replacement of", the phrase ending there; from 0.11.0 every
+  distinct notice DOI of a retraction-like `updated-by` entry is read, not only the linked one, and
+  a notice whose `update-to` names only other works is not evidence for this one), `retraction_watch_reason` (the Retraction Watch record served by Crossref Labs,
+  `api.labs.crossref.org`, gives the reason "Retract and Replace", the whole value, so "Do not
+  Retract and Replace" is not it; one unreadable record no longer hides a readable one; Crossref labels that block's
   keys unstable, so any unreadable shape is `unknown`, never `not_recorded`). `replacementDOI`
   comes from `is-replaced-by`, or from a DOI in the Retraction Watch notes that Crossref confirms
   is a work, and only when it follows a replacement cue ("see instead", "replaced by",
-  "republished", "replacement"; not negated), is not the work, one of its notices or the notice Retraction
-  Watch names (`target-doi`), and is the one such work; a cued DOI whose lookup failed blocks the
-  choice. Several distinct `is-replaced-by` DOIs give no `replacementDOI`. `updated-by` `new_version` is deliberately not read as a replacement:
+  "republished", "replacement", also with an article word: "replaced by the article X", "the
+  replacement is available at X"; not negated within its clause), is not the work, one of its
+  notices (a `new_version` / `new_edition` entry may be named) or the notice Retraction Watch
+  names (`target-doi`), is not itself a retraction notice, and is the one such work; a cued DOI
+  whose lookup failed, or that is no Crossref work, blocks the choice, and a publisher URL's
+  article id is cut off only when the full form is answered "not a Crossref work". Several distinct `is-replaced-by` DOIs give no `replacementDOI`. `updated-by` `new_version` is deliberately not read as a replacement:
   F1000Research 10.12688/f1000research.8114 v1 lists v2 and v3 as new versions, and both were
   retracted too.
-- `RetractionReplacementUnknownReason`: `not_requested` (`checkReplacement: false`),
-  `lookup_failed`, `malformed_response`; `detail` names the lookup.
-- Cost: the replacement lookups run for FLAGGED references only: the notice's Crossref record,
+- `RetractionReplacementUnknownReason`: `not_requested` (`checkReplacement: false`, or from
+  0.11.0 Crossref not among `sources`, so no Crossref record was read; before, that read
+  `lookup_failed`), `lookup_failed`, `malformed_response`, `source_incomplete` (0.11.0: Crossref
+  Labs holds no Retraction Watch record although Crossref names one); `detail` names the lookup.
+- OpenRetractions (opt-in): from 0.11.0 its positive answer no longer stops the cascade when
+  Crossref is also among `sources`: Crossref is still asked, so `checked` / `complete` say whether
+  it answered (before, `true` with Crossref never consulted) and the replacement lookup has a
+  record. The verdict and fields stay OpenRetractions'. A `retraction_notice_url` that is the
+  work's own DOI is dropped, and a non-string `reason` or URL is not bound.
+- Cost: the replacement lookups run for FLAGGED references only: each distinct notice's Crossref record,
   the Crossref Labs record and, each cued DOI the notes name (at most a few requests per
   retracted reference; none for a clean one).
 

@@ -106,9 +106,11 @@
  * independently of Crossref's own update filter (Mehra 2020, STAP, Stapel 2011,
  * Séralini 2012, Hwang 2005) `updated-by` carried the retraction 5/5 and a
  * capitalised title marker only 3/5. But `10.1109/icaccs60874.2024.10717184`
- * and `10.3892/ol.2018.7943` are retracted with an EMPTY `updated-by`, caught
- * only by their titles. Coverage is good, not total, and no single signal
- * suffices — which is why the title fallback stays.
+ * is retracted with an EMPTY `updated-by`, caught only by its title. Coverage is
+ * good, not total, and no single signal suffices — which is why the title
+ * fallback stays. (`10.3892/ol.2018.7943`, once listed here, is the retraction
+ * NOTICE for 10.3892/ol.2017.7467; from 0.11.0 it reads clean, see
+ * `isNoticeForAnotherWork`.)
  */
 
 import axios from 'axios';
@@ -217,6 +219,11 @@ export interface RetractionTimingInfo {
  *   an EMPTY Retraction Watch block for 10.1093/carcin/bgs140, whose own title
  *   reads "RETRACTED AND REPLACED"; and the Crossref `updated-by` entry of every
  *   retract-and-replace case probed is a plain `retraction` with no reason.
+ *   From 0.11.0 an empty Labs answer is `unknown` / `source_incomplete` when Crossref's
+ *   `updated-by` names a Retraction Watch record Labs does not hold (Labs is out of date:
+ *   3 of 24 Retraction Watch retractions sampled 2026-12-19 had an empty Labs block, each
+ *   recorded in 2026, and so does bgs140). Labs is still read because it alone serves the Retraction Watch REASON
+ *   ("Retract and Replace") and notes; Crossref's main record carries neither.
  * - `unknown` — no source says so and a lookup failed, returned a body it could
  *   not read, or was turned off (`unknownReason`).
  */
@@ -238,12 +245,20 @@ export type RetractionReplacementEvidence =
   | 'retraction_watch_reason';
 
 export type RetractionReplacementUnknownReason =
-  /** `options.checkReplacement` was `false`; no lookup was made. */
+  /**
+   * No lookup was made: `options.checkReplacement` was `false`, or (0.11.0) Crossref was not
+   * among `sources`, so there was no Crossref record to start from (`detail` says which).
+   */
   | 'not_requested'
   /** A lookup failed (`detail` names which and why). */
   | 'lookup_failed'
   /** A lookup answered with a body this library cannot read (`detail`). */
-  | 'malformed_response';
+  | 'malformed_response'
+  /**
+   * 0.11.0: Crossref Labs answered without the Retraction Watch record that Crossref's own
+   * `updated-by` names (Labs is out of date), so its silence is no "not replaced".
+   */
+  | 'source_incomplete';
 
 export interface RetractionReplacementInfo {
   status: RetractionReplacementStatus;
@@ -463,27 +478,57 @@ const OPEN_RETRACTIONS_API = 'https://api.openretractions.com/doi';
  * literature a meta-science bibliography is full of.
  *
  * Measured the other way too: `10.1109/icaccs60874.2024.10717184` ("Retracted:
- * Faux Reality Detector") and `10.3892/ol.2018.7943` ("[Retracted] Pediatric
- * sarcomas (Review)") are genuinely retracted with an EMPTY `updated-by`, so
- * dropping the title-case and bracketed forms loses real retractions.
+ * Faux Reality Detector") is genuinely retracted with an EMPTY `updated-by`, as
+ * are the bracketed "[RETRACTED] ..." protocols.io records, so dropping the
+ * title-case and bracketed forms loses real retractions.
  */
-const TITLE_MARKERS: ReadonlyArray<readonly [RegExp, RetractionUpdateType]> = [
-  [/^\s*\[\s*retracted\s*\]/i, 'retraction'],
-  [/^\s*retracted(?:\s+article)?\s*[:：\-–—]/i, 'retraction'],
-  [/^\s*RETRACTED(?:\s+ARTICLE)?\b/, 'retraction'],
-  [/^\s*\[\s*removed\s*\]/i, 'removal'],
-  [/^\s*removed\s*[:：\-–—]/i, 'removal'],
-  [/^\s*REMOVED\b/, 'removal'],
-  [/^\s*\[\s*withdrawn\s*\]/i, 'withdrawal'],
-  [/^\s*withdrawn\s*[:：\-–—]/i, 'withdrawal'],
-  [/^\s*WITHDRAWN\b/, 'withdrawal'],
+/**
+ * 0.11.0 (d-314226), measured on 3,000 Crossref titles sampled 2026-12-19:
+ * - A separator is `:` `：` `–` `—`, or an ASCII `-` followed by a space ("Retracted - not
+ *   presented", 10.1016/j.ijrobp.2026.04.040); a hyphen joined to the next word
+ *   ("Retracted-article prevalence") is a compound word, not a marker.
+ * - A bracketed or parenthesised marker may carry "article": "(Retracted)", "[Retracted Article]".
+ * - The capitals form is a marker only when what follows is not more capitals prose: the end of
+ *   the title, punctuation or a non-Latin script, "ARTICLE"/"CHAPTER"/"PAPER", or a word with a
+ *   lower-case letter ("RETRACTED Warped Product ...", 10.46793/kgjmat2105.721m). An all-caps
+ *   title ABOUT retraction ("RETRACTED PUBLICATIONS IN INDIAN SCIENCE: ...") is not one. No
+ *   capitals stamp followed by a capitals word without a separator was found in the sample.
+ */
+const MARKER_SEP = String.raw`(?:[:：–—]|-(?=\s|$))`;
+const CAPS_MARKER_END = String.raw`(?:\s+(?:ARTICLE|CHAPTER|PAPER))?(?=\s*$|\s*[^\sA-Za-z0-9]|\s+\S*[a-z])`;
+const markerPatterns = (word: string, caps: string): RegExp[] => [
+  new RegExp(String.raw`^\s*[\[(]\s*${word}(?:\s+article)?\s*[\])]`, 'i'),
+  new RegExp(String.raw`^\s*${word}(?:\s+article)?\s*${MARKER_SEP}`, 'i'),
+  new RegExp(String.raw`^\s*${caps}${CAPS_MARKER_END}`),
+  // The whole title is the word, in any case ("Retracted", 10.52783/cienceng.v11i1.164;
+  // "Withdrawn", Elsevier meeting abstracts such as 10.1016/j.ijrobp.2018.07.1143, none with an
+  // update relation): the work's content was taken down (owner decision 2026-12-19).
+  new RegExp(String.raw`^\s*${word}(?:\s+article)?\s*[.!]?\s*$`, 'i'),
 ];
+const TITLE_MARKERS: ReadonlyArray<readonly [RegExp, RetractionUpdateType]> = [
+  ...markerPatterns('retracted', 'RETRACTED').map((re) => [re, 'retraction'] as const),
+  ...markerPatterns('removed', 'REMOVED').map((re) => [re, 'removal'] as const),
+  ...markerPatterns('withdrawn', 'WITHDRAWN').map((re) => [re, 'withdrawal'] as const),
+];
+
+/**
+ * Crossref update types that are not a withdrawal from the literature. An entry of one of these
+ * types is never read as a retraction by its label (0.11.0, d-8fafc2: type `correction` labelled
+ * "Correction to Retraction Policy" was flagged). Measured 2026-12-19 on 3,000 correction,
+ * erratum and expression-of-concern notices: every label matched its type; none mentioned
+ * retraction.
+ */
+const NON_RETRACTION_UPDATE_TYPES = new Set([
+  'addendum', 'clarification', 'correction', 'corrigendum', 'erratum', 'expression_of_concern',
+  'new_edition', 'new_version',
+]);
 
 /** The update type an `updated-by` entry represents, or null if it is not one. */
 function entryUpdateType(entry: any): RetractionUpdateType | null {
   const type = typeof entry?.type === 'string' ? entry.type.toLowerCase() : '';
   const match = UPDATE_TYPES_BY_SEVERITY.find((t) => t === type);
   if (match) return match;
+  if (NON_RETRACTION_UPDATE_TYPES.has(type.trim())) return null;
   // Some deposits carry an unrecognised type with a telling label. A label (or
   // type) containing "retrac" is a retraction unless its type already said
   // otherwise. "retrac", not "retract": a full scan of the 81,667 Crossref
@@ -648,8 +693,27 @@ function isNoticeDateUsable(relation: any, workDates: PartialDate[]): boolean {
   return !workDates.some((w) => w.y === own.y && w.m === own.m && w.d === own.d);
 }
 
-/** The marker a title carries, if any. */
+/**
+ * Is this record a retraction NOTICE for another work? Its `update-to` names another DOI with a
+ * retraction-like type, and none names the work itself (an in-place retraction, as Springer and
+ * Elsevier deposit, names the work). Such a notice's title often repeats the marker of the paper
+ * it retracts: 10.3892/ol.2018.7943 "[Retracted] Pediatric sarcomas (Review)" retracts
+ * 10.3892/ol.2017.7467, and Hindawi notices are titled "Retracted: <original title>"
+ * (10.1155/2014/942352). Before 0.11.0 the title fallback flagged the notice itself (d-314226).
+ * A corrigendum stamped "RETRACTED:" has an `erratum` update-to, so it is not one.
+ */
+function isNoticeForAnotherWork(message: any): boolean {
+  const updateTo = message?.['update-to'];
+  if (!Array.isArray(updateTo)) return false;
+  const own = typeof message?.DOI === 'string' ? message.DOI : '';
+  const retractive = updateTo.filter((u) => isJsonObject(u) && entryUpdateType(u) !== null && typeof u.DOI === 'string' && cleanDoiInput(u.DOI));
+  if (retractive.some((u) => own && sameDoiLoose(u.DOI, own))) return false;
+  return retractive.length > 0;
+}
+
+/** The marker a title carries, if any; none on a retraction notice for another work. */
 function findTitleMarker(message: any): RetractionUpdateType | null {
+  if (isNoticeForAnotherWork(message)) return null;
   const titles: unknown[] = Array.isArray(message?.title) ? message.title : [];
   for (const title of titles) {
     if (typeof title !== 'string') continue;
@@ -877,7 +941,15 @@ function makeCitingResolver(
   }
   let pending: Promise<CitingPublicationDate> | undefined;
   const doi = citing.doi as string;
-  return () => (pending ??= resolveCitingPublicationDate(doi, creds));
+  // A transient failure (rate limit, timeout, network, 5xx) is not kept: the next flagged
+  // reference asks again (0.11.0, Sonnet r3 7: one 429 lost the date for the whole batch).
+  // Calls already waiting on the failed lookup share its answer.
+  const transient = new Set(['rate_limited', 'timeout', 'network', 'server_error']);
+  return () =>
+    (pending ??= resolveCitingPublicationDate(doi, creds).then((r) => {
+      if (r.unavailable && transient.has(r.unavailable.reason)) pending = undefined;
+      return r;
+    }));
 }
 
 /**
@@ -991,8 +1063,14 @@ const REPLACED_TITLE_MARKERS: ReadonlyArray<RegExp> = [
  * "Notice of Retraction and Replacement: …", and NEJM's "Retraction and Republication: …"
  * (10.1056/nejmc1806491, the PREDIMED notice). "and" or "&".
  */
-const REPLACEMENT_NOTICE_TITLE =
-  /^\s*(?:notice\s+of\s+)?retraction\s+(?:and|&)\s+(?:replacement|republication)\b/i;
+// 0.11.0: "Re-publication" is read too (Sol 14), and the words must end the phrase: "of", a
+// separator or the end, so "Retraction and replacement policy" is no notice title (d-e79f6a).
+// The phrase in capitals needs no separator, as for the capitals title markers.
+const REPLACEMENT_NOTICE_TITLE_FORMS: ReadonlyArray<RegExp> = [
+  /^\s*(?:notice\s+of\s+)?retraction\s+(?:and|&)\s+(?:replacement|re-?publication)(?=\s*(?:of\b|[:：\-–—.]|$))/i,
+  /^\s*(?:NOTICE\s+OF\s+)?RETRACTION\s+(?:AND|&)\s+(?:REPLACEMENT|RE-?PUBLICATION)\b/,
+];
+const REPLACEMENT_NOTICE_TITLE = { test: (t: string) => REPLACEMENT_NOTICE_TITLE_FORMS.some((re) => re.test(t)) };
 
 /** One DOI key for the whole library (`doiIdentityKey`): before 0.5.0 this was its own copy. */
 const doiKey = (x: string) => doiIdentityKey(x);
@@ -1011,7 +1089,8 @@ function titlesOf(message: any): string[] {
  * Retraction Watch CSV prefixes them with "+".
  */
 function isRetractAndReplaceReason(reason: unknown): boolean {
-  return typeof reason === 'string' && /etract\s+and\s+replace\s*$/i.test(reason.trim());
+  // The whole controlled value, not its suffix: "Do not Retract and Replace" is not it (0.11.0, d-e79f6a).
+  return typeof reason === 'string' && /^\+?\s*r?etract\s+and\s+replace$/i.test(reason.trim());
 }
 
 /**
@@ -1019,11 +1098,17 @@ function isRetractAndReplaceReason(reason: unknown): boolean {
  * first, then the form without a trailing publisher article id. `cued` says the DOI follows a
  * replacement cue ("see instead", "replaced by", "republished as", ...), skipping a URL prefix.
  */
+// 0.11.0: a cue may name the work it points to ("replaced by the article X", "replaced by the
+// corrected article at X", d-42399a) and say where it is ("the replacement is available at X", Sol 15).
 const REPLACEMENT_CUE =
-  /(?:see\s+instead|instead\s+see|replaced(?:\s+(?:by|with))?|replacement(?:\s+(?:article|version|paper))?|republished(?:\s+(?:as|in|at))?|republication|new\s+version|corrected\s+version)\s*(?:is|at|here)?\s*[:\-–—]?\s*$/i;
-/** "not replaced by X", "no replacement: X": a cue that says the opposite. */
+  /(?:see\s+instead|instead\s+see|replaced(?:\s+(?:by|with))?|replacement(?:\s+(?:article|version|paper))?|republished(?:\s+(?:as|in|at))?|republication|new\s+version|corrected\s+version)(?:\s+(?:the|a|an|this))?(?:\s+(?:new|corrected|revised|updated|replacement))?(?:\s+(?:article|paper|version|manuscript|study|publication))?\s*(?:(?:is\s+)?(?:available\s+)?(?:at|here|in)|is)?\s*[:\-–—]?\s*$/i;
+/**
+ * "not replaced by X", "no replacement: X", "not fully replaced by X": a cue that says the
+ * opposite. Only within the cue's own clause: "Not replaced in PubMed, but replaced by X" is a
+ * cue (0.11.0, Sonnet r3 6; Sol 15 for the adverb).
+ */
 const NEGATED_CUE =
-  /\b(?:not|never|no)\s+(?:been\s+|yet\s+)?(?:replaced|republished|replacement)\b[^.;]*$/i;
+  /\b(?:not|never|no)\s+(?:[a-z]+\s+){0,2}?(?:replaced|republished|replacement)\b[^.;,]*$/i;
 
 function doiCandidatesFromNotes(notes: unknown): Array<{ forms: string[]; cued: boolean }> {
   if (typeof notes !== 'string') return [];
@@ -1036,7 +1121,9 @@ function doiCandidatesFromNotes(notes: unknown): Array<{ forms: string[]; cued: 
   // confirms each candidate.
   for (const m of notes.matchAll(/\b10\.\d{3,9}(?:\.\d+)*\/[^\s"<>,;]+/g)) {
     const start = m.index ?? 0;
-    const full = m[0].replace(/[.)\]]+$/, '');
+    // Trailing sentence punctuation is not part of the DOI ("Replaced by 10.1/x: corrected
+    // analysis"; 0.11.0, Sonnet r3 6: before, only . ) ] were cut and the lookup 404ed).
+    const full = m[0].replace(/[.)\]:!?'’]+$/u, '');
     const forms = [full];
     // Publisher URLs append an article id: .../doi/10.1093/jeb/voae082/7733482
     const trimmed = full.replace(/\/\d+$/, '');
@@ -1046,7 +1133,8 @@ function doiCandidatesFromNotes(notes: unknown): Array<{ forms: string[]; cued: 
     // so the note names two replacements and gives none.
     const joined =
       prevEnd >= 0 &&
-      /^[\s,]*(?:and|&|or)?[\s,]*$/i.test(notes.slice(prevEnd, start).replace(introducer, ''));
+      // A closing quote or bracket after A may come before the "and" (0.11.0, Sol 15).
+      /^[\s,"'”’)\]]*(?:and|&|or)?[\s,]*$/iu.test(notes.slice(prevEnd, start).replace(introducer, ''));
     const cued: boolean = (joined && prevCued) || (REPLACEMENT_CUE.test(before) && !NEGATED_CUE.test(before));
     out.push({ forms, cued });
     prevEnd = start + m[0].length;
@@ -1057,7 +1145,7 @@ function doiCandidatesFromNotes(notes: unknown): Array<{ forms: string[]; cued: 
 
 type LookupFailure = {
   ok: false;
-  reason: 'lookup_failed' | 'malformed_response';
+  reason: 'lookup_failed' | 'malformed_response' | 'source_incomplete';
   detail: string;
   /** Crossref answered 404: the DOI is not a Crossref work (an answer, not a failure to look). */
   notIndexed?: boolean;
@@ -1090,9 +1178,14 @@ async function getWork(doi: string, creds?: MetadataCredentials): Promise<Lookup
 /**
  * The Retraction Watch records Crossref Labs holds for a DOI. An absent or
  * empty `cr-labs-updates` (Labs serves `{}`) is an answer: no record. Any
- * other shape is `malformed_response`, never "no record".
+ * other shape is `malformed_response`, never "no record". A list is read record by record
+ * (0.11.0, d-39f164: one unreadable record no longer hides a readable one); `unreadable` counts
+ * the records that could not be read.
  */
-async function getLabsUpdates(doi: string, creds?: MetadataCredentials): Promise<Lookup<any[]>> {
+async function getLabsUpdates(
+  doi: string,
+  creds?: MetadataCredentials
+): Promise<Lookup<{ records: any[]; unreadable: number }>> {
   const mailto = encodeURIComponent(creds?.crossrefEmail || DEFAULT_POLITE_EMAIL);
   try {
     const res = await crossrefGet(
@@ -1105,22 +1198,35 @@ async function getLabsUpdates(doi: string, creds?: MetadataCredentials): Promise
       return { ok: false, reason: 'malformed_response', detail: 'crossref-labs' };
     }
     const block = message['cr-labs-updates'];
-    if (block === undefined || block === null) return { ok: true, value: [] };
+    if (block === undefined || block === null) return { ok: true, value: { records: [], unreadable: 0 } };
     if (Array.isArray(block)) {
-      const readable = block.every(
+      const readable = block.filter(
         (u) =>
           u && typeof u === 'object' && !Array.isArray(u) && Array.isArray(u.reasons) &&
           u.reasons.every((r: unknown) => typeof r === 'string')
       );
-      if (readable) return { ok: true, value: block };
+      if (readable.length > 0 || block.length === 0) {
+        return { ok: true, value: { records: readable, unreadable: block.length - readable.length } };
+      }
       return { ok: false, reason: 'malformed_response', detail: 'crossref-labs: unreadable record' };
     }
-    if (typeof block === 'object' && Object.keys(block).length === 0) return { ok: true, value: [] };
+    if (typeof block === 'object' && Object.keys(block).length === 0) return { ok: true, value: { records: [], unreadable: 0 } };
     return { ok: false, reason: 'malformed_response', detail: 'crossref-labs: unreadable block' };
   } catch (error: any) {
     const u = classifyRequestFailure('crossref', error);
     return { ok: false, reason: 'lookup_failed', detail: `crossref-labs: ${u?.reason ?? 'network'}` };
   }
+}
+
+/**
+ * A Labs record asserted by Retraction Watch: `asserted-by` is its ROR id (005b4k264), or the
+ * `about.source` text names it. Labs also serves publisher (Crossmark) records, which say
+ * nothing about Retraction Watch's reasons (10.3892/ol.2018.7943, read 2026-12-19).
+ */
+function isRetractionWatchRecord(u: any): boolean {
+  const by = typeof u?.['asserted-by'] === 'string' ? u['asserted-by'] : '';
+  const about = typeof u?.about?.source === 'string' ? u.about.source : '';
+  return /005b4k264/i.test(by) || /retraction\s+watch/i.test(about);
 }
 
 /**
@@ -1173,29 +1279,64 @@ async function findReplacement(
   }
   if (titlesOf(message).some((t) => REPLACED_TITLE_MARKERS.some((re) => re.test(t)))) evidence.push('title_marker');
 
-  if (noticeDOI && !sameDoiLoose(noticeDOI, ownDOI)) {
-    const notice = await getWork(noticeDOI, options.creds);
-    if (notice.ok) {
-      if (titlesOf(notice.value).some((t) => REPLACEMENT_NOTICE_TITLE.test(t))) {
-        evidence.push('notice_title');
-      }
-    } else failures.push(notice);
+  // Every distinct notice DOI of a retraction-like `updated-by` entry is read, not only the one
+  // the report links (0.11.0, d-e79f6a / Sol 11: a "Retraction and replacement" notice that lost
+  // the date order was missed). A notice whose `update-to` names only other works is about
+  // another paper, so its title says nothing about this one (d-e79f6a / Sol 10).
+  const updatedBy: any[] = Array.isArray(message?.['updated-by']) ? message['updated-by'] : [];
+  const noticeDOIs = new Map<string, string>();
+  for (const d of [noticeDOI, ...updatedBy.filter((u) => entryUpdateType(u) !== null).map((u) => u?.DOI)]) {
+    const clean = typeof d === 'string' ? cleanDoiInput(d) : '';
+    if (clean && DOI_SHAPE.test(clean) && !sameDoiLoose(clean, ownDOI) && !noticeDOIs.has(doiKey(clean))) {
+      noticeDOIs.set(doiKey(clean), clean);
+    }
+  }
+  for (const d of noticeDOIs.values()) {
+    const notice = await getWork(d, options.creds);
+    if (!notice.ok) {
+      failures.push(notice);
+      continue;
+    }
+    if (!titlesOf(notice.value).some((t) => REPLACEMENT_NOTICE_TITLE.test(t))) continue;
+    const targets = Array.isArray(notice.value['update-to'])
+      ? notice.value['update-to'].filter((u: any) => typeof u?.DOI === 'string' && cleanDoiInput(u.DOI))
+      : [];
+    const aboutThisWork = targets.length === 0 || targets.some((u: any) => sameDoiLoose(u.DOI, ownDOI));
+    if (aboutThisWork && !evidence.includes('notice_title')) evidence.push('notice_title');
   }
 
   const labs = await getLabsUpdates(ownDOI, options.creds);
   if (labs.ok) {
-    const rr = labs.value.filter((u) => u.reasons.some(isRetractAndReplaceReason));
+    const rr = labs.value.records.filter((u) => u.reasons.some(isRetractAndReplaceReason));
+    if (rr.length === 0 && labs.value.unreadable > 0) {
+      failures.push({ ok: false, reason: 'malformed_response', detail: 'crossref-labs: unreadable record' });
+    } else if (rr.length === 0) {
+      // Crossref Labs is out of date (Crossref's Labs page, 2026; measured 2026-12-19: Crossref's
+      // own updated-by names Retraction Watch record 71247 for 10.1093/carcin/bgs140 and 75722 for
+      // 10.1093/ecam/neq027, while Labs serves `{}` for both). When Crossref names a Retraction
+      // Watch retraction record that Labs does not hold, Labs' silence is no answer (d-695b1a).
+      const rwRecord = updatedBy.find((u) => entryUpdateType(u) !== null && String(u?.source).toLowerCase() === 'retraction-watch');
+      const labsHasRw = labs.value.records.some(isRetractionWatchRecord);
+      if (rwRecord && !labsHasRw) {
+        failures.push({
+          ok: false,
+          reason: 'source_incomplete',
+          detail: `crossref-labs holds no Retraction Watch record; Crossref names one${typeof rwRecord['record-id'] === 'string' ? ` (record-id ${rwRecord['record-id']})` : ''}`,
+        });
+      }
+    }
     if (rr.length > 0) {
       evidence.push('retraction_watch_reason');
       if (!replacementDOI && !replacementAmbiguous) {
-        // Not a replacement: the work itself, its notices (every `updated-by` DOI), and the
-        // notice Retraction Watch names (`target-doi`).
+        // Not a replacement: the work itself, its notices (every `updated-by` DOI except a new
+        // version or edition, which a note may name as the replacement: 0.11.0, d-5e5724), and
+        // the notice Retraction Watch names (`target-doi`).
         const exclude = [
           ownDOI,
           noticeDOI ?? '',
-          ...(Array.isArray(message?.['updated-by'])
-            ? message['updated-by'].map((u: any) => (typeof u?.DOI === 'string' ? u.DOI : ''))
-            : []),
+          ...updatedBy
+            .filter((u: any) => !['new_version', 'new_edition'].includes(String(u?.type).toLowerCase()))
+            .map((u: any) => (typeof u?.DOI === 'string' ? u.DOI : '')),
           ...rr.map((u) =>
             typeof u['target-doi'] === 'string'
               ? cleanDoiInput(u['target-doi']) // the shared reader (0.6.0: was a regex of its own)
@@ -1207,6 +1348,11 @@ async function findReplacement(
         // can carry trailing path segments), and it is the ONE such work. A DOI named without a
         // cue (an editorial, a related paper, another notice) is never taken. A cued DOI whose
         // lookup failed (not an answered 404) may be the replacement, so it blocks the choice.
+        // 0.11.0 (Sol 16): the shorter form (a publisher article id cut off) is tried only when
+        // the full DOI is answered "not a Crossref work"; a full DOI that failed is never swapped
+        // for a guess. A cued DOI whose record is itself a retraction notice for some work is not
+        // a replacement (d-e79f6a). A cued DOI Crossref answers 404 for stays "not a work" and does
+        // not block (an earlier decision, pinned in retractionTimingVerdict.test.ts).
         const confirmed = new Map<string, string>();
         let unresolvedCued = 0;
         for (const group of rr.flatMap((u) => doiCandidatesFromNotes(u.notes))) {
@@ -1218,12 +1364,15 @@ async function findReplacement(
             const w = await getWork(c, options.creds);
             if (w.ok && typeof w.value?.DOI === 'string') {
               resolved = true;
-              if (!exclude.some((x) => sameDoiLoose(w.value.DOI, x))) {
+              if (!exclude.some((x) => sameDoiLoose(w.value.DOI, x)) && !isNoticeForAnotherWork(w.value)) {
                 confirmed.set(doiKey(w.value.DOI), cleanDoiInput(w.value.DOI));
               }
               break;
             }
-            if (!w.ok && !w.notIndexed) networkFailure = true;
+            if (!w.ok && !w.notIndexed) {
+              networkFailure = true;
+              break; // failed: neither this form nor a shorter one is known
+            }
           }
           if (!resolved && networkFailure) unresolvedCued += 1;
         }
@@ -1241,7 +1390,9 @@ async function findReplacement(
       evidence,
       unknownReason: failures.some((f) => f.reason === 'lookup_failed')
         ? 'lookup_failed'
-        : 'malformed_response',
+        : failures.some((f) => f.reason === 'malformed_response')
+          ? 'malformed_response'
+          : 'source_incomplete',
       detail: failures.map((f) => f.detail).join('; '),
     };
   }
@@ -1283,12 +1434,20 @@ async function checkWithResolver(
       ? await findReplacement(crossrefMessage, noticeDoiOf(info.retractionNoticeUrl), options)
       : options.checkReplacement === false
         ? { status: 'unknown', evidence: [], unknownReason: 'not_requested' }
-        : {
-            status: 'unknown',
-            evidence: [],
-            unknownReason: 'lookup_failed',
-            detail: 'no Crossref record was read (the answer came from OpenRetractions)',
-          },
+        : !(options.sources ?? DEFAULT_RETRACTION_SOURCES).includes('crossref')
+          ? {
+              // No lookup was made, so none failed (0.11.0, d-e539ba: was lookup_failed).
+              status: 'unknown',
+              evidence: [],
+              unknownReason: 'not_requested',
+              detail: 'crossref is not among the sources, so no Crossref record was read',
+            }
+          : {
+              status: 'unknown',
+              evidence: [],
+              unknownReason: 'lookup_failed',
+              detail: 'the Crossref record could not be read (the answer came from OpenRetractions)',
+            },
   };
 }
 
@@ -1337,6 +1496,8 @@ async function lookupRetraction(
    * otherwise returned a confident clean having consulted nothing at all.
    */
   const isChecked = () => sourcesUnavailable.length === 0 && sourcesChecked.length > 0;
+  /** OpenRetractions' positive answer, when it gave one (see below). */
+  let orPositive: RawRetractionInfo | undefined;
 
   // OpenRetractions — only when the caller asked for it (see the file header). A shortDOI's
   // answer cannot be bound to a work (the record would name the full DOI, or none): no answer
@@ -1369,23 +1530,25 @@ async function lookupRetraction(
         sourcesChecked.push('openretractions');
 
         if (data.retracted === true) {
-          // A dedicated retraction index saying "yes" is definitive, so the
-          // cascade stops here and Crossref is not consulted. `sourcesChecked`
-          // records that, so a caller can still see the verdict rests on one
-          // source.
-          return {
-            info: {
-              isRetracted: true,
-              retractionType: 'retraction',
-              checked: true,
-              sourcesChecked,
-              sourcesUnavailable,
-              retractionDate: sameFormatDate(data.retraction_date),
-              retractionReason: data.reason,
-              retractionNoticeUrl: data.retraction_notice_url,
-              originalPaperDOI: cleanDOI,
-              source: 'openretractions',
-            },
+          // A dedicated retraction index saying "yes" decides the verdict. Before 0.11.0 the
+          // cascade stopped here and reported `checked: true` with Crossref, though asked, never
+          // consulted (Sol r3 19); Crossref is now still asked (below), for coverage and for the
+          // record the replacement lookup starts from. Its fields do not replace these.
+          // A notice link naming the work itself is none (d-42399a), and only strings are bound.
+          const url = typeof data.retraction_notice_url === 'string' ? data.retraction_notice_url.trim() : '';
+          const urlDoi = url ? cleanDoiInput(url) : '';
+          const selfLink = !!urlDoi && DOI_SHAPE.test(urlDoi) && sameDoiLoose(urlDoi, cleanDOI);
+          orPositive = {
+            isRetracted: true,
+            retractionType: 'retraction',
+            checked: true,
+            sourcesChecked,
+            sourcesUnavailable,
+            retractionDate: sameFormatDate(data.retraction_date),
+            retractionReason: typeof data.reason === 'string' ? data.reason : undefined,
+            retractionNoticeUrl: url && !selfLink ? url : undefined,
+            originalPaperDOI: cleanDOI,
+            source: 'openretractions',
           };
         }
       } else {
@@ -1413,6 +1576,35 @@ async function lookupRetraction(
         log.warn('OpenRetractions check failed:', error.message);
       }
     }
+  }
+
+  // OpenRetractions said "retracted": its answer stands. Crossref, when asked for, is still
+  // consulted, so `checked` says whether it answered and the replacement lookup has a record.
+  if (orPositive) {
+    let crossrefMessage: any;
+    if (sources.includes('crossref') && looked.unexpanded) {
+      sourcesUnavailable.push({ source: 'crossref', ...looked.unexpanded });
+    } else if (sources.includes('crossref')) {
+      try {
+        const res = await crossrefGet(`https://api.crossref.org/works/${encodeURIComponent(cleanDOI)}`, { timeout: 5000 }, creds);
+        const message = res?.data?.message;
+        if (res?.status === 200 && isWorkRecordFor(message, cleanDOI)) {
+          sourcesChecked.push('crossref');
+          crossrefMessage = message;
+        } else {
+          sourcesUnavailable.push({
+            source: 'crossref',
+            reason: res?.status === 200 ? 'malformed_response' : 'http_error',
+            detail: res?.status === 200 ? '200 without a work record of this DOI' : String(res?.status),
+          });
+        }
+      } catch (error: any) {
+        const unavailable = classifyRequestFailure('crossref', error);
+        if (unavailable) sourcesUnavailable.push(unavailable);
+        else sourcesChecked.push('crossref');
+      }
+    }
+    return { crossrefMessage, info: { ...orPositive, checked: isChecked(), sourcesChecked, sourcesUnavailable } };
   }
 
   // Crossref — the primary source. Its `updated-by` relations relay Retraction
@@ -1619,7 +1811,8 @@ export async function checkRetractionDetailed(
  * Batch check multiple DOIs for retractions.
  *
  * All DOIs share one citing paper (`options.citing`): its Crossref record is
- * fetched at most once for the whole batch, and only if something is flagged.
+ * fetched at most once for the whole batch, and only if something is flagged; a transient
+ * failure of that lookup is asked again by the next flagged reference (0.11.0).
  */
 export async function checkMultipleRetractions(
   dois: string[],

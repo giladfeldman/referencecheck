@@ -155,12 +155,20 @@ describe('the title fallback catches the forms publishers actually use', () => {
   });
 
   it('Spandidos "[Retracted] …" with an empty updated-by is caught', async () => {
-    crossrefGetMock.mockResolvedValue(fixture('retracted-bracketed.json'));
+    // 0.11.0 (d-314226): the recorded 10.3892/ol.2018.7943 is the retraction NOTICE for
+    // 10.3892/ol.2017.7467 (its update-to says so), so it now reads clean. The bracketed form is
+    // still a marker: derived here by removing that update-to.
+    const derived = fixture('retracted-bracketed.json');
+    delete derived.data.message['update-to'];
+    crossrefGetMock.mockResolvedValue(derived);
 
     const r = await checkRetraction(servedDoi());
 
     expect(r.isRetracted).toBe(true);
     expect(r.retractionType).toBe('retraction');
+
+    crossrefGetMock.mockResolvedValue(fixture('retracted-bracketed.json'));
+    expect((await checkRetraction(servedDoi())).verdict).toBe('clean');
   });
 
   it('a withdrawn preprint titled "WITHDRAWN" is flagged as WITHDRAWN, never retracted', async () => {

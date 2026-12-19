@@ -103,8 +103,10 @@ describe('every result says clean, flagged or could_not_check', () => {
   });
 
   it('flagged: the title-marker fallback', async () => {
-    serve({ '10.3892/ol.2018.7943': fixture('retracted-bracketed.json') });
-    expect((await checkRetraction('10.3892/ol.2018.7943')).verdict).toBe('flagged');
+    // 0.11.0: was 10.3892/ol.2018.7943, which is the retraction NOTICE for 10.3892/ol.2017.7467
+    // (its update-to says so) and now reads clean (tests/retraction/batch6retraction.test.ts).
+    serve({ '10.1109/icaccs60874.2024.10717184': fixture('retracted-title-case.json') });
+    expect((await checkRetraction('10.1109/icaccs60874.2024.10717184')).verdict).toBe('flagged');
   });
 
   it('clean: every source answered and none flags it', async () => {
@@ -377,8 +379,8 @@ describe('retraction timing relative to the citing paper', () => {
   });
 
   it('unknown / no_retraction_date on the title-marker path (no notice to date)', async () => {
-    serve({ '10.3892/ol.2018.7943': fixture('retracted-bracketed.json') });
-    const r = await checkRetraction('10.3892/ol.2018.7943', { citing: { publishedDate: '2025' } });
+    serve({ '10.1109/icaccs60874.2024.10717184': fixture('retracted-title-case.json') });
+    const r = await checkRetraction('10.1109/icaccs60874.2024.10717184', { citing: { publishedDate: '2025' } });
     expect(r.timing).toMatchObject({ timing: 'unknown', unknownReason: 'no_retraction_date' });
   });
 
@@ -640,7 +642,9 @@ describe('retracted-and-replaced is told apart only on recorded evidence', () =>
   it('is-replaced-by naming the work itself is not a replacement', async () => {
     const body = clone(fixture('retraction/retracted-rw-jama.json'));
     body.data.message.relation = { 'is-replaced-by': [{ 'id-type': 'doi', id: JAMA.toUpperCase() }] };
-    serve({ [JAMA]: body, [JAMA_NOTICE]: fixture('retraction/jama-notice.json') });
+    // The recorded Labs answer for JAMA: from 0.11.0 the default EMPTY block is no answer for a
+    // work whose updated-by names a Retraction Watch record (d-695b1a).
+    serve({ [JAMA]: body, [JAMA_NOTICE]: fixture('retraction/jama-notice.json'), ['labs:' + JAMA]: fixture('retraction/labs-jama.json') });
     expect((await checkRetraction(JAMA)).replacement.status).toBe('not_recorded');
   });
 
@@ -883,8 +887,8 @@ describe('retracted-and-replaced is told apart only on recorded evidence', () =>
   });
 
   it('the title path is looked up too; the OpenRetractions path has no Crossref record, so unknown', async () => {
-    serve({ '10.3892/ol.2018.7943': fixture('retracted-bracketed.json') });
-    expect((await checkRetraction('10.3892/ol.2018.7943')).replacement).toEqual({
+    serve({ '10.1109/icaccs60874.2024.10717184': fixture('retracted-title-case.json') });
+    expect((await checkRetraction('10.1109/icaccs60874.2024.10717184')).replacement).toEqual({
       status: 'not_recorded',
       evidence: [],
     });
