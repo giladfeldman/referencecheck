@@ -350,6 +350,7 @@ interface DoiSearchOutcome {
   belowScoreThreshold: number;        // search candidates under relevance 50, dropped unchecked
   errors: string[];                   // per-stage errors, in order
   notComparable: { author: number; year: number; title: number }; // checked candidates (accepted or rejected), per check that was not_comparable
+  initialsNotRead: { order: number; noInitials: number; recordGiven: number }; // from 0.10.0: record surnames found whose initials the initial check did not compare, by reason (order: where the initials stand cannot be read; noInitials: none written beside the surname; recordGiven: the record person has no comparable given name)
   otherSubEntries?: string[]; // grouped reference "(a) ...; (b) ...": the text of each later sub-entry, not looked up (0.9.0)
   flags?: DoiSearchFlag[];    // issues with the reference to report (0.10.0); present only when there is one; never changes status or result
 }

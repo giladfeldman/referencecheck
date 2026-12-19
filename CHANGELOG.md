@@ -126,6 +126,16 @@ record whatever the rest of the cited list said.
 - **Round 4 regression fixed:** four-capital words were read as initials everywhere, so in `VAN DER
   BERG KH` the word `BERG` was taken for initials; four initials are now read only after a surname.
 
+### Release review fixes
+- **A skipped initial check is counted.** `DoiSearchOutcome.initialsNotRead` (`order`, `noInitials`,
+  `recordGiven`) counts the record surnames found in a reference whose initials the check did not
+  compare, so a skipped check is not read as a passed one.
+- **A record group no longer overwrites an initial conflict** (d-f55e34): `Smith, J. et al. [Open
+  Science Collaboration]` against Karen Smith and the group was rejected with `Initial mismatch:` but
+  showed `author: matched`; it now shows `mismatched`. The one-letter-surname rule is guarded the same way.
+- One definition each: the initials patterns (`src/util/initials.ts`, pinned by a parity test),
+  `editDistance` and the organisation acronym list (`src/util/surnames.ts`).
+
 ### Review fixes (consult round 8, real references)
 - **The surname `Al` is read.** `Taşkın, Z. & Al, U.` (Umut Al, 10.1108/OIR-07-2018-0217) against
   Arzu Al (10.14782/ipsus.623254) was `author: matched`, because `al` was taken for "et al.".
@@ -243,6 +253,11 @@ record whatever the rest of the cited list said.
   applies the rule only with agreeing given names on both sides (see Owner decisions).
 
 ### Known
+- A four-capital word right after a surname with no comma is read as initials (`Gioia SMCL`), so a
+  journal written that way (`Smith NEJM 2010`) can give an initial conflict; no real reference of
+  that shape was found (consult round 9, constructed).
+- The DOI matcher reads an organisation acronym as a group only when it opens the author section and
+  names the record's group (`UNICEF` against author `UNICEF`); elsewhere it is read like a surname.
 - Four undotted initials (`Gioia SMCL`) score 0.5 against `Gioia, Simone M.C.L.` in deduplication,
   because `Walter van BEEK` is the same shape with a surname in capitals; whole references still merge
   on title and year. `Food and Agriculture Organization of the United Nations` and `Food and Drug

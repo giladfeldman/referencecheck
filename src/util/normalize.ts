@@ -12,7 +12,8 @@
  * matcher, deduplication, journal metadata) until a redesign ships on its own.
  */
 
-import { GROUP_WORD, isParticle } from './surnames.js';
+import { GROUP_WORD, ORG_ACRONYM, isParticle } from './surnames.js';
+import { isInitialsToken } from './initials.js';
 
 /**
  * The DOI shape, the one copy every reader uses: `10.<registrant>/<suffix>`. Registrant codes
@@ -424,21 +425,6 @@ function isCaseless(text: string): boolean {
   return !(/\p{Ll}/u.test(text) && /\p{Lu}/u.test(text));
 }
 
-/**
- * The one definition of initials: "J", "J.", "JA", "J.A.", "J.-P.", "J-H" (one to three
- * letters, a trailing comma ignored). A single letter of any case is an initial ("alder j").
- * Two or three letters with no separator ("JA") are initials only in a name written in
- * mixed case: in "WANG WEI" or "smith ja" they could be a word.
- */
-function isInitialsToken(token: string, caseless: boolean): boolean {
-  const t = token.replace(/,+$/, '');
-  const parts = t.match(/\p{L}[.\-‐]*/gu);
-  if (!parts || parts.join('') !== t || parts.length > 3) return false;
-  if (parts.length === 1) return true;
-  if (!caseless && /^[\p{Lu}.\-‐]+$/u.test(t)) return true;
-  return parts.slice(0, -1).every((p) => p.length > 1);
-}
-
 function tokensOf(text: string): string[] {
   return text.split(/\s+/).map((t) => t.replace(/,+$/, '')).filter((t) => t.length > 0);
 }
@@ -538,13 +524,6 @@ export function parseName(raw: string): ParsedName {
 function isEtAl(piece: string): boolean {
   return /^et\.?\s+al\b\.?$/i.test(piece.trim());
 }
-
-/**
- * Acronyms of intergovernmental and public bodies. Two of them after a comma are two
- * organisations, not a surname and its initials ("EC, IMF, OECD, UN and World Bank" is five;
- * v0.10.0 consult round 6). One alone can be a surname in capitals ("UN, K.", Kheang Un; round 7).
- */
-const ORG_ACRONYM = new Set(['EC', 'EU', 'IMF', 'OECD', 'UN', 'WHO', 'UNESCO', 'UNICEF', 'WFP', 'FAO', 'ILO', 'UNDP', 'UNEP', 'UNHCR', 'UNFPA', 'UNAIDS', 'UNCTAD', 'UNIDO', 'IFAD', 'WTO', 'IEA', 'IPCC', 'NASA', 'NOAA', 'CDC', 'NIH', 'NSF', 'ECB', 'ADB', 'AfDB', 'IDB', 'EBRD', 'EIB', 'IOM', 'WMO', 'ITU', 'UNODC', 'OHCHR', 'UNRWA', 'NICE']);
 
 /** A connector inside an organisation's name: "Department OF Health", "Centers FOR Disease Control". */
 const ORG_CONNECTOR = /^(?:of|for|on)$/;

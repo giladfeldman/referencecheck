@@ -27,6 +27,13 @@ const PARTICLE_SET = new Set<string>(NAME_PARTICLES);
  */
 export const GROUP_WORD = /\b(?:Organi[sz]ation|Association|Society|Committee|Consortium|Institute|Council|Collaboration|Collaborators|Trialists|Investigators|Group|Team|Network|Agency|Department|Ministry|Office|Foundation|Cent(?:er|re)|University|Commission|Board|Panel|Initiative|Project|Bureau|Federation|Union|Alliance|Authority)\b/u;
 
+/**
+ * Acronyms of intergovernmental and public bodies. Two of them after a comma are two
+ * organisations, not a surname and its initials ("EC, IMF, OECD, UN and World Bank" is five;
+ * v0.10.0 consult round 6). One alone can be a surname in capitals ("UN, K.", Kheang Un; round 7).
+ */
+export const ORG_ACRONYM = new Set(['EC', 'EU', 'IMF', 'OECD', 'UN', 'WHO', 'UNESCO', 'UNICEF', 'WFP', 'FAO', 'ILO', 'UNDP', 'UNEP', 'UNHCR', 'UNFPA', 'UNAIDS', 'UNCTAD', 'UNIDO', 'IFAD', 'WTO', 'IEA', 'IPCC', 'NASA', 'NOAA', 'CDC', 'NIH', 'NSF', 'ECB', 'ADB', 'AfDB', 'IDB', 'EBRD', 'EIB', 'IOM', 'WMO', 'ITU', 'UNODC', 'OHCHR', 'UNRWA', 'NICE']);
+
 /** The script a name is written in, from its first letter. */
 export type NameScript = 'latin' | 'cyrillic' | 'greek' | 'other' | 'none';
 
@@ -139,7 +146,8 @@ function skeleton(loose: string): { first: string; rest: string } {
 }
 
 /** Edit distance of two short strings. */
-function editDistance(a: string, b: string): number {
+/** Levenshtein distance between two strings (one copy, shared with the DOI matcher). */
+export function editDistance(a: string, b: string): number {
   let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
   for (let i = 1; i <= a.length; i++) {
     const cur = [i];
