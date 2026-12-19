@@ -213,7 +213,11 @@ async function checkPreprintStatus(doi: string): Promise<StatusAnswer> {
     const anyUnreadable = relationBad || isPreprintOf.unreadable || hasPreprint.unreadable || badDoiId;
 
     // Check if this is a preprint
-    if (data.type === 'posted-content' || data.subtype === 'preprint') {
+    // Crossref "posted content" also holds supplementary tables, blog posts, news and conference
+    // abstracts (subtype other/blog: 16 of a random 60 records, 2026-12-19; e.g. the AACR
+    // supplement 10.1158/0008-5472.22364627): only subtype "preprint", or posted content with no
+    // subtype, is a preprint (v0.11.0, d-7142ec).
+    if (data.subtype === 'preprint' || (data.type === 'posted-content' && !data.subtype)) {
       // The first entry declared a DOI, cleaned (review rounds 8-9).
       const publishedVersion = relationDoi(isPreprintOf.records);
       return { answered: true,
@@ -230,9 +234,11 @@ async function checkPreprintStatus(doi: string): Promise<StatusAnswer> {
         metadata: {
           doi,
           // Crossref serves `institution` as an array ([{ name: 'bioRxiv' }]); reading it
-          // as an object gave 'Unknown' for every preprint before 0.3.0.
+          // as an object gave 'Unknown' for every preprint before 0.3.0. Many preprint records
+          // name no institution (28 of 44 sampled 2026-12-19, e.g. OSF 10.31219/osf.io/svhqt):
+          // the DOI's registrant names the server then, and with neither the field is left out.
           preprintServer:
-            (Array.isArray(data.institution) ? data.institution[0]?.name : data.institution?.name) || 'Unknown',
+            (Array.isArray(data.institution) ? data.institution[0]?.name : data.institution?.name) || detectKnownPreprintFromDoi(doi) || undefined,
           preprintDate: formatDateParts(data.posted?.['date-parts']?.[0]),
           publishedDOI: publishedVersion || undefined,
           source: 'CrossRef',
