@@ -137,7 +137,8 @@ describe('F8: several is-replaced-by DOIs are not settled by a notes DOI', () =>
 describe('F10: "Retracted and replaced." followed by a sentence is not a retraction marker', () => {
   it.each([
     ['Retracted and replaced. A study of journal policy', 'clean'],
-    ['RETRACTED AND REPLACED. A study', 'flagged'], // capitals: the caps marker still reads it
+    // Owner decision 2026-12-19: the capitals form without a separator is gone (was flagged).
+    ['RETRACTED AND REPLACED. A study', 'clean'],
     ['Retracted and Replaced: a study', 'flagged'],
   ])('%s -> %s', async (title, verdict) => {
     serve({ '10.1111/a': ok({ DOI: '10.1111/a', title: [title] }) });

@@ -52,8 +52,9 @@ describe('the earliest notice is the one dated, whether or not it carries a date
 describe('a title that says retracted-and-replaced is also a retraction marker', () => {
   it.each([
     ['Retracted and Replaced: a study', 'flagged'],
-    ['Retracted and republished - a study', 'flagged'],
-    ['RETRACTED AND REPLACED a study', 'flagged'],
+    // Owner decision 2026-12-19: no ASCII hyphen, and capitals need a separator too.
+    ['Retracted and republished - a study', 'clean'],
+    ['RETRACTED AND REPLACED a study', 'clean'],
     // negative: a paper ABOUT retraction stays clean
     ['Retracted and replaced articles in medicine: a review', 'clean'],
     ['Retracted Publications in Indian Science: Reasons and Institutions', 'clean'],

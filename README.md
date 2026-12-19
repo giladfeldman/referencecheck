@@ -216,8 +216,10 @@ checks.
   (with the `evidence` and, when a source names it, `replacementDOI`), `not_recorded`, or
   `unknown` when a lookup failed. `not_recorded` does not mean "not replaced": the sources often
   omit it (see [docs/API.md](./docs/API.md#retraction)). The lookups (the notice's Crossref
-  record and the Retraction Watch record via Crossref Labs) run for flagged references only;
-  `checkReplacement: false` turns them off.
+  record and the Retraction Watch record via Crossref Labs; from 0.11.0, when no replacement DOI
+  is named, one Crossref title search and up to two PubMed requests, and a candidate is reported
+  only when PubMed links it to the original: evidence `pubmed_reverse_link`) run for flagged
+  references only; `checkReplacement: false` turns them off.
 - **Coverage:** `checkRetractionDetailed` and `checkReferenceForEOCDetailed` return
   `complete` and `sourcesUnavailable` (`reason`: `rate_limited`, `timeout`, `server_error`,
   `network`, and for retractions `not_indexed` and `invalid_doi`). An empty result with `complete: false` means

@@ -510,7 +510,10 @@ interface RetractionCheckOptions {
   creds?: MetadataCredentials;
   sources?: readonly RetractionSourceName[];   // default DEFAULT_RETRACTION_SOURCES = ['crossref']
   citing?: CitingPaperInput;                   // the citing paper, for `timing`
-  checkReplacement?: boolean;                  // default true; see `replacement` below
+  checkReplacement?: boolean;                  // default true; see `replacement` below. Flagged works only:
+                                               // the notices, Crossref Labs, cued note DOIs, and (0.11.0) when no
+                                               // replacement DOI is named, one Crossref title search and at most
+                                               // two PubMed (NCBI E-utilities) requests
 }
 
 interface CitingPaperInput {
@@ -549,7 +552,7 @@ interface RetractionReplacementInfo {
   replacementDOI?: string;
   evidence: RetractionReplacementEvidence[];  // every signal that said "replaced"
   unknownReason?: RetractionReplacementUnknownReason;
-  detail?: string;
+  detail?: string;                            // `unknown`: which lookup failed; `replaced` without a DOI (0.11.0): why none
 }
 
 interface CitingPublicationDate {           // from resolveCitingPublicationDate
@@ -626,23 +629,47 @@ interface RetractionSourceUnavailable {
   Labs is still read because only it serves the Retraction Watch reason and notes.
 - `RetractionReplacementEvidence`, cheapest first: `crossref_is_replaced_by` (Crossref
   `relation['is-replaced-by']` naming another DOI), `title_marker` (the work's own title starts
-  "RETRACTED AND REPLACED" (or REPUBLISHED, "&" for "and") in capitals, bracketed or followed by a separator; a sentence-case title
-  about retraction is not a marker), `notice_title` (a retraction notice's title starts "Notice of
+  "RETRACTED AND REPLACED" (or REPUBLISHED, "&" for "and"), bracketed or followed by a separator
+  `:` `：` `–` `—`; from 0.11.0 an ASCII hyphen is no separator here ("Retracted and republished -
+  how often?" is a title about retraction) and capitals without a separator are no marker either
+  (owner decision 2026-12-19: 0 of 33 real markers used a hyphen; 23 capitals markers in 25,386
+  Crossref works all had a separator); a sentence-case title about retraction is not a marker), `notice_title` (a retraction notice's title starts "Notice of
   Retraction and Replacement", "Retraction and Republication" (NEJM), "Retraction and
-  Re-publication" or "Retraction and replacement of", the phrase ending there; from 0.11.0 every
+  Re-publication" or "Retraction and replacement of", the phrase ending there, in capitals too
+  (from 0.11.0 a capitals title needs that ending as well); from 0.11.0 every
   distinct notice DOI of a retraction-like `updated-by` entry is read, not only the linked one, and
   a notice whose `update-to` names only other works is not evidence for this one), `retraction_watch_reason` (the Retraction Watch record served by Crossref Labs,
   `api.labs.crossref.org`, gives the reason "Retract and Replace", the whole value, so "Do not
   Retract and Replace" is not it; one unreadable record no longer hides a readable one; Crossref labels that block's
-  keys unstable, so any unreadable shape is `unknown`, never `not_recorded`). `replacementDOI`
+  keys unstable, so any unreadable shape is `unknown`, never `not_recorded`), and from 0.11.0
+  `pubmed_reverse_link` (PubMed's own record links the reported `replacementDOI` to this work: the
+  new record's `UpdateOf`, `RepublishedFrom` or `RetractedandRepublishedFrom` names it, or its
+  `RepublishedIn` / `RetractedandRepublishedIn` names the new one). `replacementDOI`
   comes from `is-replaced-by`, or from a DOI in the Retraction Watch notes that Crossref confirms
   is a work, and only when it follows a replacement cue ("see instead", "replaced by",
   "republished", "replacement", also with an article word: "replaced by the article X", "the
   replacement is available at X"; not negated within its clause), is not the work, one of its
   notices (a `new_version` / `new_edition` entry may be named) or the notice Retraction Watch
   names (`target-doi`), is not itself a retraction notice, and is the one such work; a cued DOI
-  whose lookup failed, or that is no Crossref work, blocks the choice, and a publisher URL's
-  article id is cut off only when the full form is answered "not a Crossref work". Several distinct `is-replaced-by` DOIs give no `replacementDOI`. `updated-by` `new_version` is deliberately not read as a replacement:
+  whose lookup failed, or that is no Crossref work, blocks the choice (from 0.11.0 also a Crossref
+  404: a DOI registered elsewhere, not registered, or a typo of the replacement; owner decision
+  2026-12-19, no registration-agency call), and a publisher URL's
+  article id is cut off only when the full form is answered "not a Crossref work". From 0.11.0 a
+  note DOI is first read with the library's DOI cleaner (a `?key=value` query such as
+  `?redirectedFrom=fulltext` is dropped), and each shorter form is tried only after a 404 for the
+  one before: without a `#...` fragment (`#ref-CR1`), a page ending (`/full`, `/abstract`, `/pdf`),
+  a bioRxiv/medRxiv version (`v1`, `v2`; 10.1101 only) and a publisher article id; a DOI that is
+  registered as written (`10.82364/144/ssu/ref/meta/full`) is found as written. From 0.11.0, when
+  no structured field and no cued note names a replacement (and no cue is left unresolved), the
+  replacement is looked for: one Crossref title search proposes a work with the same title (the
+  marker removed), in the same journal (an ISSN in common, else the same journal title), dated
+  after the original, that is no notice and carries no marker; a single DOI the notes name without
+  a cue ("see: <DOI>") is proposed too. A proposal is reported only when PubMed links it to the
+  original (`pubmed_reverse_link`; one esearch and one efetch request to NCBI E-utilities); a
+  same-title work alone is never taken (10.1210/endrev/bnaf034 has the title of the retracted
+  10.1210/endrev/bnaf001 and is linked to it only as a comment). When none is established and a
+  lookup failed or a cued DOI did not resolve, `status` stays `replaced` and `detail` says why
+  (`replacement DOI not established: pubmed esearch: timeout`). Several distinct `is-replaced-by` DOIs give no `replacementDOI`. `updated-by` `new_version` is deliberately not read as a replacement:
   F1000Research 10.12688/f1000research.8114 v1 lists v2 and v3 as new versions, and both were
   retracted too.
 - `RetractionReplacementUnknownReason`: `not_requested` (`checkReplacement: false`, or from

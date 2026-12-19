@@ -37,6 +37,8 @@ const clone = (x: any) => JSON.parse(JSON.stringify(x));
  */
 function serve(bodies: Record<string, any>) {
   crossrefGetMock.mockImplementation(async (url: string) => {
+    // 0.11.0: the replacement title search (a works query) finds nothing in these tests.
+    if (url.startsWith('https://api.crossref.org/works?')) return ok({ items: [] });
     const labs = url.startsWith(LABS);
     const doi = decodeURIComponent(url.slice((labs ? LABS : WORKS).length).split('?')[0]);
     const b = bodies[(labs ? 'labs:' : '') + doi.toLowerCase()];

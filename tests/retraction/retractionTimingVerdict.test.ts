@@ -69,6 +69,8 @@ const WORKS = 'https://api.crossref.org/works/';
 function serve(bodies: Record<string, any>) {
   crossrefGetMock.mockImplementation(async (url: string) => {
     let key: string;
+    // 0.11.0: the replacement title search (a works query) finds nothing unless a test says so.
+    if (url.startsWith('https://api.crossref.org/works?')) return bodies.search ?? { status: 200, data: { message: { items: [] } } };
     if (url.startsWith(LABS)) {
       const doi = decodeURIComponent(url.slice(LABS.length).split('?')[0]);
       key = 'labs:' + doi;
@@ -682,7 +684,7 @@ describe('retracted-and-replaced is told apart only on recorded evidence', () =>
   // and the near-misses a meta-science bibliography is full of (a title ABOUT retraction).
   it.each([
     ['RETRACTED AND REPLACED: Some finding', true],
-    ['RETRACTED AND REPLACED Some finding', true],
+    ['RETRACTED AND REPLACED Some finding', false], // owner decision 2026-12-19: capitals need a separator
     ['  RETRACTED  AND  REPLACED : Some finding', true],
     ['[Retracted and replaced] Some finding', true],
     ['[ RETRACTED AND REPLACED ] Some finding', true],
@@ -692,14 +694,16 @@ describe('retracted-and-replaced is told apart only on recorded evidence', () =>
     ['Retracted and replaced papers', false],
     ['Some finding: retracted and replaced', false],
     ['RETRACTED: Some finding', false],
-    ['Retracted and replaced - Some finding', true],
+    // Owner decision 2026-12-19: no ASCII hyphen after the phrase (0 of 33 real markers use one).
+    ['Retracted and replaced - Some finding', false],
     ['Retracted and replaced — Some finding', true],
     ['Retracted and replaced： Some finding', true],
     ['Retracted and replaced. Some finding', true],
     [`Retracted${String.fromCharCode(0xa0)}and replaced: Some finding (a no-break space)`, true],
-    ['RETRACTED AND\nREPLACED Some finding', true],
+    // Owner decision 2026-12-19: capitals need a separator too (0 of 23 capitals markers lacked one).
+    ['RETRACTED AND\nREPLACED Some finding', false],
     ['Retracted & replaced: Some finding', true],
-    ['RETRACTED & REPLACED Some finding', true],
+    ['RETRACTED & REPLACED Some finding', false],
     ['(Retracted and replaced) Some finding', true],
     ['RETRACTED AND REPUBLISHED: Some finding', true],
     ['Retracted and republished: Some finding', true],
@@ -729,7 +733,7 @@ describe('retracted-and-replaced is told apart only on recorded evidence', () =>
     ['Some finding: retraction and replacement', false],
     ['Retraction and Republication: Some finding', true],
     ['Retraction & replacement of: Some finding', true],
-    ['RETRACTION AND REPUBLICATION Some finding', true],
+    ['RETRACTION AND REPUBLICATION Some finding', false], // owner decision 2026-12-19: a separator or "of" is needed
     ['Retraction and Correction: Some finding', false],
   ])('the notice title %j is a replacement notice title: %s', async (title, marked) => {
     const work = clone(fixture('retraction/rr-title-carcin.json'));
@@ -833,7 +837,8 @@ describe('retracted-and-replaced is told apart only on recorded evidence', () =>
     ['a "doi:" label with no cue is no cue', `see also: doi:${A}`, { [A]: 'work' }, undefined],
     ['two works, no cue: none is chosen', `see also: ${A}; see also: ${B}`, { [A]: 'work', [B]: 'work' }, undefined],
     ['two works, both after a cue: none is chosen', `replaced by ${A}; replaced by ${B}`, { [A]: 'work', [B]: 'work' }, undefined],
-    ['the cued one and a cued 404 (an answer: not a work)', `replaced by ${A}; replaced by ${B}`, { [B]: 'work' }, B],
+    // Owner decision 2026-12-19 (was B): a cued DOI that does not resolve may be the replacement mistyped.
+    ['the cued one and a cued 404: an unresolved cue blocks the choice', `replaced by ${A}; replaced by ${B}`, { [B]: 'work' }, undefined],
     ['the same DOI cued twice', `replaced by ${B}; see instead ${B}`, { [B]: 'work' }, B],
     // Consult 2026-11-25 (Sonnet, Sol): a single DOI without a cue is not the replacement.
     ['one work, no cue (an editorial): none is chosen', `see also editorial ${A}`, { [A]: 'work' }, undefined],

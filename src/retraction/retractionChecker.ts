@@ -116,7 +116,10 @@
 import axios from 'axios';
 import { crossrefGet } from '../http/crossref.js';
 import type { MetadataCredentials } from '../http/credentials.js';
-import { cleanDoiInput, DOI_SHAPE, doiIdentityKey, formatDateParts, formatRawDateParts, isCalendarDate } from '../util/normalize.js';
+import {
+  cleanDoiInput, DOI_SHAPE, doiIdentityKey, foldForMatch, formatDateParts, formatRawDateParts, isCalendarDate,
+  normalizeIssn, PAGE_ENDING, splitDoiFragment,
+} from '../util/normalize.js';
 import { isShortFormDoi } from '../doi/doiShape.js';
 import { doiForLookup, doiResolverLink } from '../doi/shortDoi.js';
 import { DEFAULT_POLITE_EMAIL } from '../http/credentials.js';
@@ -242,7 +245,14 @@ export type RetractionReplacementEvidence =
    * (`api.labs.crossref.org`, block `cr-labs-updates`) gives the reason
    * "Retract and Replace". Crossref labels that block's keys unstable.
    */
-  | 'retraction_watch_reason';
+  | 'retraction_watch_reason'
+  /**
+   * 0.11.0: PubMed's own record links the reported `replacementDOI` to this work: the new
+   * record's `UpdateOf` / `RepublishedFrom`, or this record's `RepublishedIn` (NCBI E-utilities).
+   * Only a candidate that a Crossref title search (a same-title later work in the same journal)
+   * or a single uncued Retraction Watch note DOI proposed is checked this way.
+   */
+  | 'pubmed_reverse_link';
 
 export type RetractionReplacementUnknownReason =
   /**
@@ -263,14 +273,22 @@ export type RetractionReplacementUnknownReason =
 export interface RetractionReplacementInfo {
   status: RetractionReplacementStatus;
   /**
-   * The replacement version's DOI, when a source names one: `is-replaced-by`,
-   * or a DOI in the Retraction Watch notes that Crossref confirms is a work.
+   * The replacement version's DOI, when a source names one: `is-replaced-by`, a DOI the
+   * Retraction Watch notes name after a replacement cue that Crossref confirms is a work, or
+   * (0.11.0) a candidate PubMed links to this work (`pubmed_reverse_link`). Omitted whenever
+   * that is not one DOI, including when a cued note DOI cannot be resolved; `status` stays
+   * `replaced` and `detail` then says why.
    */
   replacementDOI?: string;
   /** Every signal that said "replaced" (empty unless `status` is `replaced`). */
   evidence: RetractionReplacementEvidence[];
   /** Set exactly when `status` is `unknown`. */
   unknownReason?: RetractionReplacementUnknownReason;
+  /**
+   * For `unknown`: which lookup failed and why. For `replaced` without a `replacementDOI`
+   * (0.11.0): why none was established when a lookup failed or a cued note DOI did not resolve,
+   * so a failure never reads as "no replacement DOI".
+   */
   detail?: string;
 }
 
@@ -355,8 +373,10 @@ export interface RetractionCheckOptions {
    * Look up whether a flagged work was retracted AND REPLACED (default true).
    * Costs extra requests for FLAGGED references only: the retraction notice's
    * Crossref record, the Crossref Labs Retraction Watch record and, when its
-   * notes name a DOI, that DOI. `false` leaves `replacement.status` as
-   * `unknown` / `not_requested`.
+   * notes name a DOI, that DOI. From 0.11.0, a work found replaced with no
+   * replacement DOI named also costs one Crossref title search and, when it
+   * proposes a candidate, at most two PubMed (NCBI E-utilities) requests.
+   * `false` leaves `replacement.status` as `unknown` / `not_requested`.
    */
   checkReplacement?: boolean;
 }
@@ -1044,19 +1064,22 @@ export function describeRetractionTiming(
 const CROSSREF_LABS_API = 'https://api.labs.crossref.org/works';
 
 /**
- * "RETRACTED AND REPLACED: …" on the work itself (measured on OUP records). The same three
- * forms as TITLE_MARKERS: bracketed, followed by a separator, or in capitals. A sentence-case
- * title that only starts with the words ("Retracted and replaced articles in medicine: a
- * review") is a paper ABOUT retraction, not a marker. "and" or "&"; "replaced" or
- * "republished"; a [bracketed] or (parenthesised) marker; separators : ： - – — and a full stop.
+ * "RETRACTED AND REPLACED: …" on the work itself (measured on OUP records). Bracketed, or
+ * followed by a separator, in any case. A title that only starts with the words ("Retracted
+ * and replaced articles in medicine: a review") is a paper ABOUT retraction, not a marker.
+ * "and" or "&"; "replaced" or "republished"; a [bracketed] or (parenthesised) marker;
+ * separators : ： – — and a full stop (no ASCII hyphen, see below).
  */
 const REPLACED_PHRASE = String.raw`retracted\s+(?:and|&)\s+(?:replaced|republished)`;
 const REPLACED_FULL_STOP_MARKER = new RegExp(String.raw`^\s*${REPLACED_PHRASE}\s*\.`, 'i');
+// 0.11.0 (owner decision 2026-12-19): no ASCII hyphen as a separator here (0 of 33 real
+// markers use one; "Retracted and republished - how often?" is a title ABOUT retraction), and
+// no capitals form without a separator: a scan of 25,386 Crossref works found 23 capitals
+// markers, every one with a separator, and none that only the capitals form matched.
 const REPLACED_TITLE_MARKERS: ReadonlyArray<RegExp> = [
   new RegExp(String.raw`^\s*[[(]\s*${REPLACED_PHRASE}\s*[\])]`, 'i'),
-  new RegExp(String.raw`^\s*${REPLACED_PHRASE}\s*[:：\-–—]`, 'i'),
+  new RegExp(String.raw`^\s*${REPLACED_PHRASE}\s*[:：–—]`, 'i'),
   REPLACED_FULL_STOP_MARKER,
-  /^\s*RETRACTED\s+(?:AND|&)\s+(?:REPLACED|REPUBLISHED)\b/,
 ];
 /**
  * The retraction notice's own title: "Retraction and replacement of: …" (OUP notices), JAMA's
@@ -1065,10 +1088,10 @@ const REPLACED_TITLE_MARKERS: ReadonlyArray<RegExp> = [
  */
 // 0.11.0: "Re-publication" is read too (Sol 14), and the words must end the phrase: "of", a
 // separator or the end, so "Retraction and replacement policy" is no notice title (d-e79f6a).
-// The phrase in capitals needs no separator, as for the capitals title markers.
+// The phrase in capitals needs the same ending (owner decision 2026-12-19: 4,414 Crossref
+// retraction notices of five publishers held 36 such notice titles, none in capitals).
 const REPLACEMENT_NOTICE_TITLE_FORMS: ReadonlyArray<RegExp> = [
   /^\s*(?:notice\s+of\s+)?retraction\s+(?:and|&)\s+(?:replacement|re-?publication)(?=\s*(?:of\b|[:：\-–—.]|$))/i,
-  /^\s*(?:NOTICE\s+OF\s+)?RETRACTION\s+(?:AND|&)\s+(?:REPLACEMENT|RE-?PUBLICATION)\b/,
 ];
 const REPLACEMENT_NOTICE_TITLE = { test: (t: string) => REPLACEMENT_NOTICE_TITLE_FORMS.some((re) => re.test(t)) };
 
@@ -1110,6 +1133,37 @@ const REPLACEMENT_CUE =
 const NEGATED_CUE =
   /\b(?:not|never|no)\s+(?:[a-z]+\s+){0,2}?(?:replaced|republished|replacement)\b[^.;,]*$/i;
 
+/**
+ * The forms a DOI copied from a link into a note is looked up as, in order; each next form is
+ * tried only when Crossref answers that the previous one is not a Crossref work (404), so a
+ * registered DOI that really ends in "/full", "#..." or "v2" is found as written first.
+ * First the library's DOI cleaner (it drops a `?key=value` query such as "?redirectedFrom=fulltext"
+ * and trailing slashes), then, one after another: a `#...` fragment ("#ref-CR1"), a page ending
+ * ("/full", "/abstract", "/pdf", PAGE_ENDING), a bioRxiv / medRxiv version ("v1", "v2", 10.1101
+ * only) and a publisher article id (".../doi/10.1093/jeb/voae082/7733482"). Measured 2026-12-19
+ * on 114 Retraction Watch note DOIs: 6 kept such a tail and every one resolved once it was cut
+ * (record 60623: 10.1210/clinem/dgae847/7953127?redirectedFrom=fulltext).
+ */
+function noteDoiForms(written: string): string[] {
+  const first = cleanDoiInput(written) || written;
+  const forms = [first];
+  const cuts: Array<(d: string) => string> = [
+    (d) => splitDoiFragment(d).base,
+    (d) => d.replace(PAGE_ENDING, ''),
+    (d) => (/^10\.1101\//.test(d) ? d.replace(/(\d)v\d{1,2}$/, '$1') : d),
+    (d) => d.replace(/\/\d+$/, ''),
+  ];
+  let d = first;
+  for (const cut of cuts) {
+    const next = cut(d).replace(/\/+$/, '');
+    if (next !== d && DOI_SHAPE.test(next)) {
+      forms.push(next);
+      d = next;
+    }
+  }
+  return forms;
+}
+
 function doiCandidatesFromNotes(notes: unknown): Array<{ forms: string[]; cued: boolean }> {
   if (typeof notes !== 'string') return [];
   const out: Array<{ forms: string[]; cued: boolean }> = [];
@@ -1124,10 +1178,7 @@ function doiCandidatesFromNotes(notes: unknown): Array<{ forms: string[]; cued: 
     // Trailing sentence punctuation is not part of the DOI ("Replaced by 10.1/x: corrected
     // analysis"; 0.11.0, Sonnet r3 6: before, only . ) ] were cut and the lookup 404ed).
     const full = m[0].replace(/[.)\]:!?'’]+$/u, '');
-    const forms = [full];
-    // Publisher URLs append an article id: .../doi/10.1093/jeb/voae082/7733482
-    const trimmed = full.replace(/\/\d+$/, '');
-    if (trimmed !== full) forms.push(trimmed);
+    const forms = noteDoiForms(full);
     const before = notes.slice(0, start).replace(introducer, '');
     // "Replaced by A and B": B, joined to a cued A by "and", ",", "&" or "or", is cued too,
     // so the note names two replacements and gives none.
@@ -1229,6 +1280,229 @@ function isRetractionWatchRecord(u: any): boolean {
   return /005b4k264/i.test(by) || /retraction\s+watch/i.test(about);
 }
 
+// ------------------------------------------------- replacement discovery and PubMed confirmation
+
+const PUBMED_EUTILS = 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils';
+/** How many works the one Crossref title search reads (8 of 12 replacements found at 5 without the journal filter, 2026-12-19). */
+const TITLE_SEARCH_ROWS = 5;
+/**
+ * PubMed comment/correction types that link a new record to the one it replaces, and back.
+ * "RetractedandRepublishedFrom/In" is PubMed's own retract-and-replace link (read 2026-12-19 on
+ * 10.7326/ANNALS-26-02144 and 10.1016/S2468-2667(26)00149-0); "UpdateOf" is the seed's
+ * (10.1093/carcin/bgaf066 names 10.1093/carcin/bgs140).
+ */
+const PUBMED_NEW_VERSION_OF = new Set(['UpdateOf', 'RepublishedFrom', 'RetractedandRepublishedFrom']);
+const PUBMED_REPUBLISHED_IN = new Set(['RepublishedIn', 'RetractedandRepublishedIn']);
+/** At most this many DOI forms go into the one PubMed search. */
+const MAX_PUBMED_DOI_TERMS = 12;
+
+/** A title without a leading retraction marker ("RETRACTED AND REPLACED: x" -> "x"). */
+function titleWithoutMarker(title: string): string {
+  const rest = title
+    .replace(
+      new RegExp(String.raw`^\s*[[(]?\s*(?:retracted|withdrawn|removed)(?:\s+(?:and|&)\s+(?:replaced|republished))?(?:\s+article)?\s*[\])]?\s*[:：\-–—.]?\s*`, 'i'),
+      ''
+    )
+    .trim();
+  return rest || title.trim();
+}
+
+function issnsOf(message: any): Set<string> {
+  const raw: unknown[] = Array.isArray(message?.ISSN) ? message.ISSN : [];
+  return new Set(raw.map((x) => normalizeIssn(typeof x === 'string' ? x : null)).filter((x): x is string => !!x));
+}
+
+function issuedOf(message: any): PartialDate | null {
+  for (const field of ['issued', 'published', 'published-print', 'published-online']) {
+    const d = parsePartialDate(datePartsToString(message?.[field]) ?? undefined);
+    if (d) return d;
+  }
+  return null;
+}
+
+/**
+ * A work from the title search that could be the replacement: not the work itself or one of its
+ * notices, not a notice or a marked (retracted) work, the same title as the original without its
+ * marker, the same journal (an ISSN in common, else the same journal title), and dated after it.
+ */
+function isSameTitleLaterWork(cand: any, original: any, exclude: string[]): boolean {
+  if (!isWorkRecord(cand) || typeof cand.DOI !== 'string' || !DOI_SHAPE.test(cleanDoiInput(cand.DOI))) return false;
+  if (exclude.some((x) => sameDoiLoose(cand.DOI, x))) return false;
+  if (Array.isArray(cand['update-to']) && cand['update-to'].length > 0) return false;
+  const candTitles = titlesOf(cand);
+  if (candTitles.some((t) => REPLACEMENT_NOTICE_TITLE.test(t) || TITLE_MARKERS.some(([re]) => re.test(t)) || REPLACED_TITLE_MARKERS.some((re) => re.test(t)))) {
+    return false;
+  }
+  const wanted = new Set(titlesOf(original).map((t) => foldForMatch(titleWithoutMarker(t))).filter(Boolean));
+  if (!candTitles.some((t) => wanted.has(foldForMatch(t)))) return false;
+  const a = issnsOf(cand);
+  const b = issnsOf(original);
+  const sameJournal =
+    a.size > 0 && b.size > 0
+      ? [...a].some((x) => b.has(x))
+      : (() => {
+          const ca = foldForMatch(Array.isArray(cand['container-title']) ? cand['container-title'][0] : '');
+          const cb = foldForMatch(Array.isArray(original['container-title']) ? original['container-title'][0] : '');
+          return !!ca && ca === cb;
+        })();
+  if (!sameJournal) return false;
+  const dc = issuedOf(cand);
+  const dor = issuedOf(original);
+  return !!dc && !!dor && comparePartialDates(dc, dor) === 1;
+}
+
+/** Undo the five XML entities (PubMed writes a SICI DOI's "<" as "&lt;"). */
+function xmlText(s: string): string {
+  return s
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&#x([0-9a-f]+);/gi, (_m, h) => String.fromCodePoint(parseInt(h, 16)))
+    .replace(/&#(\d+);/g, (_m, d) => String.fromCodePoint(Number(d)))
+    .replace(/&amp;/g, '&');
+}
+
+interface PubmedRecord {
+  pmid: string;
+  doi: string;
+  links: Array<{ type: string; pmid?: string; dois: string[] }>;
+}
+
+/** The records of a PubMed efetch XML answer: PMID, the article's own DOI, its comment/correction links. */
+function readPubmedArticles(xml: string): PubmedRecord[] {
+  const out: PubmedRecord[] = [];
+  for (const [article] of xml.matchAll(/<PubmedArticle>[\s\S]*?<\/PubmedArticle>/g)) {
+    const pmid = /<MedlineCitation[^>]*>\s*<PMID[^>]*>(\d+)<\/PMID>/.exec(article)?.[1] ?? '';
+    // The article's own ids are the first ArticleIdList under PubmedData (a reference list has its own).
+    const ids = /<PubmedData>[\s\S]*?<ArticleIdList>([\s\S]*?)<\/ArticleIdList>/.exec(article)?.[1] ?? '';
+    const doi = cleanDoiInput(xmlText(/<ArticleId IdType="doi">([^<]*)<\/ArticleId>/.exec(ids)?.[1] ?? ''));
+    const links: PubmedRecord['links'] = [];
+    for (const [, type, body] of article.matchAll(/<CommentsCorrections RefType="(\w+)"[^>]*>([\s\S]*?)<\/CommentsCorrections>/g)) {
+      const source = xmlText(/<RefSource>([\s\S]*?)<\/RefSource>/.exec(body)?.[1] ?? '');
+      const dois = [...source.matchAll(/10\.\d{3,9}(?:\.\d+)*\/\S+/g)].map((m) => cleanDoiInput(m[0])).filter(Boolean);
+      links.push({ type, pmid: /<PMID[^>]*>(\d+)<\/PMID>/.exec(body)?.[1], dois });
+    }
+    if (pmid) out.push({ pmid, doi, links });
+  }
+  return out;
+}
+
+function pubmedFailure(step: string, error: any): string {
+  const status = error?.response?.status;
+  if (typeof status === 'number') return `pubmed ${step}: HTTP ${status}`;
+  const fault = codeFault(error);
+  if (fault) return `pubmed ${step}: internal_error ${fault}`;
+  if (error?.code === 'ECONNABORTED' || /timeout/i.test(String(error?.message ?? ''))) return `pubmed ${step}: timeout`;
+  return `pubmed ${step}: network ${error?.code ?? ''}`.trim();
+}
+
+/**
+ * Propose candidates and confirm one through PubMed. At most one Crossref search and two PubMed
+ * requests (esearch for every DOI at once, then efetch for every record found). `problems` names
+ * every lookup that failed or answered unreadably, and why no candidate was taken.
+ */
+async function discoverReplacement(
+  original: any,
+  ownDOI: string,
+  noteCandidateForms: string[],
+  exclude: string[],
+  options: RetractionCheckOptions
+): Promise<{ doi?: string; problems: string[] }> {
+  const problems: string[] = [];
+  // Each candidate: the DOI forms it may be registered under (a note DOI may carry a link tail).
+  const candidates: string[][] = [];
+  if (noteCandidateForms.length > 0) candidates.push(noteCandidateForms);
+
+  const title = titlesOf(original).map(titleWithoutMarker).find((t) => t.length > 0);
+  if (title) {
+    try {
+      // Within the original's journal when it has an ISSN (measured 2026-12-19: without it the
+      // replacement of 10.1016/S2468-2667(26)00045-9, a generic title, was not in the first 5).
+      const issns = [...issnsOf(original)];
+      const filter = issns.length > 0 ? `&filter=${encodeURIComponent(issns.map((i) => `issn:${i}`).join(','))}` : '';
+      const res = await crossrefGet(
+        `https://api.crossref.org/works?query.bibliographic=${encodeURIComponent(title.slice(0, 300))}${filter}` +
+          `&rows=${TITLE_SEARCH_ROWS}&select=DOI,title,container-title,ISSN,issued,type,update-to`,
+        { timeout: 10000 },
+        options.creds
+      );
+      const items = res?.data?.message?.items;
+      if (res?.status !== 200 || !Array.isArray(items)) {
+        problems.push('crossref title search: malformed_response');
+      } else {
+        for (const it of items) {
+          if (!isSameTitleLaterWork(it, original, exclude)) continue;
+          const d = cleanDoiInput(it.DOI);
+          if (!candidates.some((forms) => forms.some((f) => sameDoiLoose(f, d)))) candidates.push([d]);
+        }
+      }
+    } catch (error: any) {
+      const u = classifyRequestFailure('crossref', error);
+      problems.push(`crossref title search: ${u?.reason ?? 'network'}`);
+    }
+  }
+  if (candidates.length === 0) return { problems };
+
+  // One PubMed search for the original and every candidate form.
+  const terms = [ownDOI, ...candidates.flat()].filter(Boolean).slice(0, MAX_PUBMED_DOI_TERMS);
+  const mail = encodeURIComponent(options.creds?.crossrefEmail || DEFAULT_POLITE_EMAIL);
+  const common = `tool=referencecheck&email=${mail}`;
+  let pmids: string[];
+  try {
+    const term = terms.map((d) => `"${d.replace(/"/g, '')}"[doi]`).join(' OR ');
+    const res = await axios.get(
+      `${PUBMED_EUTILS}/esearch.fcgi?db=pubmed&retmode=json&retmax=20&term=${encodeURIComponent(term)}&${common}`,
+      { timeout: 10000 }
+    );
+    const ids = res?.data?.esearchresult?.idlist;
+    if (res?.status !== 200 || !Array.isArray(ids) || !ids.every((x: unknown) => typeof x === 'string' && /^\d+$/.test(x))) {
+      return { problems: [...problems, 'pubmed esearch: malformed_response'] };
+    }
+    pmids = ids;
+  } catch (error: any) {
+    return { problems: [...problems, pubmedFailure('esearch', error)] };
+  }
+  // An answer: PubMed holds none of them, so nothing is confirmed (not a failure).
+  if (pmids.length === 0) return { problems };
+
+  let records: PubmedRecord[];
+  try {
+    const res = await axios.get(
+      `${PUBMED_EUTILS}/efetch.fcgi?db=pubmed&retmode=xml&id=${pmids.join(',')}&${common}`,
+      { timeout: 10000, responseType: 'text' }
+    );
+    const xml = res?.data;
+    if (res?.status !== 200 || typeof xml !== 'string' || !/<PubmedArticleSet[\s>]/.test(xml)) {
+      return { problems: [...problems, 'pubmed efetch: malformed_response'] };
+    }
+    records = readPubmedArticles(xml);
+  } catch (error: any) {
+    return { problems: [...problems, pubmedFailure('efetch', error)] };
+  }
+
+  const originalRecord = records.find((r) => r.doi && sameDoiLoose(r.doi, ownDOI));
+  const namesOriginal = (l: PubmedRecord['links'][number]) =>
+    (!!originalRecord && l.pmid === originalRecord.pmid) || l.dois.some((d) => sameDoiLoose(d, ownDOI));
+  const confirmed = new Map<string, string>();
+  for (const forms of candidates) {
+    const rec = records.find((r) => r.doi && forms.some((f) => sameDoiLoose(f, r.doi)));
+    if (!rec || sameDoiLoose(rec.doi, ownDOI)) continue;
+    const forward = rec.links.some((l) => PUBMED_NEW_VERSION_OF.has(l.type) && namesOriginal(l));
+    const backward =
+      !!originalRecord &&
+      originalRecord.links.some(
+        (l) => PUBMED_REPUBLISHED_IN.has(l.type) && (l.pmid === rec.pmid || l.dois.some((d) => sameDoiLoose(d, rec.doi)))
+      );
+    // Reported as the candidate was written (Crossref's form, or the note's form PubMed holds).
+    if (forward || backward) confirmed.set(doiKey(rec.doi), forms.find((f) => sameDoiLoose(f, rec.doi)) ?? rec.doi);
+  }
+  if (confirmed.size === 1) return { doi: [...confirmed.values()][0], problems: [] };
+  if (confirmed.size > 1) return { problems: [...problems, 'pubmed links the original to more than one candidate'] };
+  // An answer: no PubMed link, so no candidate is confirmed (a lookup that failed is in `problems`).
+  return { problems };
+}
+
 /**
  * Retracted-and-replaced, from what the sources actually assert.
  *
@@ -1252,6 +1526,10 @@ async function findReplacement(
   let replacementDOI: string | undefined;
   let replacementAmbiguous = false;
   const failures: LookupFailure[] = [];
+  /** Why no replacement DOI was established, for `detail` (a failure is never silent). */
+  const unresolvedNotes: string[] = [];
+  /** A single uncued note DOI (its lookup forms): a candidate for PubMed to confirm. */
+  let noteCandidateForms: string[] = [];
 
   const rel = message?.relation?.['is-replaced-by'];
   if (Array.isArray(rel)) {
@@ -1351,15 +1629,17 @@ async function findReplacement(
         // 0.11.0 (Sol 16): the shorter form (a publisher article id cut off) is tried only when
         // the full DOI is answered "not a Crossref work"; a full DOI that failed is never swapped
         // for a guess. A cued DOI whose record is itself a retraction notice for some work is not
-        // a replacement (d-e79f6a). A cued DOI Crossref answers 404 for stays "not a work" and does
-        // not block (an earlier decision, pinned in retractionTimingVerdict.test.ts).
+        // a replacement (d-e79f6a). Owner decision 2026-12-19: a cued DOI that is still
+        // unresolved after every form (Crossref 404: not registered, registered at another
+        // agency, or a typo of the replacement; or a failed lookup) blocks the choice, so no
+        // replacement DOI is reported; the status stays `replaced`. No registration-agency call.
         const confirmed = new Map<string, string>();
         let unresolvedCued = 0;
-        for (const group of rr.flatMap((u) => doiCandidatesFromNotes(u.notes))) {
+        const groups = rr.flatMap((u) => doiCandidatesFromNotes(u.notes));
+        for (const group of groups) {
           if (!group.cued) continue;
           const forms = group.forms.filter((c) => !exclude.some((x) => sameDoiLoose(c, x)));
           let resolved = forms.length === 0;
-          let networkFailure = false; // a failure other than an answered 404
           for (const c of forms) {
             const w = await getWork(c, options.creds);
             if (w.ok && typeof w.value?.DOI === 'string') {
@@ -1370,19 +1650,59 @@ async function findReplacement(
               break;
             }
             if (!w.ok && !w.notIndexed) {
-              networkFailure = true;
+              unresolvedNotes.push(w.detail);
               break; // failed: neither this form nor a shorter one is known
             }
+            if (!w.ok && c === forms[forms.length - 1]) unresolvedNotes.push(`${w.detail} (cued note DOI)`);
           }
-          if (!resolved && networkFailure) unresolvedCued += 1;
+          if (!resolved) unresolvedCued += 1;
         }
         if (confirmed.size === 1 && unresolvedCued === 0) replacementDOI = [...confirmed.values()][0];
+        if (confirmed.size > 1 || unresolvedCued > 0) replacementAmbiguous = true;
+        // Discovery only: a note in a Retract-and-Replace record naming ONE DOI with no cue
+        // ("see: <DOI>") proposes it; PubMed must confirm it (below).
+        if (!replacementDOI && !replacementAmbiguous && confirmed.size === 0) {
+          const uncued = groups
+            .filter((g) => !g.cued)
+            .map((g) => g.forms.filter((c) => !exclude.some((x) => sameDoiLoose(c, x))))
+            .filter((f) => f.length > 0);
+          const distinct = new Set(uncued.map((f) => doiKey(f[f.length - 1])));
+          if (distinct.size === 1) noteCandidateForms = uncued[0];
+        }
       }
     }
   } else failures.push(labs);
 
+  // The confirmer ladder's last rung (owner decision 2026-12-19): for a retracted-and-replaced
+  // work that no structured field or cued note named, propose candidates (a same-title later
+  // work in the same journal from one Crossref search, and a single uncued note DOI) and take
+  // one only when PubMed's own record links it to the original (UpdateOf / RepublishedFrom on
+  // the candidate, or RepublishedIn on the original). Unconfirmed, or a lookup failed: no
+  // replacement DOI, and `detail` says why.
+  if (evidence.length > 0 && !replacementDOI && !replacementAmbiguous) {
+    // As for the notes: the work and its notices, but a `new_version` / `new_edition` entry may be it.
+    const exclude = [
+      ownDOI,
+      ...noticeDOIs.values(),
+      ...updatedBy
+        .filter((u: any) => !['new_version', 'new_edition'].includes(String(u?.type).toLowerCase()))
+        .map((u: any) => (typeof u?.DOI === 'string' ? u.DOI : '')),
+    ].filter(Boolean);
+    const found = await discoverReplacement(message, ownDOI, noteCandidateForms, exclude, options);
+    if (found.doi) {
+      replacementDOI = found.doi;
+      evidence.push('pubmed_reverse_link');
+    }
+    if (found.problems.length > 0) unresolvedNotes.push(...found.problems);
+  }
+
   if (evidence.length > 0) {
-    return { status: 'replaced', evidence, ...(replacementDOI ? { replacementDOI } : {}) };
+    return {
+      status: 'replaced',
+      evidence,
+      ...(replacementDOI ? { replacementDOI } : {}),
+      ...(!replacementDOI && unresolvedNotes.length > 0 ? { detail: `replacement DOI not established: ${unresolvedNotes.join('; ')}` } : {}),
+    };
   }
   if (failures.length > 0) {
     return {
