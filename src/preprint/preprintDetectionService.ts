@@ -105,12 +105,15 @@ export interface PreprintIssue {
  * name both ways). A URL pattern is read only when the reference has no full DOI.
  */
 /**
- * A preprint server's address as the host of a link or a bare address: at the start of a word or
- * after "//", with any subdomains, and not followed by more of a name ("example.org/?ref=arxiv.org"
+ * A preprint server's address as the host of a link or a bare address: not inside a longer name or
+ * link, with any subdomains, and not followed by more of a name ("example.org/?ref=arxiv.org"
  * and "osf.io/preprints/osf-x" are no preprint links; v0.11.0, d-6668a6, d-e03228).
  */
 function host(address: string): RegExp {
-  return new RegExp(String.raw`(?:^|[\s(<\[{"'])(?:https?:\/\/)?(?:[\w-]+\.)*` + address + String.raw`(?![\w-])`, 'iu');
+  // Not after a letter, digit or a character that continues a link ("=", "/", "?", "&", ".", …):
+  // any other character may end the text before it, including ")" and ":" ("…help)https://arxiv.org",
+  // "Available:https://arxiv.org"; a v0.11.0 draft accepted only space and opening brackets).
+  return new RegExp(String.raw`(?<![\p{L}\p{N}_.\-\/=?&%#@~+])(?:https?:\/\/)?(?:[\w-]+\.)*` + address + String.raw`(?![\w-])`, 'iu');
 }
 
 export const KNOWN_PREPRINT_URL_PATTERNS: ReadonlyArray<{ pattern: RegExp; server: string }> = [

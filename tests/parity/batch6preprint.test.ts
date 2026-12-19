@@ -14,6 +14,9 @@ describe('preprint addresses are read as the link host', () => {
     ['https://papers.ssrn.com/sol3/papers.cfm?abstract_id=123', 'SSRN'],
     ['https://osf.io/preprints/psyarxiv/abcde', 'PsyArXiv'],
     ['<https://export.arxiv.org/abs/1234.5678>', 'arXiv'],
+    // Real written forms the first v0.11.0 draft missed (link glued after ")" or ":").
+    ['(https://doi.org/help)https://arxiv.org/abs/1706.03762', 'arXiv'],
+    ['Available:https://arxiv.org/abs/1706.03762', 'arXiv'],
   ])('%s -> %s', (text, server) => {
     expect(detectKnownPreprintFromText(text)).toBe(server);
   });
@@ -21,6 +24,8 @@ describe('preprint addresses are read as the link host', () => {
     ['https://example.org/page?ref=arxiv.org'],
     ['https://osf.io/preprints/osf-x/abc'],
     ['https://notarxiv.org/abs/1'],
+    ['https://example.org/go/arxiv.org/abs/1'],
+    ['https://example.org/?u=https://arxiv.org'],
   ])('constructed: %s is no preprint link', (text) => {
     expect(detectKnownPreprintFromText(text)).toBeNull();
   });
