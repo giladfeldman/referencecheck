@@ -8,7 +8,7 @@ import type { MetadataCredentials } from '../http/credentials.js';
 import { referenceDoi, referenceDoiRejected } from '../doi/doiShape.js';
 import { doiForLookup, NO_DOI_READ } from '../doi/shortDoi.js';
 import { crossrefGet } from '../http/crossref.js';
-import { cleanDoiInput, compareNoticeDays, doiIdentityKey, noticeDay } from '../util/normalize.js';
+import { cleanDoiInput, compareNoticeDays, doiIdentityKey, formatDateParts, noticeDay } from '../util/normalize.js';
 import { sameDoi } from '../abstract/index.js';
 import { classifyRequestError, isJsonObject, readRecords, relationDoi, type Unavailable, type UnavailableReason } from '../util/unavailable.js';
 import { log } from '../util/log.js';
@@ -102,6 +102,15 @@ async function checkForReplies(doi: string, creds?: MetadataCredentials): Promis
     const ownKey = cleanDoiInput(doi) ? doiIdentityKey(doi) : '';
     // One entry per DOI, its earliest-dated copy (consult 2026-12-10, v0.7.0 round 2: the first
     // copy won, so an undated one hid the date of a dated one).
+    // A correction entry dated with the work's own date is that date stamped on the relation, not
+    // the notice's (d-1b1787): 10.3390/cells11111822 carries 2022-06-02, its publication day, for
+    // the correction 10.3390/cells13080714 published 2024-04-19. Such a date is dropped (absent,
+    // never wrong); the notice still counts and is named.
+    const ownDates = workDays(data);
+    const day = (u: any) => {
+      const d = noticeDay(u?.updated);
+      return d && isWorkStamp(d, ownDates) ? undefined : d;
+    };
     const seen = new Map<string, number>();
     const notices: any[] = [];
     for (const u of correctedBy) {
@@ -109,7 +118,7 @@ async function checkForReplies(doi: string, creds?: MetadataCredentials): Promis
       if (key && key === ownKey) continue;
       const at = key ? seen.get(key) : undefined;
       if (at !== undefined) {
-        if (compareNoticeDays(noticeDay(u?.updated), noticeDay(notices[at]?.updated)) < 0) notices[at] = u;
+        if (compareNoticeDays(day(u), day(notices[at])) < 0) notices[at] = u;
         continue;
       }
       if (key) seen.set(key, notices.length);
@@ -121,7 +130,7 @@ async function checkForReplies(doi: string, creds?: MetadataCredentials): Promis
       // was paired with the earliest date, which could be another notice's; consult 2026-12-10,
       // v0.7.0 round 1). A stable sort: undated notices keep their order, after the dated ones.
       const first = notices
-        .map((u: any) => ({ doi: cleanDoiInput(u?.DOI) || undefined, day: noticeDay(u?.updated) }))
+        .map((u: any) => ({ doi: cleanDoiInput(u?.DOI) || undefined, day: day(u) }))
         .sort((a: { day?: string }, b: { day?: string }) => compareNoticeDays(a.day, b.day))[0];
       const earliest = first?.day;
       issues.push({
@@ -216,6 +225,24 @@ async function checkForReplies(doi: string, creds?: MetadataCredentials): Promis
 /**
  * Check reference for citation replies
  */
+/** The work's own dates (`published`, `published-online`, `published-print`, `issued`) as `YYYY[-MM[-DD]]`. */
+function workDays(message: Record<string, any>): string[] {
+  return (['published', 'published-online', 'published-print', 'issued'] as const)
+    .map((f) => formatDateParts(message?.[f]?.['date-parts']?.[0]))
+    .filter((d): d is string => !!d);
+}
+
+/**
+ * Is a notice day one of the work's own dates? The same day as a day-precise date, day 1 of a
+ * month-only date, or January 1 of a year-only date: the rule the retraction check applies to
+ * entries that name a notice of their own (d-1b1787). A day inside a month-only date is kept:
+ * 10.1128/aac.05633-11 (issued 2012-02) has its correction posted online on 2012-02-14.
+ */
+function isWorkStamp(day: string, ownDates: string[]): boolean {
+  if (day.length !== 10) return false;
+  return ownDates.some((w) => (w.length === 10 ? w === day : w.length === 7 ? `${w}-01` === day : `${w}-01-01` === day));
+}
+
 export async function checkReferenceForReplies(reference: ReferenceInput, creds?: MetadataCredentials): Promise<CitationRepliesIssue[]> {
   return (await checkReferenceForRepliesDetailed(reference, creds)).issues;
 }
