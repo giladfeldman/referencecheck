@@ -673,14 +673,12 @@ function findRetractionRelation(
   const updatedBy = message?.['updated-by'];
   if (!Array.isArray(updatedBy)) return null;
 
-  const workDates = (['published', 'published-online', 'published-print', 'issued'] as const)
-    .map((f) => parsePartialDate(datePartsToString(message?.[f])))
-    .filter((d): d is PartialDate => !!d && d.d !== undefined);
+  const workDates = workDatesOf(message);
   const candidates = updatedBy
     .map((entry) => ({
       relation: entry,
       type: entryUpdateType(entry),
-      dateUsable: isNoticeDateUsable(entry, workDates),
+      dateUsable: isNoticeDateUsable(entry, workDates, isInPlaceEntry(entry, message?.DOI)),
     }))
     .filter(
       (c): c is { relation: any; type: RetractionUpdateType; dateUsable: boolean } => c.type !== null
@@ -697,20 +695,58 @@ function findRetractionRelation(
   return candidates[0];
 }
 
+/** The work's own dates (`published`, `published-online`, `published-print`, `issued`) at any precision. */
+function workDatesOf(message: any): PartialDate[] {
+  return (['published', 'published-online', 'published-print', 'issued'] as const)
+    .map((f) => parsePartialDate(datePartsToString(message?.[f])))
+    .filter((d): d is PartialDate => !!d);
+}
+
+/** An entry that names no notice of its own: no DOI, or the work's own DOI (an in-place deposit). */
+function isInPlaceEntry(relation: any, workDoi: unknown): boolean {
+  const raw = typeof relation?.DOI === 'string' ? relation.DOI.trim() : '';
+  return !raw || !cleanDoiInput(raw) || (typeof workDoi === 'string' && sameDoiLoose(raw, workDoi));
+}
+
 /**
- * Can an `updated-by` entry's date be a notice date? Not when it IS one of the work's own
- * publication dates to the day (`published`, `published-online`, `published-print`, `issued`):
- * a publisher that retracts in place can deposit the ARTICLE's date on its entry. An EARLIER
- * date is kept: `published` can be a print date later than the online one, and a real notice
- * can precede it. A same-day withdrawal also loses its date (absent, never wrong). Measured: 10.1007/s11277-021-09072-0 (published 2021-09-11, retracted 2022-12-06 per
- * the publisher's page) has a publisher `retraction` entry dated 2021-09-11 and a Retraction
- * Watch entry dated 2022-12-06. A date at a coarser precision than the work's (2022 against
- * 2022-03-01) is kept: it may be later.
+ * Can an `updated-by` entry's date be a notice date? Not when it is one of the work's own
+ * publication dates (`published`, `published-online`, `published-print`, `issued`), which a
+ * publisher that retracts in place deposits on its entry. An unusable date is dropped (absent,
+ * never wrong); a usable sibling of the same type still dates the notice. The rules, by the
+ * precision of the work's date:
+ * - **Day:** the same day. Measured: 10.1007/s11277-021-09072-0 (published 2021-09-11, retracted
+ *   2022-12-06 per the publisher's page) has a publisher `retraction` entry dated 2021-09-11. An
+ *   EARLIER date is kept: `published` can be a print date later than the online one, and a real
+ *   notice can precede it. A same-day withdrawal also loses its date.
+ * - **Month only:** day 1 of that month (v0.11.0, d-1b1787: 10.1016/j.jobcr.2020.10.013, issued
+ *   2020-10, entry 2020-10-01, notice 2021-09-20 per PubMed; 10.1016/j.chest.2024.06.1296, a
+ *   removal stamped 2024-10-01 whose notice is 10.1016/j.chest.2025.11.008, issued 2025-10). When
+ *   the month is the finest date the work has, an in-place entry (no notice DOI of its own) dated
+ *   any day of that month is also the stamp: Elsevier stamps the issue's cover date (10.1016/j.scitotenv.2019.134867, issued 2020-01, entry 2020-01-15, Retraction
+ *   Watch 2024-12-16; 10.1016/j.ijhydene.2022.07.152, issued 2023-06, entry 2023-06-30, Retraction
+ *   Watch 2026-10-09). A same-month in-place withdrawal loses its date with them.
+ * - **Year only:** January 1 of that year (10.1016/j.mspro.2014.07.133, issued 2014, publisher
+ *   entry 2014-01-01, Retraction Watch 2018-03-01).
+ * A date at a coarser precision than the work's (2022 against 2022-03-01) is kept: it may be later.
  */
-function isNoticeDateUsable(relation: any, workDates: PartialDate[]): boolean {
-  const own = parsePartialDate(relationDate(relation));
-  if (!own || own.d === undefined) return true;
-  return !workDates.some((w) => w.y === own.y && w.m === own.m && w.d === own.d);
+function isNoticeDateUsable(relation: any, workDates: PartialDate[], inPlace: boolean): boolean {
+  return !isWorkOwnDate(parsePartialDate(relationDate(relation)), workDates, inPlace);
+}
+
+/** Is a day-precise notice date one of the work's own dates, by the rules of `isNoticeDateUsable`? */
+function isWorkOwnDate(own: PartialDate | null, workDates: PartialDate[], inPlace: boolean): boolean {
+  if (!own || own.d === undefined) return false;
+  // Any day of the month only when the month is all the work is dated to: a work with a day-precise
+  // date (online) and a month-only print date is retracted inside its print month for real
+  // (10.1007/s11277-021-09072-0: print 2022-12, Retraction Watch 2022-12-06, the publisher's page agrees).
+  const monthIsFinest = inPlace && !workDates.some((w) => w.d !== undefined);
+  return workDates.some((w) => {
+    if (w.y !== own.y) return false;
+    if (w.m === undefined) return own.m === 1 && own.d === 1;
+    if (w.m !== own.m) return false;
+    if (w.d === undefined) return own.d === 1 || monthIsFinest;
+    return w.d === own.d;
+  });
 }
 
 /**
@@ -1924,7 +1960,16 @@ async function lookupRetraction(
         else sourcesChecked.push('crossref');
       }
     }
-    return { crossrefMessage, info: { ...orPositive, checked: isChecked(), sourcesChecked, sourcesUnavailable } };
+    // OpenRetractions' date is held to the same rule as a Crossref entry's: one of the work's own
+    // dates is no notice date (v0.11.0, d-1b1787; constructed, the service no longer answers).
+    // It names no notice DOI of its own unless its notice link does.
+    const orDate = orPositive.retractionDate;
+    const dropOrDate = !!orDate && !!crossrefMessage
+      && isWorkOwnDate(parsePartialDate(orDate), workDatesOf(crossrefMessage), !orPositive.retractionNoticeUrl);
+    return {
+      crossrefMessage,
+      info: { ...orPositive, retractionDate: dropOrDate ? undefined : orDate, checked: isChecked(), sourcesChecked, sourcesUnavailable },
+    };
   }
 
   // Crossref — the primary source. Its `updated-by` relations relay Retraction

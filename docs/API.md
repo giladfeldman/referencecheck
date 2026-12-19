@@ -572,10 +572,14 @@ interface RetractionSourceUnavailable {
 - `RetractionSourceName`: `crossref`, `openretractions`.
 - `RetractionUpdateType`: `retraction`, `partial_retraction`, `removal`, `withdrawal`. When
   several are deposited the most severe is reported, and among entries of that type the
-  earliest usable date. A notice date on the same day as one of the work's own publication
-  dates (`published`, `published-online`, `published-print`, `issued`) is not usable: it is the
+  earliest usable date. A notice date that is one of the work's own publication dates
+  (`published`, `published-online`, `published-print`, `issued`) is not usable: it is the
   publisher stamping the article's date, so `retractionDate` comes from another entry or is
-  absent. When the chosen entry names the work's own DOI, `retractionNoticeUrl` uses the one
+  absent. From 0.11.0 this covers every precision: the same day as a day-precise date; day 1 of a
+  month-only date; January 1 of a year-only date; and, when the month is the finest date the work
+  has, any day of that month on an entry naming no notice DOI of its own (an issue cover date such
+  as 2020-01-15). A real notice on such a day loses its date (absent, never wrong). An
+  OpenRetractions `retraction_date` is held to the same rule when Crossref's record is read. When the chosen entry names the work's own DOI, `retractionNoticeUrl` uses the one
   distinct notice DOI another entry of that type carries, else it is absent.
   From 0.11.0 an entry whose type is a recognised non-retraction type (`correction`, `erratum`,
   `corrigendum`, `expression_of_concern`, `addendum`, `clarification`, `new_version`,

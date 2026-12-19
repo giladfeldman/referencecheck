@@ -511,3 +511,129 @@ describe('a title that is only the word Retracted or Withdrawn is a marker (owne
     expect((await check('10.1111/b', { checkReplacement: false })).verdict).toBe('clean');
   });
 });
+
+// ------------------------------------------------------------------ d-1b1787
+describe('d-1b1787: a date that is the work\'s own (issue stamp, publication date) is never reported as the notice date', () => {
+  // Real Crossref records (read 2026-12-20), trimmed to the fields the checker reads (titles cut);
+  // the notice date each test expects comes from Retraction Watch's own entry or PubMed, named per case.
+  const parts = (p: number[]) => ({ 'date-parts': [p] });
+  const entry = (doi: string, type: string, source: string, date: number[]) =>
+    ({ DOI: doi, type, label: type[0].toUpperCase() + type.slice(1), source, updated: parts(date) });
+  const work = (doi: string, title: string, dates: Record<string, number[]>, updatedBy: any[]) => {
+    const w: any = { DOI: doi, title: [title], 'updated-by': updatedBy };
+    for (const [k, v] of Object.entries(dates)) w[k] = parts(v);
+    return w;
+  };
+  type Case = { name: string; body: any; want: string | undefined; type: string };
+  const month = (y: number, m: number) => ({ issued: [y, m], published: [y, m], 'published-print': [y, m] });
+  const year = (y: number) => ({ issued: [y], published: [y], 'published-print': [y] });
+  const cases: Case[] = [
+    {
+      // retraction x publisher in-place x month-only, day 1; notice 2021-09-20 per PubMed.
+      name: 'real 10.1016/j.jobcr.2020.10.013 (retraction, month-only work, day-1 stamp)', type: 'retraction', want: '2021-09-20',
+      body: work('10.1016/j.jobcr.2020.10.013', 'RETRACTED: article', month(2020, 10), [
+        RW('10.1016/j.jobcr.2021.09.014', [2021, 9, 20], '1'),
+        entry('10.1016/j.jobcr.2021.09.014', 'erratum', 'publisher', [2021, 10, 1]),
+        entry('10.1016/j.jobcr.2020.10.013', 'retraction', 'publisher', [2020, 10, 1]),
+      ]),
+    },
+    {
+      // same, Retraction Watch 2024-10-16.
+      name: 'real 10.1016/j.obhdp.2016.07.004 (retraction, month-only work, day-1 stamp)', type: 'retraction', want: '2024-10-16',
+      body: work('10.1016/j.obhdp.2016.07.004', 'RETRACTED: article', month(2016, 11), [
+        RW('10.1016/j.obhdp.2024.104377', [2024, 10, 16], '1'),
+        entry('10.1016/j.obhdp.2024.104377', 'erratum', 'publisher', [2024, 11, 1]),
+        entry('10.1016/j.obhdp.2016.07.004', 'retraction', 'publisher', [2016, 11, 1]),
+      ]),
+    },
+    {
+      // retraction x publisher in-place x month-only, other day (issue cover date 15 Jan 2020); RW record 59495.
+      name: 'real 10.1016/j.scitotenv.2019.134867 (retraction, month-only work, cover-date stamp on day 15)', type: 'retraction', want: '2024-12-16',
+      body: work('10.1016/j.scitotenv.2019.134867', 'RETRACTED: Developmental toxicity in zebrafish', month(2020, 1), [
+        RW('10.1016/j.scitotenv.2024.177955', [2024, 12, 16], '59495'),
+        entry('10.1016/j.scitotenv.2024.177955', 'erratum', 'publisher', [2024, 12, 20]),
+        entry('10.1016/j.scitotenv.2019.134867', 'retraction', 'publisher', [2020, 1, 15]),
+      ]),
+    },
+    {
+      // same, stamp on day 30 (vol 48 issue 55); RW record 73502.
+      name: 'real 10.1016/j.ijhydene.2022.07.152 (retraction, month-only work, cover-date stamp on day 30)', type: 'retraction', want: '2026-10-09',
+      body: work('10.1016/j.ijhydene.2022.07.152', 'RETRACTED: Synthesis of novel activated carbon', month(2023, 6), [
+        entry('10.1016/j.ijhydene.2022.07.152', 'retraction', 'publisher', [2023, 6, 30]),
+        entry('10.1016/j.ijhydene.2026.157749', 'erratum', 'publisher', [2026, 10, 5]),
+        RW('10.1016/j.ijhydene.2026.157749', [2026, 10, 9], '73502'),
+      ]),
+    },
+    {
+      // retraction x publisher in-place x year-only, Jan 1; RW record 18386 (2018-03-01).
+      name: 'real 10.1016/j.mspro.2014.07.133 (retraction, year-only work, Jan-1 stamp)', type: 'retraction', want: '2018-03-01',
+      body: work('10.1016/j.mspro.2014.07.133', 'RETRACTED: Microstructure and Mechanical Properties', year(2014), [
+        RW('10.1016/j.mspro.2014.07.133', [2018, 3, 1], '18386'),
+        entry('10.1016/j.mspro.2014.07.133', 'retraction', 'publisher', [2014, 1, 1]),
+      ]),
+    },
+    {
+      // withdrawal x publisher in-place x month-only, day 1; the withdrawal notice 10.1016/j.anl.2024.03.004 is issued 2024-06.
+      name: 'real 10.1016/j.anl.2022.01.001 (withdrawal, month-only work, day-1 stamp)', type: 'withdrawal', want: undefined,
+      body: work('10.1016/j.anl.2022.01.001', 'WITHDRAWN: Authors’ reply to: Comment on the article', month(2022, 2), [
+        entry('10.1016/j.anl.2022.01.001', 'withdrawal', 'publisher', [2022, 2, 1]),
+        entry('10.1016/j.anl.2024.03.004', 'erratum', 'publisher', [2024, 6, 1]),
+      ]),
+    },
+    {
+      // removal x publisher in-place x month-only, day 1; its retraction notice 10.1016/j.chest.2025.11.008 is issued 2025-10.
+      name: 'real 10.1016/j.chest.2024.06.1296 (removal, month-only work, day-1 stamp)', type: 'removal', want: undefined,
+      body: work('10.1016/j.chest.2024.06.1296', 'A CHALLENGING CASE OF A 4-WEEK-LONG DELIRIUM TREMENS', month(2024, 10), [
+        entry('10.1016/j.chest.2024.06.1296', 'removal', 'publisher', [2024, 10, 1]),
+        entry('10.1016/j.chest.2025.11.008', 'erratum', 'publisher', [2025, 10, 1]),
+      ]),
+    },
+    {
+      // removal x publisher in-place x year-only, Jan 1; the removal notice is 10.1016/j.procir.2025.09.001 (a DOI minted in September).
+      name: 'real 10.1016/j.procir.2025.02.027 (removal, year-only work, Jan-1 stamp)', type: 'removal', want: undefined,
+      body: work('10.1016/j.procir.2025.02.027', 'REMOVED: Performance evaluation of an oil-free cutting fluid in tapping', year(2025), [
+        entry('10.1016/j.procir.2025.09.001', 'erratum', 'publisher', [2025, 1, 1]),
+        entry('10.1016/j.procir.2025.02.027', 'removal', 'publisher', [2025, 1, 1]),
+      ]),
+    },
+  ];
+  it.each(cases.map((c) => [c.name, c] as [string, Case]))('%s: the date reported is not the work\'s own', async (_name, c) => {
+    const doi = c.body.DOI as string;
+    serve({ [doi.toLowerCase()]: c.body });
+    const r = await check(doi, { checkReplacement: false });
+    expect(r.verdict).toBe('flagged');
+    expect(r.retractionType).toBe(c.type);
+    expect(r.retractionDate).toBe(c.want);
+  });
+
+  it('constructed: an OpenRetractions date that is day 1 of the work\'s month-only issue date is dropped', async () => {
+    axiosGetMock.mockResolvedValue({ status: 200, data: { retracted: true, retraction_date: '2020-10-01' } });
+    serve({ '10.1111/or': work('10.1111/or', 'x', month(2020, 10), []) });
+    const r = await check('10.1111/or', { sources: ['openretractions', 'crossref'], checkReplacement: false });
+    expect(r.source).toBe('openretractions');
+    expect(r.retractionDate).toBeUndefined();
+  });
+  it('control (constructed): an OpenRetractions date after the work\'s dates is kept', async () => {
+    axiosGetMock.mockResolvedValue({ status: 200, data: { retracted: true, retraction_date: '2021-09-20' } });
+    serve({ '10.1111/or': work('10.1111/or', 'x', month(2020, 10), []) });
+    expect((await check('10.1111/or', { sources: ['openretractions', 'crossref'], checkReplacement: false })).retractionDate).toBe('2021-09-20');
+  });
+  it('control: a day-precise work keeps a day-1 entry that is not its own date', async () => {
+    serve({ '10.1111/m': { DOI: '10.1111/m', title: ['x'], issued: { 'date-parts': [[2020, 10, 5]] }, 'updated-by': [{ DOI: '10.1111/m', type: 'retraction', label: 'Retraction', source: 'publisher', updated: { 'date-parts': [[2021, 3, 1]] } }] } });
+    expect((await check('10.1111/m', { checkReplacement: false })).retractionDate).toBe('2021-03-01');
+  });
+  it('control: a separate notice dated inside the work\'s issue month (not day 1) keeps its date', async () => {
+    serve({ '10.1111/s': work('10.1111/s', 'x', month(2020, 10), [entry('10.1111/s-notice', 'retraction', 'publisher', [2020, 10, 20])]) });
+    expect((await check('10.1111/s', { checkReplacement: false })).retractionDate).toBe('2020-10-20');
+  });
+  it('control: an in-place entry inside a month-only PRINT date is kept when the work has a day-precise date', async () => {
+    // Real shape of 10.1007/s11277-021-09072-0 (published-online 2021-09-11, published-print 2022-12,
+    // Retraction Watch entry naming the work dated 2022-12-06, which the publisher's page confirms).
+    serve({ '10.1111/p': work('10.1111/p', 'x', { issued: [2021, 9, 11], 'published-online': [2021, 9, 11], 'published-print': [2022, 12] }, [RW('10.1111/p', [2022, 12, 6], '1')]) });
+    expect((await check('10.1111/p', { checkReplacement: false })).retractionDate).toBe('2022-12-06');
+  });
+  it('control: a year-only work keeps an in-place entry dated later in its year', async () => {
+    serve({ '10.1111/y': work('10.1111/y', 'x', year(2014), [entry('10.1111/y', 'retraction', 'publisher', [2014, 6, 3])]) });
+    expect((await check('10.1111/y', { checkReplacement: false })).retractionDate).toBe('2014-06-03');
+  });
+});
