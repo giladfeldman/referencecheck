@@ -15,6 +15,7 @@ import { classifyRequestError, expect200, type Unavailable } from '../util/unava
 import { NO_DOI_READ } from '../doi/shortDoi.js';
 import { expandShortDoi } from '../doi/shortDoi.js';
 import { isShortFormDoi } from '../doi/doiShape.js';
+import { doiRegistrant } from '../doi/registrants.js';
 import {
   GROUP_WORD, NAME_PARTICLES, crossScript, editDistance, looseInitial, looseSurnameMatch, sameSurname, scriptOf, scriptsComparable,
 } from '../util/surnames.js';
@@ -984,9 +985,9 @@ function namesVenue(text: string, names: readonly string[]): boolean {
  * published version are different works (labelled class doi/owner:preprint-for-published).
  * Silent (null) when the reference holds a URL or DOI, names a preprint or manuscript, names the
  * record's own server, group or publisher, or names no venue: those cannot tell the versions
- * apart. The reverse (a journal record for a reference to a preprint) is not judged here: Crossref
- * holds no arXiv record, so it would leave every arXiv reference without a DOI (owner decision
- * open, see the CHANGELOG).
+ * apart. The reverse (a journal record for a reference to a preprint) is not rejected: Crossref
+ * holds no arXiv record, so rejecting would leave every arXiv reference without a DOI; it is
+ * flagged instead (citedPreprintFor, owner decision 2026-12-19).
  */
 function versionMismatch(referenceText: string, item: any, authors: readonly string[]): string | null {
   if (item?.type !== 'posted-content' || (item?.subtype !== undefined && item?.subtype !== 'preprint')) return null;
@@ -997,6 +998,32 @@ function versionMismatch(referenceText: string, item: any, authors: readonly str
   const venue = foldForMatch(own.rest).split(' ').filter((w) => /^\p{L}{3,}$/u.test(w) && !NOT_VENUE.has(w));
   if (venue.length === 0 || namesVenue(own.rest, preprintVenueNames(item))) return null;
   return `the record is a preprint and the reference cites it in "${own.rest.trim()}"`;
+}
+
+/** A preprint server or the word "preprint" in a reference (not OSF, which also holds data and materials). */
+const CITED_PREPRINT = /(?<![\p{L}])(?:pre-?prints?|\p{L}+rxiv|ssrn|research\s*square|authorea|qeios)(?![\p{L}])/iu;
+/** Words after a title that name no venue when a reference cites a preprint ("Available at ..."). */
+const NOT_VENUE_PREPRINT = new Set([...NOT_VENUE, 'available', 'online', 'retrieved', 'from', 'accessed', 'abs', 'org', 'com', 'https', 'http', 'www', 'abstract', 'version']);
+
+/**
+ * A journal (or other non-preprint) record found for a reference that cites a preprint and no
+ * other venue (owner decision 2026-12-19, d-05eb50: keep the DOI, flag it). Returns the preprint
+ * server or word the reference names, or null. Silent when the record is itself on a preprint
+ * prefix (old SSRN records are typed journal-article), or when the reference also names a venue
+ * after its title: physics references cite the journal and add the arXiv number
+ * ("Phys. Rev. Lett. 127(4), 040505 (2021). arXiv:2009.04092 [quant-ph]"), citing the
+ * published version.
+ */
+function citedPreprintFor(referenceText: string, item: any, authors: readonly string[]): string | null {
+  if (item?.type === 'posted-content' || typeof item?.DOI !== 'string' || doiRegistrant(cleanDoiInput(item.DOI))) return null;
+  const mark = referenceText.match(CITED_PREPRINT);
+  if (!mark) return null;
+  const fullStems = new Set(distinctive(titleSequence(crossrefTitle(item))).map(titleStem));
+  const own = ownTitle(referenceText, item, fullStems, authors);
+  if (!own) return null;
+  const rest = own.rest.replace(/https?:\/\/\S+|\b10\.\d{4,9}\/\S+|\barxiv:\s*\S+/giu, ' ');
+  const venue = foldForMatch(rest).split(' ').filter((w) => /^\p{L}{3,}$/u.test(w) && !NOT_VENUE_PREPRINT.has(w) && !CITED_PREPRINT.test(w));
+  return venue.length === 0 ? mark[0] : null;
 }
 
 /**
@@ -1908,9 +1935,14 @@ export interface DoiSearchOutcome {
  *   single capitalised words with no initial ("Smith, John, Jones, Kate", "Smith, Jones, Brown,
  *   Lee"), which cannot be read one way; the author check of every candidate is
  *   `not_comparable`, so title and year decide. No `doi`.
+ * - `published_version_of_cited_preprint` (d-05eb50, owner decision 2026-12-19): the reference
+ *   cites a preprint ("arXiv preprint", "Preprint at arXiv", "PsyArXiv", "SSRN") and names no
+ *   other venue, and the DOI found is a journal article, chapter or proceedings paper: the DOI is
+ *   kept (the published version) and the author is told the two are different versions. `doi` is
+ *   the DOI found.
  */
 export interface DoiSearchFlag {
-  code: 'author_initial_conflict' | 'ambiguous_author_list';
+  code: 'author_initial_conflict' | 'ambiguous_author_list' | 'published_version_of_cited_preprint';
   /** A sentence for a report. */
   detail: string;
   /** The candidate DOI the flag is about (author_initial_conflict). */
@@ -2075,6 +2107,14 @@ async function findDOIFromSearchAPI(
       log.debug(`DOI ${item.DOI} accepted (score: ${item.score})`);
       outcome.result = { ...toCrossrefResult(item, item.score), ...checksOf(matchValidation) };
       outcome.status = 'found';
+      const cited = citedPreprintFor(referenceText, item, extractAuthorsFromReference(referenceText).names);
+      if (cited) {
+        addFlag(outcome, {
+          code: 'published_version_of_cited_preprint',
+          detail: `The reference cites a preprint ("${cited}"); ${cleanDoiInput(item.DOI)} is the ${String(item.type ?? 'published').replace(/-/g, ' ')} version: a different version of the work.`,
+          doi: cleanDoiInput(item.DOI),
+        });
+      }
       return;
     }
 

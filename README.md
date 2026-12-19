@@ -226,7 +226,9 @@ checks.
   may have an issue to report: `author_initial_conflict` (a candidate that failed no other check but a
   cited first initial: a likely typo in the reference, a name the author also goes by, or a wrong record; with the candidate `doi` and `author`
   `{ surname, citedInitial, recordGiven }`) and `ambiguous_author_list` (a comma-only author list
-  such as `Smith, Jones, Brown, Lee` that cannot be read one way; the authors were not compared).
+  such as `Smith, Jones, Brown, Lee` that cannot be read one way; the authors were not compared)
+  and `published_version_of_cited_preprint` (the reference cites only a preprint and the DOI found
+  is the published version; the DOI is kept and named in `doi`).
   A flag never changes `status` or `result` ([details](./docs/API.md)).
 - **Issues:** the per-reference checks return issue objects with `type`, `severity`, `code`,
   `description`, `location`, `suggestion` and `metadata`. The codes are `IS_PREPRINT`,
