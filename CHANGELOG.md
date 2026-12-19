@@ -1,5 +1,145 @@
 # Changelog
 
+## 0.11.0 — 2026-12-20
+
+Preprints, retractions and notice dates. Posted content that is not a preprint was reported as one;
+more OSF servers are named; a reference citing only a preprint now says when the DOI found is the
+published version. Retraction notices for other works read clean, a stale Crossref Labs answer is no
+longer read as "no record", replacement DOIs are reported only when a source links them to the
+original, and notice dates that are the paper's own date stamp are no longer reported. Measured over
+15,664 real DOIs (identical verdicts to 0.10.0) and against the Retraction Watch dataset (25/25).
+
+### Changed
+- **Preprint addresses are read as a link's host** (d-6668a6, d-e03228): `example.org/page?ref=arxiv.org` and `osf.io/preprints/osf-x` no longer name a preprint server. Constructed shapes; 22,364 real reference texts read identically before and after.
+
+- **Posted content that is not a preprint is no longer flagged IS_PREPRINT** (d-7142ec). Crossref's
+  "posted content" type also holds supplementary tables, blog posts, news and conference abstracts
+  (subtype other/blog: 16 of 60 sampled records). Now only subtype `preprint`, or posted content with no
+  subtype, is a preprint. Real case: the AACR supplementary table 10.1158/0008-5472.22364627 was
+  reported as a preprint. And a preprint record that names no institution (28 of 44 sampled) no longer
+  says `preprintServer: 'Unknown'`: the DOI's registrant names the server, and with neither the field is
+  left out (Beilstein Archives 10.3762/bxiv.2025.33.v1). Consumer action: treat a missing
+  `preprintServer` as "server not named", never print "Unknown".
+
+- **More OSF preprint servers are recognised** (d-e503ee). OSF's own provider list (read 2026-12-19)
+  named servers missing here: ECSarXiv (10.1149/osf.io/…), AgriXiv (10.31220), IndiaRxiv (10.35543),
+  and the osf.io/preprints addresses of Law Archive, Accounting Research & Thought, CoP, NewAddictionsX
+  and EcoEvoRxiv. Their preprints name no institution on Crossref, so the server was not named at all.
+  Own web addresses now read: ecsarxiv.org, frenxiv.org, marxiv.org, arabixiv.org (each probed). Not
+  read, though OSF still lists them: agrixiv.org and mediarxiv.org (now unrelated sites), lawarxiv.org
+  (no answer), mindrxiv.org (404).
+
+- **A retraction notice for another work is no longer flagged as retracted** (d-314226). The title
+  fallback read the notice's own title: 10.3892/ol.2018.7943 "[Retracted] Pediatric sarcomas
+  (Review)" is the notice retracting 10.3892/ol.2017.7467 (its `update-to` says so), and Hindawi
+  notices are titled "Retracted: <original title>" (10.1155/2014/942352); both were `flagged`, now
+  `clean`. A record whose `update-to` names another DOI with a retraction-like type (and not
+  itself) is the notice. A corrigendum stamped "RETRACTED:" (erratum update-to, 10.1113/ep091585)
+  stays flagged. Consumer action: none; a reference citing a notice now reads clean.
+- **Title markers read more precisely** (d-314226). Now flagged: "(Retracted) x", "[Retracted
+  Article] x", "(Withdrawn) x" (constructed; no real case in a 3,000-title sample). No longer
+  flagged: an all-caps title ABOUT retraction ("RETRACTED PUBLICATIONS IN ...", "REMOVED FRACTION
+  OF ...") and a hyphen-joined word ("Retracted-article prevalence ..."). Real stamps kept: "RETRACTED
+  Warped Product ..." (10.46793/kgjmat2105.721m), "Retracted - not presented"
+  (10.1016/j.ijrobp.2026.04.040), "WITHDRAWN", "RETRACTED CHAPTER: ...". Consumer action: none.
+- **A correction whose label mentions retraction is not a retraction** (d-8fafc2). An `updated-by`
+  entry of a recognised non-retraction type (correction, erratum, corrigendum, expression_of_concern,
+  addendum, clarification, new_version, new_edition) is never flagged by its label ("Correction to
+  Retraction Policy" was). 3,000 real correction/erratum/EoC notices sampled 2026-12-19: no label
+  mentioned retraction, so no real verdict is known to change. Consumer action: none.
+- **An empty Crossref Labs block no longer reads as "no Retract-and-Replace"** (d-695b1a). Labs is
+  out of date: Crossref's own `updated-by` names Retraction Watch record 75722 for
+  10.1093/ecam/neq027 and 71247 for 10.1093/carcin/bgs140, while Labs serves `{}` for both (3 of 24
+  sampled Retraction Watch retractions, all recorded in 2026). Such a result's `replacement` is now
+  `unknown` with the new `unknownReason: 'source_incomplete'` (before: `not_recorded`). Consumer
+  action: handle the new `RetractionReplacementUnknownReason` value (an exhaustive switch will not
+  compile without it); render it as "replacement could not be checked".
+- **Replacement lookup reads every notice, and only notices about this work** (d-e79f6a, d-166980
+  Sol 10/11/14). Every distinct notice DOI of a retraction-like `updated-by` entry is read (a
+  "Retraction and replacement" notice that was not the linked one was missed); a notice whose
+  `update-to` names only other works is no evidence; "Retraction and Re-publication" is read;
+  "Retraction and replacement policy" and the Labs reason "Do not Retract and Replace" are no
+  evidence; one unreadable Labs record no longer hides a readable one (d-39f164). All constructed
+  shapes. Cost: one extra Crossref request per additional notice DOI on flagged references only.
+  Consumer action: none.
+- **`replacementDOI` from Retraction Watch notes is stricter and reads more forms** (d-42399a,
+  d-5e5724, d-e79f6a, d-166980 Sol 15/16, Sonnet 6). Read now: "replaced by the article X", "the
+  replacement is available at X", a DOI followed by ":" "!" "?", a cue after an earlier negated
+  clause, and a `new_version` DOI the note names. No longer taken: a DOI after "not fully replaced
+  by", one of two quoted DOIs ("A" and "B"), a shorter form guessed after the full DOI failed,
+  and a DOI whose record is itself a retraction notice. All constructed shapes; the real OUP case (10.1093/infdis/jiae178 ->
+  jiae357) is unchanged. Consumer action: none.
+- **OpenRetractions (opt-in) no longer reports Crossref covered when it was not asked** (d-166980
+  Sol 19, d-e539ba, d-42399a). With `sources: ['openretractions', 'crossref']` an OpenRetractions
+  "retracted" used to stop the cascade with `checked: true`; Crossref is now still asked, so
+  `checked`/`complete` are false when it fails and the replacement lookup gets its record. With
+  OpenRetractions alone, `replacement.unknownReason` is `not_requested` (was `lookup_failed`, though
+  no lookup was made). A `retraction_notice_url` naming the work itself is dropped. Constructed
+  shapes (the host is parked). Consumer action: none unless you opt in to OpenRetractions; then
+  expect one more Crossref request per positive.
+- **A transient citing-date failure is retried in a batch** (d-166980 Sonnet 7). One 429 on the
+  citing DOI used to give every flagged result in `checkMultipleRetractions` `unknown /
+  citing_date_unavailable`; the next flagged reference now asks again. Consumer action: none.
+
+- **New DOI search flag `published_version_of_cited_preprint`** (d-05eb50; owner decision
+  2026-12-19: keep the DOI, flag it). A reference that cites only a preprint ("arXiv preprint
+  arXiv:1903.10676", "Preprint at arXiv") matched to the journal or proceedings version keeps the DOI
+  and now carries this flag, naming the DOI. Over 4,027 real reference/record pairs it fires on 3, each
+  a real preprint-only citation (e.g. SciBERT, cited as an arXiv preprint, matched to its EMNLP paper
+  10.18653/v1/D19-1371); the 61 physics references that cite the journal and add the arXiv number are
+  not flagged. Consumer action: show the flag to the author as "you cite the preprint; this DOI is the
+  published version". `status` and `result` are unchanged.
+
+- **A title that is only "Retracted" or "Withdrawn" is a marker** (owner decision 2026-12-19). Real
+  records with no update relation: 10.52783/cienceng.v11i1.164 ("Retracted"), Elsevier withdrawn meeting
+  abstracts such as 10.1016/j.ijrobp.2018.07.1143 ("Withdrawn"; all 40 sampled had no relation). Before,
+  a reference to one read clean. Consumer action: none; these now come back flagged with
+  `retractionType` retraction or withdrawal.
+
+- **Retract-and-replace title markers need a real separator** (owner decision 2026-12-19). "Retracted
+  and republished - how often?" (an ASCII hyphen) and "RETRACTED AND REPLACED microRNA ..." (capitals,
+  no separator) no longer flag a work or count as `title_marker`; nor does a notice titled in capitals
+  without "of" or a separator count as `notice_title`. Measured: 0 of 33 real markers used a hyphen;
+  23 capitals markers in 25,386 Crossref works all had a separator; 0 capitals notice titles among
+  4,414 notices. The spaced-hyphen marker "Retracted - not presented" is unchanged. Consumer action: none.
+- **A cued replacement DOI that does not resolve now blocks `replacementDOI`** (owner decision
+  2026-12-19). Before, a cued note DOI that Crossref 404s was skipped and another cued work was reported;
+  now no `replacementDOI` is given, `status` stays `replaced`, and `replacement.detail` says why. Note
+  DOIs copied from links lose their tails before that verdict (`?redirectedFrom=fulltext`, `#ref-CR1`,
+  `/full`, bioRxiv `v2`; each shorter form tried only after a 404, so a DOI registered as written is
+  kept): Retraction Watch record 60623 now reaches 10.1210/clinem/dgae847 (d-9921d7). Consumer action:
+  read `replacement.detail` when `replaced` has no DOI.
+- **`replacementDOI` found by a PubMed-confirmed search** (owner decision 2026-12-19). When no
+  structured field or cued note names the replacement, one Crossref title search (same title, same
+  journal, later, not a notice) and a single uncued note DOI propose candidates, and one is reported only
+  when PubMed links it to the original (`UpdateOf`, `RepublishedFrom`, `RetractedandRepublishedFrom`, or
+  the original's `RepublishedIn` / `RetractedandRepublishedIn`). New evidence value
+  `pubmed_reverse_link`. Real case: 10.1093/carcin/bgs140 now names 10.1093/carcin/bgaf066. Cost: one
+  Crossref search and at most two NCBI E-utilities requests per flagged retract-and-replace work with
+  no DOI named. Consumer action: accept the new evidence value in exhaustive switches.
+- **A work's own date is no longer reported as its retraction date, at any precision** (d-1b1787).
+  Publishers that retract in place deposit the article's date on the entry. Before, only an entry on
+  the same day as a day-precise work date was set aside; now also day 1 of a month-only date
+  (10.1016/j.jobcr.2020.10.013: 2020-10-01 -> 2021-09-20), January 1 of a year-only date
+  (10.1016/j.mspro.2014.07.133: 2014-01-01 -> 2018-03-01) and, when the month is the work's finest
+  date, any day of it on an entry naming no notice DOI of its own, an issue cover date
+  (10.1016/j.scitotenv.2019.134867: 2020-01-15 -> 2024-12-16). Applies to retraction, removal,
+  partial retraction and withdrawal, and to an OpenRetractions date when Crossref's record is read.
+  A Crossref scan (2026-12-20) found in-place entries matching these stamps on about 7,600 (day 1),
+  300 (Jan 1) and up to 9,100 (other days) retracted works, plus 700 withdrawn and 680 removed. With
+  no other dated entry, `retractionDate` is now absent (a real same-month notice loses its date too).
+  Consumer action: none; expect fewer, later `retractionDate` values.
+
+- **Notice dates that are the paper's own date stamp are no longer reported** (d-1b1787; owner decisions
+  2026-12-20). Publishers deposit in-place entries dated with the paper's issue stamp (day 1 of its
+  month, 1 January of its year, its cover day, or its publication day). Retraction, withdrawal, removal,
+  OpenRetractions, correction (`replyDate`) and expression-of-concern (`dateIssued`) dates now skip
+  them and take the real notice's date, or are left out. Real: 10.1016/j.jobcr.2020.10.013 was dated
+  2020-10-01, now 2021-09-20 (PubMed); 10.3390/cells11111822 correction 2022-06-02, now the notice's
+  2024-04-19; 10.2166/ws.2023.293 concern 2023-11-03, now 2026-06-20. Measured on 240 sampled stamps:
+  wrong in every checkable retraction (102/102); 2 of 15 withdrawal/removal stamps were within 5 days.
+  Consumer action: a missing date means "not known", not "same day".
+
 ## 0.10.0 — 2026-12-18
 
 Names and author comparison. A reference's author list was read short or not at all in several
