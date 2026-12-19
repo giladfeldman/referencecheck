@@ -8,10 +8,11 @@ import type { MetadataCredentials } from '../http/credentials.js';
 import { referenceDoi, referenceDoiRejected } from '../doi/doiShape.js';
 import { doiForLookup, NO_DOI_READ } from '../doi/shortDoi.js';
 import { crossrefGet } from '../http/crossref.js';
-import { cleanDoiInput, compareNoticeDays, doiIdentityKey, formatDateParts, noticeDay } from '../util/normalize.js';
+import { cleanDoiInput, compareNoticeDays, doiIdentityKey, noticeDay } from '../util/normalize.js';
 import { sameDoi } from '../abstract/index.js';
 import { classifyRequestError, isJsonObject, readRecords, relationDoi, type Unavailable, type UnavailableReason } from '../util/unavailable.js';
 import { log } from '../util/log.js';
+import { isWorkStamp, workDays } from '../util/workStamp.js';
 
 export interface CitationRepliesIssue {
   type: 'citation-replies';
@@ -225,24 +226,6 @@ async function checkForReplies(doi: string, creds?: MetadataCredentials): Promis
 /**
  * Check reference for citation replies
  */
-/** The work's own dates (`published`, `published-online`, `published-print`, `issued`) as `YYYY[-MM[-DD]]`. */
-function workDays(message: Record<string, any>): string[] {
-  return (['published', 'published-online', 'published-print', 'issued'] as const)
-    .map((f) => formatDateParts(message?.[f]?.['date-parts']?.[0]))
-    .filter((d): d is string => !!d);
-}
-
-/**
- * Is a notice day one of the work's own dates? The same day as a day-precise date, day 1 of a
- * month-only date, or January 1 of a year-only date: the rule the retraction check applies to
- * entries that name a notice of their own (d-1b1787). A day inside a month-only date is kept:
- * 10.1128/aac.05633-11 (issued 2012-02) has its correction posted online on 2012-02-14.
- */
-function isWorkStamp(day: string, ownDates: string[]): boolean {
-  if (day.length !== 10) return false;
-  return ownDates.some((w) => (w.length === 10 ? w === day : w.length === 7 ? `${w}-01` === day : `${w}-01-01` === day));
-}
-
 export async function checkReferenceForReplies(reference: ReferenceInput, creds?: MetadataCredentials): Promise<CitationRepliesIssue[]> {
   return (await checkReferenceForRepliesDetailed(reference, creds)).issues;
 }

@@ -32,6 +32,7 @@ import { cleanDoiInput, compareNoticeDays, doiIdentityKey, noticeDay } from '../
 import { sameDoi } from '../abstract/index.js';
 import { codeFault, europePmcDoiQuery, expect200, isJsonObject, readRecords } from '../util/unavailable.js';
 import { log } from '../util/log.js';
+import { isWorkStamp, workDays } from '../util/workStamp.js';
 
 export interface ExpressionOfConcernIssue {
   type: 'expression-of-concern';
@@ -167,9 +168,13 @@ async function checkCrossrefForEOC(doi: string, creds?: MetadataCredentials): Pr
 
     // Earliest notice date: a concern recorded by both the publisher and Retraction
     // Watch is one concern, raised on the first date.
+    // A date that is the work's own publication stamp is not the concern's date (owner decision
+    // 2026-12-20): 10.2166/ws.2023.293 carries an in-place entry dated its own 2023-11-03, while
+    // its concern notice 10.2166/ws.2026.161 is dated 2026-06-20.
+    const ownDates = workDays(data);
     const dates = eocs
       .map((u) => noticeDay(u.updated))
-      .filter((d): d is string => !!d)
+      .filter((d): d is string => !!d && !isWorkStamp(d, ownDates))
       .sort(compareNoticeDays);
     // Cleaned, and one per DOI however it is written (review round 9).
     const noticeByKey = new Map<string, string>();
