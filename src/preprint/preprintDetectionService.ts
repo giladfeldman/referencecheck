@@ -104,29 +104,38 @@ export interface PreprintIssue {
  * medRxiv share one DOI prefix, so the list names them together; a parity test checks every
  * name both ways). A URL pattern is read only when the reference has no full DOI.
  */
+/**
+ * A preprint server's address as the host of a link or a bare address: at the start of a word or
+ * after "//", with any subdomains, and not followed by more of a name ("example.org/?ref=arxiv.org"
+ * and "osf.io/preprints/osf-x" are no preprint links; v0.11.0, d-6668a6, d-e03228).
+ */
+function host(address: string): RegExp {
+  return new RegExp(String.raw`(?:^|[\s(<\[{"'])(?:https?:\/\/)?(?:[\w-]+\.)*` + address + String.raw`(?![\w-])`, 'iu');
+}
+
 export const KNOWN_PREPRINT_URL_PATTERNS: ReadonlyArray<{ pattern: RegExp; server: string }> = [
-  { pattern: /\bpsyarxiv\.com\b/i, server: 'PsyArXiv' },
-  { pattern: /\barxiv\.org\b/i, server: 'arXiv' },
-  { pattern: /\bbiorxiv\.org\b/i, server: 'bioRxiv' },
-  { pattern: /\bmedrxiv\.org\b/i, server: 'medRxiv' },
-  { pattern: /\bsocarxiv\.org\b/i, server: 'SocArXiv' },
-  { pattern: /\bengrxiv\.org\b/i, server: 'engrXiv' },
-  { pattern: /\bchemrxiv\.org\b/i, server: 'ChemRxiv' },
-  { pattern: /\beartharxiv\.org\b/i, server: 'EarthArXiv' },
-  { pattern: /\bpreprints\.org\b/i, server: 'Preprints.org' },
+  { pattern: host(String.raw`psyarxiv\.com`), server: 'PsyArXiv' },
+  { pattern: host(String.raw`arxiv\.org`), server: 'arXiv' },
+  { pattern: host(String.raw`biorxiv\.org`), server: 'bioRxiv' },
+  { pattern: host(String.raw`medrxiv\.org`), server: 'medRxiv' },
+  { pattern: host(String.raw`socarxiv\.org`), server: 'SocArXiv' },
+  { pattern: host(String.raw`engrxiv\.org`), server: 'engrXiv' },
+  { pattern: host(String.raw`chemrxiv\.org`), server: 'ChemRxiv' },
+  { pattern: host(String.raw`eartharxiv\.org`), server: 'EarthArXiv' },
+  { pattern: host(String.raw`preprints\.org`), server: 'Preprints.org' },
   // OSF servers' own addresses, each measured 2026-11-20 to redirect to osf.io/preprints/<slug>
   // (socarxiv.org and psyarxiv.com above). Other OSF servers are read from the osf.io address.
-  { pattern: /\bedarxiv\.org\b/i, server: 'EdArXiv' },
-  { pattern: /\bpaleorxiv\.org\b/i, server: 'PaleorXiv' },
-  { pattern: /\bbiohackrxiv\.org\b/i, server: 'BioHackrXiv' },
+  { pattern: host(String.raw`edarxiv\.org`), server: 'EdArXiv' },
+  { pattern: host(String.raw`paleorxiv\.org`), server: 'PaleorXiv' },
+  { pattern: host(String.raw`biohackrxiv\.org`), server: 'BioHackrXiv' },
   // osf.io/preprints/<slug>, one per OSF server in the registrant list.
-  ...OSF_PREPRINT_SLUGS.map(({ slug, server }) => ({ pattern: new RegExp(`\\bosf\\.io\\/preprints\\/${slug}\\b`, 'i'), server })),
-  { pattern: /\becoevorxiv\.org\b/i, server: 'EcoEvoRxiv' },
-  { pattern: /\bssrn\.com\b/i, server: 'SSRN' },
-  { pattern: /\bresearchsquare\.com\b/i, server: 'Research Square' },
-  { pattern: /\btechrxiv\.org\b/i, server: 'TechRxiv' },
-  { pattern: /\bauthorea\.com\b/i, server: 'Authorea' },
-  { pattern: /\bcambridge\.org\/engage\b/i, server: 'Cambridge Open Engage' },
+  ...OSF_PREPRINT_SLUGS.map(({ slug, server }) => ({ pattern: host(String.raw`osf\.io\/preprints\/` + slug), server })),
+  { pattern: host(String.raw`ecoevorxiv\.org`), server: 'EcoEvoRxiv' },
+  { pattern: host(String.raw`ssrn\.com`), server: 'SSRN' },
+  { pattern: host(String.raw`researchsquare\.com`), server: 'Research Square' },
+  { pattern: host(String.raw`techrxiv\.org`), server: 'TechRxiv' },
+  { pattern: host(String.raw`authorea\.com`), server: 'Authorea' },
+  { pattern: host(String.raw`cambridge\.org\/engage`), server: 'Cambridge Open Engage' },
 ];
 
 export function detectKnownPreprintFromDoi(doi: string | null | undefined): string | null {
