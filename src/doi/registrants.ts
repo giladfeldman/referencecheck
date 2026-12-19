@@ -39,12 +39,24 @@ const OSF_SERVERS: ReadonlyArray<[string, string, string | null]> = [
   ['31235', 'SocArXiv', 'socarxiv'], ['31236', 'SportRxiv', 'sportrxiv'], ['31730', 'AfricArXiv', 'africarxiv'],
   ['32943', 'Banglarxiv', null], ['33767', 'MediArXiv', 'mediarxiv'], ['34055', 'BodoArXiv', 'bodoarxiv'],
   ['35542', 'EdArXiv', 'edarxiv'], ['37044', 'BioHackrXiv', 'biohackrxiv'],
+  // OSF servers registered under their host's own Crossref prefix (provider list and one
+  // preprint each read from api.osf.io on 2026-12-19; each DOI is posted-content/preprint on
+  // Crossref): ECSarXiv 10.1149/osf.io/epjr8_v1 (the Electrochemical Society's journals share
+  // 10.1149, so only its osf.io/ suffix names the server), AgriXiv 10.31220/osf.io/tzcfj,
+  // IndiaRxiv 10.35543/osf.io/5a6by (v0.11.0, d-e503ee).
+  ['1149', 'ECSarXiv', 'ecsarxiv'], ['31220', 'AgriXiv', 'agrixiv'], ['35543', 'IndiaRxiv', 'indiarxiv'],
   // Not listed: 10.31237 Thesis Commons (theses) and 10.71240 Lifecycle Journal (a journal).
 ];
 
 /** osf.io/preprints/<slug> for every OSF server above with a slug, and PsyArXiv (10.31234). */
 export const OSF_PREPRINT_SLUGS: ReadonlyArray<{ slug: string; server: string }> = [
   { slug: 'psyarxiv', server: 'PsyArXiv' },
+  // OSF servers whose preprints carry the OSF Preprints DOI (10.31219, e.g. Law Archive
+  // 10.31219/osf.io/4r3nf_v1) or EcoEvoRxiv's own (10.32942): named only by their address.
+  // Thesis Commons is left out: it holds theses, not preprints (api.osf.io, 2026-12-19).
+  { slug: 'lawarchive', server: 'Law Archive' }, { slug: 'acctrt', server: 'Accounting Research & Thought' },
+  { slug: 'coppreprints', server: 'CoP' }, { slug: 'newaddictionsx', server: 'NewAddictionsX' },
+  { slug: 'ecoevorxiv', server: 'EcoEvoRxiv' },
   ...OSF_SERVERS.flatMap(([, server, slug]) => (slug ? [{ slug, server }] : [])),
 ];
 
