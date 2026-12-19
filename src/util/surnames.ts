@@ -145,7 +145,6 @@ function skeleton(loose: string): { first: string; rest: string } {
   return { first: loose.slice(0, 1), rest };
 }
 
-/** Edit distance of two short strings. */
 /** Levenshtein distance between two strings (one copy, shared with the DOI matcher). */
 export function editDistance(a: string, b: string): number {
   let prev = Array.from({ length: b.length + 1 }, (_, j) => j);

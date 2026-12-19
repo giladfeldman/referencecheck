@@ -1229,7 +1229,6 @@ function titleStart(words: readonly SectionWord[], title: string): number {
   return words.length;
 }
 
-/** Edit distance of two short strings. */
 /** Two written-out names that may be one: the same first two letters, or the shorter one's letters in order in the longer, first letter first ("tom" / "thomas"). */
 function sameStart(a: string, b: string): boolean {
   if (a.slice(0, 2) === b.slice(0, 2)) return true;
