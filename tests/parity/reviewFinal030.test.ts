@@ -229,11 +229,20 @@ describe('one registrant list: preprint server names and version rules (review 3
   const REFINES: Record<string, string> = { bioRxiv: 'bioRxiv/medRxiv', medRxiv: 'bioRxiv/medRxiv' };
   // Servers with no URL pattern, each with its reason.
   const NO_URL: Record<string, string> = { Banglarxiv: 'no OSF provider record (api.osf.io, 2026-11-20)' };
+  // OSF servers whose preprints carry the OSF Preprints DOI (10.31219): only their address names
+  // them, so the DOI reader says "OSF Preprints" (api.osf.io provider list, 2026-12-19; v0.11.0).
+  const ADDRESS_ONLY: Record<string, string> = {
+    'Law Archive': '10.31219/osf.io/4r3nf_v1', 'Accounting Research & Thought': '10.31219/osf.io/8sj7a_v1',
+    CoP: '10.31219/osf.io/zqp9r_v1', NewAddictionsX: '10.31219/osf.io/4nx7f_v1',
+  };
   const doiNames = () => new Set(DOI_REGISTRANTS.flatMap((r: any) => (r.server ? [r.server] : [])));
   const urlNames = () => preprint.KNOWN_PREPRINT_URL_PATTERNS.map((p: any) => REFINES[p.server] ?? p.server);
   it('every URL pattern names a server from the registrant list, exactly', () => {
     const names = doiNames();
-    expect(urlNames().filter((n: string) => !names.has(n))).toEqual([]);
+    expect(urlNames().filter((n: string) => !names.has(n) && !ADDRESS_ONLY[n])).toEqual([]);
+  });
+  it.each(Object.entries(ADDRESS_ONLY))('address-only server %s: its DOI (%s) reads as OSF Preprints', (_name, doi) => {
+    expect(preprint.detectKnownPreprintFromDoi(doi)).toBe('OSF Preprints');
   });
   it('every server in the registrant list has a URL pattern', () => {
     const urls = new Set(urlNames());
