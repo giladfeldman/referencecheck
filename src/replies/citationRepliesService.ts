@@ -5,7 +5,7 @@
 
 import type { ReferenceInput } from '../types.js';
 import type { MetadataCredentials } from '../http/credentials.js';
-import { referenceDoi, referenceDoiRejected } from '../doi/doiShape.js';
+import { doiSkippedNote, referenceDoi, referenceDoiRejected, type SkippedDoiField } from '../doi/doiShape.js';
 import { doiForLookup, NO_DOI_READ } from '../doi/shortDoi.js';
 import { crossrefGet } from '../http/crossref.js';
 import { cleanDoiInput, compareNoticeDays, DOI_SHAPE, doiIdentityKey, noticeDay } from '../util/normalize.js';
@@ -39,6 +39,8 @@ export type RepliesUnavailableReason = UnavailableReason;
  * Crossref was not read (`unavailable` says why), so an empty `issues` is not an all-clear.
  */
 export interface RepliesReferenceResult {
+  /** The DOI fields written before the one checked and not read as its DOI (0.12.0, d-d13463; `skippedDoiFields`). */
+  doiSkipped?: SkippedDoiField[];
   issues: CitationRepliesIssue[];
   complete: boolean;
   unavailable?: { reason: RepliesUnavailableReason; detail?: string };
@@ -242,6 +244,10 @@ export async function checkReferenceForReplies(reference: ReferenceInput, creds?
  * signature can tell them apart. No DOI is not a failure to check: `complete` stays true.
  */
 export async function checkReferenceForRepliesDetailed(reference: ReferenceInput, creds?: MetadataCredentials): Promise<RepliesReferenceResult> {
+  return { ...(await repliesForReference(reference, creds)), ...doiSkippedNote(reference) };
+}
+
+async function repliesForReference(reference: ReferenceInput, creds?: MetadataCredentials): Promise<RepliesReferenceResult> {
   // A DOI written as a doi.org link that gives none was not checked (0.6.0 review round 6).
   if (referenceDoiRejected(reference)) return { issues: [], complete: false, unavailable: NO_DOI_READ };
   if (!referenceDoi(reference)) return { issues: [], complete: true };

@@ -4,7 +4,7 @@ import type { MetadataCredentials } from '../http/credentials.js';
 import { log } from '../util/log.js';
 import { searchOpenAlexByJournalName, resolveOpenAlexByDOI, journalNameKey } from './openAlex.js';
 import { doiIdentityKey, normalizeIssn, PAGE_ENDING, parseDoi } from '../util/normalize.js';
-import { referenceDoi, referenceDoiRejected } from '../doi/doiShape.js';
+import { doiSkippedNote, referenceDoi, referenceDoiRejected } from '../doi/doiShape.js';
 import { doiForLookup } from '../doi/shortDoi.js';
 import { YEAR_SRC } from '../util/years.js';
 
@@ -172,6 +172,10 @@ export function journalNameRejected(name: string): boolean {
  */
 
 export async function extractJournalMetadata(reference: ReferenceInput, useOpenAlex: boolean = true, creds?: MetadataCredentials): Promise<JournalMetadata> {
+  return { ...(await journalMetadataFor(reference, useOpenAlex, creds)), ...doiSkippedNote(reference) };
+}
+
+async function journalMetadataFor(reference: ReferenceInput, useOpenAlex: boolean, creds?: MetadataCredentials): Promise<JournalMetadata> {
   const metadata: JournalMetadata = {};
   // Every valid ISSN Crossref listed, in order, and the Crossref journal name and publisher:
   // the DOI-bound evidence of the attached record (0.7.0).

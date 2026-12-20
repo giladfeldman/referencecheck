@@ -79,6 +79,43 @@ export function referenceDoiCandidates(
     .filter((c) => c.doi && (c.field !== 'url' || /^10[./]/u.test(c.doi)));
 }
 
+/** A DOI field written before the one the checks read, and not read as its DOI (0.12.0, d-d13463). */
+export interface SkippedDoiField {
+  field: 'doi' | 'url';
+  /** What the field holds, as written (up to 200 characters). */
+  written: string;
+}
+
+/**
+ * The fields a reference wrote a DOI in before the one its checks read (`referenceDoi`), when
+ * they were not read as that DOI: a `doi` that is no DOI ("n/a", a doi.org link to a help page),
+ * or a shortDOI passed over for a full DOI in `suggested_doi` or the link. Empty when the DOI
+ * checked is the first one written, or none is. A `url` counts only when it is a doi.org link;
+ * a publisher page holds no DOI. Every per-reference check reports this as `doiSkipped`, so its
+ * answer about a DOI the author did not write there is not silent (consult 2026-12-10 v0.6.0
+ * round 6, Sonnet 1).
+ */
+export function skippedDoiFields(reference: Pick<ReferenceInput, 'doi' | 'suggested_doi' | 'url'>): SkippedDoiField[] {
+  const used = referenceDoi(reference);
+  if (!used) return [];
+  const usedField = referenceDoiCandidates(reference).find((c) => c.doi === used)?.field;
+  const before = usedField === 'url' ? ['doi'] as const : usedField === 'suggested_doi' ? ['doi', 'url'] as const : [];
+  const out: SkippedDoiField[] = [];
+  for (const field of before) {
+    const v = reference?.[field];
+    if (typeof v !== 'string' || !v.trim()) continue;
+    if (field === 'url' && !parseDoi(v).link) continue;
+    out.push({ field, written: v.trim().slice(0, 200) });
+  }
+  return out;
+}
+
+/** `{ doiSkipped }` when a check read a later DOI field than one written, else `{}`. */
+export function doiSkippedNote(reference: Pick<ReferenceInput, 'doi' | 'suggested_doi' | 'url'>): { doiSkipped?: SkippedDoiField[] } {
+  const skipped = skippedDoiFields(reference);
+  return skipped.length ? { doiSkipped: skipped } : {};
+}
+
 /**
  * True when the reference has no DOI to check but one was written: a `doi`, `url` or
  * `suggested_doi` that is a doi.org link giving no DOI (`parseDoi(v).elsewhere`). Such a

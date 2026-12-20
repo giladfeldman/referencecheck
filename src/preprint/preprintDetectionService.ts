@@ -11,7 +11,7 @@ import { sameDoi } from '../abstract/index.js';
 import { classifyRequestError, isCrossrefOwnMiss, isJsonObject, isWebAddress, readRecords, relationDoi, type Unavailable } from '../util/unavailable.js';
 import { log } from '../util/log.js';
 import { doiResolverLink, NO_DOI_READ, referenceForLookup } from '../doi/shortDoi.js';
-import { referenceDoiCandidates, referenceDoiRejected } from '../doi/doiShape.js';
+import { doiSkippedNote, referenceDoiCandidates, referenceDoiRejected, type SkippedDoiField } from '../doi/doiShape.js';
 
 /**
  * A word of citation text with every doi.org link in it that gives no DOI cut out, each judged by
@@ -203,6 +203,8 @@ export function detectKnownPreprintFromText(text: string | null | undefined): st
  * an empty `issues` is then "could not check", never "not a preprint". `unavailable` says why.
  */
 export interface PreprintReferenceResult {
+  /** The DOI fields written before the one checked and not read as its DOI (0.12.0, d-d13463; `skippedDoiFields`). */
+  doiSkipped?: SkippedDoiField[];
   issues: PreprintIssue[];
   complete: boolean;
   unavailable?: Unavailable;
@@ -430,6 +432,10 @@ export async function checkReferenceForPreprint(reference: ReferenceInput): Prom
  * (`10/abc`) is `complete: false`.
  */
 export async function checkReferenceForPreprintDetailed(written: ReferenceInput): Promise<PreprintReferenceResult> {
+  return { ...(await preprintForReference(written)), ...doiSkippedNote(written) };
+}
+
+async function preprintForReference(written: ReferenceInput): Promise<PreprintReferenceResult> {
   // Every shortDOI the reference holds (doi, suggested_doi, a doi.org url) is expanded through
   // doi.org first (0.6.0); before, a shortDOI was never looked up.
   const { reference, unexpanded, unexpandedReasons } = await referenceForLookup(written);

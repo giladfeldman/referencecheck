@@ -24,7 +24,7 @@
 
 import type { ReferenceInput } from '../types.js';
 import type { MetadataCredentials } from '../http/credentials.js';
-import { referenceDoi, referenceDoiRejected } from '../doi/doiShape.js';
+import { doiSkippedNote, referenceDoi, referenceDoiRejected, type SkippedDoiField } from '../doi/doiShape.js';
 import { doiForLookup, NO_DOI_READ } from '../doi/shortDoi.js';
 import axios, { AxiosError } from 'axios';
 import { crossrefGet } from '../http/crossref.js';
@@ -84,6 +84,8 @@ export interface EocSourceReport {
 
 /** Result of checking one reference across every source. */
 export interface EocReferenceResult {
+  /** The DOI fields written before the one checked and not read as its DOI (0.12.0, d-d13463; `skippedDoiFields`). */
+  doiSkipped?: SkippedDoiField[];
   issues: ExpressionOfConcernIssue[];
   /** Sources that actually answered — the only basis for a "no concerns" claim. */
   sourcesChecked: string[];
@@ -337,6 +339,13 @@ const SOURCES: Array<{ name: string; check: (doi: string, creds?: MetadataCreden
  * this signature can say so.
  */
 export async function checkReferenceForEOCDetailed(
+  reference: ReferenceInput,
+  creds?: MetadataCredentials,
+): Promise<EocReferenceResult> {
+  return { ...(await eocForReference(reference, creds)), ...doiSkippedNote(reference) };
+}
+
+async function eocForReference(
   reference: ReferenceInput,
   creds?: MetadataCredentials,
 ): Promise<EocReferenceResult> {

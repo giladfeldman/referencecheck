@@ -4,7 +4,7 @@
  */
 
 import type { ReferenceInput } from '../types.js';
-import { referenceDoi, referenceDoiRejected } from '../doi/doiShape.js';
+import { doiSkippedNote, referenceDoi, referenceDoiRejected, type SkippedDoiField } from '../doi/doiShape.js';
 import { doiForLookup, NO_DOI_READ } from '../doi/shortDoi.js';
 import axios from 'axios';
 import { sameDoi } from '../abstract/index.js';
@@ -35,6 +35,8 @@ export interface OpenAccessIssue {
  * answer (`unavailable` says why), so an empty `issues` is "could not check", not "closed".
  */
 export interface OpenAccessReferenceResult {
+  /** The DOI fields written before the one checked and not read as its DOI (0.12.0, d-d13463; `skippedDoiFields`). */
+  doiSkipped?: SkippedDoiField[];
   issues: OpenAccessIssue[];
   complete: boolean;
   unavailable?: Unavailable;
@@ -145,6 +147,13 @@ export async function checkReferenceForOpenAccess(reference: ReferenceInput, cre
  * "Unpaywall could not be asked". No DOI is not a failure to check: `complete` stays true.
  */
 export async function checkReferenceForOpenAccessDetailed(
+  reference: ReferenceInput,
+  creds?: MetadataCredentials,
+): Promise<OpenAccessReferenceResult> {
+  return { ...(await openAccessForReference(reference, creds)), ...doiSkippedNote(reference) };
+}
+
+async function openAccessForReference(
   reference: ReferenceInput,
   creds?: MetadataCredentials,
 ): Promise<OpenAccessReferenceResult> {

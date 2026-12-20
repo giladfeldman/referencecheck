@@ -1,3 +1,4 @@
+import type { SkippedDoiField } from '../doi/doiShape.js';
 export interface BeallsList {
   lastUpdated: string;
   source: string;
@@ -66,6 +67,8 @@ export interface HeuristicsResult {
 }
 
 export interface JournalMetadata {
+  /** The DOI fields written before the one checked and not read as its DOI (0.12.0, d-d13463; `skippedDoiFields`). */
+  doiSkipped?: SkippedDoiField[];
   journal?: string;
   issn?: string;
   /** ISSNs Crossref listed that fail the ISSN check digit (not used for any lookup). */
