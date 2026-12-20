@@ -320,12 +320,25 @@ async function resolveAlias(
 }
 
 /** A DOI ready for a lookup, and why a shortDOI in it could not be expanded. */
-export interface DoiForLookup {
-  /** The full DOI a shortDOI expands to; otherwise the DOI as given. */
-  doi: string;
-  /** Set when the DOI to look up is not known: a shortDOI doi.org did not expand, or a DOI with a page ending or fragment doi.org gave no answer about. */
-  unexpanded?: UnexpandedShortDoi;
-}
+/**
+ * The DOI every lookup asks about, or why none can be asked about. The two answers are told apart
+ * by `unexpanded`; only the first carries `doi`, so no caller can look up a DOI without handling
+ * "could not resolve" (0.12.0, d-9fb101: before, both carried `doi`, and the DOI as written could
+ * be looked up by a caller that forgot the check).
+ */
+export type DoiForLookup =
+  | {
+      /** The full DOI a shortDOI expands to; otherwise the DOI as given. */
+      doi: string;
+      unexpanded?: undefined;
+    }
+  | {
+      doi?: undefined;
+      /** The DOI as given, for reporting only: it is not known to be the DOI meant. */
+      written: string;
+      /** Why the DOI to look up is not known: a shortDOI doi.org did not expand, or a DOI with a page ending or fragment doi.org gave no answer about. */
+      unexpanded: UnexpandedShortDoi;
+    };
 
 /** Why a shortDOI could not be looked up: doi.org's own reason when it gave no answer, or `not_indexed` (no full DOI behind it). */
 export interface UnexpandedShortDoi extends Unavailable { detail: string }
@@ -424,11 +437,11 @@ export async function doiForLookup(doi: string, creds?: MetadataCredentials): Pr
     // Which DOI the author meant is not known, so no source is asked about either (0.6.0
     // review: before, the DOI as written was looked up, and every source's "no record" for it
     // read as clean).
-    if (noAnswer) return { doi, unexpanded: { reason: 'network', detail: `doi.org handle API gave no answer about ${written}` } };
+    if (noAnswer) return { written: doi, unexpanded: { reason: 'network', detail: `doi.org handle API gave no answer about ${written}` } };
     return { doi };
   }
   const e = await expandShortDoi(doi, { creds });
-  return e.expanded && e.doi ? { doi: e.doi } : { doi, unexpanded: unexpandedAnswer(e) };
+  return e.expanded && e.doi ? { doi: e.doi } : { written: doi, unexpanded: unexpandedAnswer(e) };
 }
 
 /** The DOI fields of a reference (`doi`, `suggested_doi`, a doi.org `url`). */

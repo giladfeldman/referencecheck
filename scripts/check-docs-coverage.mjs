@@ -114,7 +114,9 @@ export function collectSurface(root = ROOT) {
         objectMembers(checker, checker.getTypeOfSymbol(prop), surface.field, surface.value, new Set());
       }
     } else if (ts.isTypeAliasDeclaration(decl)) {
-      stringLiterals(checker.getDeclaredTypeOfSymbol(sym), surface.value);
+      // A union of object shapes (DoiForLookup, 0.12.0) has fields too; objectMembers also
+      // collects the string literals a plain union alias lists.
+      objectMembers(checker, checker.getDeclaredTypeOfSymbol(sym), surface.field, surface.value, new Set());
     } else if (ts.isVariableDeclaration(decl)) {
       // A union-typed constant lists its values; a single-literal constant IS its value
       // (a URL, a contact address) and is documented by name, not by content.

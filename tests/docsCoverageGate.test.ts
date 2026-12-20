@@ -24,6 +24,7 @@ describe('documentation-drift gate', () => {
     expect(surface.field.has('sourcesUnavailable')).toBe(true);
     expect(surface.field.has('openAccessStatus')).toBe(true); // nested anonymous object type
     expect(surface.field.has('bronzeOA')).toBe(true); // returned object literal
+    expect(surface.field.has('written')).toBe(true); // a field of an exported union type alias (DoiForLookup, d-9fb101)
     expect(surface.value.has('partial_retraction')).toBe(true);
     expect(surface.value.has('unexpanded-target')).toBe(true);
     expect(surface.parameter.has('useOpenAlex')).toBe(true);

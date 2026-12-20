@@ -475,10 +475,12 @@ canonical DOI); `network-error` (no answer: unreachable, timed out, failing afte
 the handle API did not confirm).
 
 ```ts
-interface DoiForLookup {
-  doi: string;                     // the full DOI, or the input when no expansion was needed or possible
-  unexpanded?: UnexpandedShortDoi; // set only when `doi` is still a shortDOI
-}
+// 0.12.0 (d-9fb101): a union. Only the resolved answer carries `doi`, so a caller must handle
+// `unexpanded` before it can look anything up (before, both answers carried `doi`).
+type DoiForLookup =
+  | { doi: string; unexpanded?: undefined }                // the DOI to look up: a shortDOI's full DOI, else the input
+  | { doi?: undefined; written: string;                    // `written`: the input, for reporting only
+      unexpanded: UnexpandedShortDoi };                    // why no DOI is known (an unexpanded shortDOI, or no answer from doi.org)
 interface UnexpandedShortDoi {
   reason: UnavailableReason; // doi.org's own reason when it gave no answer (network, timeout, rate_limited,
                              // server_error, http_error for a 404 the handle API did not confirm,

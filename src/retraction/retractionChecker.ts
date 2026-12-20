@@ -1864,16 +1864,17 @@ async function lookupRetraction(
   // A shortDOI is expanded through doi.org first (0.6.0); one that cannot be stays as written
   // and every source reports why.
   const looked = await doiForLookup(cleanDoiInput(doi), options.creds);
-  const cleanDOI = looked.doi;
-  const shortUnavailable = looked.unexpanded ?? { reason: 'not_indexed' as const, detail: 'shortDOI not expanded' };
+  /** The DOI as given, for reporting: not known to be the DOI meant while `looked.unexpanded`. */
+  const written = looked.unexpanded ? looked.written : looked.doi;
+  const shortUnavailable = { reason: 'not_indexed' as const, detail: 'shortDOI not expanded' };
   const sourcesChecked: RetractionSourceName[] = [];
   const sourcesUnavailable: RetractionSourceUnavailable[] = [];
 
   // Nothing DOI-shaped to ask about. Every requested source is recorded as
   // unavailable, so the result is `could_not_check`, never a clean.
-  if (!isDoiShaped(cleanDOI)) {
+  if (!isDoiShaped(written)) {
     for (const source of sources) {
-      sourcesUnavailable.push({ source, reason: 'invalid_doi', detail: cleanDOI.slice(0, 80) });
+      sourcesUnavailable.push({ source, reason: 'invalid_doi', detail: written.slice(0, 80) });
     }
     return {
       info: {
@@ -1881,10 +1882,20 @@ async function lookupRetraction(
         checked: false,
         sourcesChecked,
         sourcesUnavailable,
-        originalPaperDOI: cleanDOI,
+        originalPaperDOI: written,
       },
     };
   }
+  // The DOI to look up is not known (a shortDOI doi.org did not expand, or a DOI doi.org gave no
+  // answer about): no source is asked, each says why (0.6.0). Decided here, once, so a source
+  // added below cannot ask about the DOI as written (0.12.0, d-9fb101).
+  if (looked.unexpanded) {
+    for (const source of ['openretractions', 'crossref'] as const) {
+      if (sources.includes(source)) sourcesUnavailable.push({ source, ...looked.unexpanded });
+    }
+    return { info: { isRetracted: false, checked: false, sourcesChecked, sourcesUnavailable, originalPaperDOI: written, source: undefined } };
+  }
+  const cleanDOI = looked.doi;
 
   /**
    * A result is `checked` only when something actually answered AND nothing
@@ -1899,7 +1910,7 @@ async function lookupRetraction(
   // answer cannot be bound to a work (the record would name the full DOI, or none): no answer
   // until it is expanded, as for every other source (review round 3). Nor a DOI doi.org gave no
   // answer about (0.6.0 review round 3: OpenRetractions was asked about the spelling as written).
-  if (sources.includes('openretractions') && (looked.unexpanded || isShortFormDoi(cleanDOI))) {
+  if (sources.includes('openretractions') && isShortFormDoi(cleanDOI)) {
     sourcesUnavailable.push({ source: 'openretractions', ...shortUnavailable });
   } else if (sources.includes('openretractions')) {
     try {
@@ -1978,9 +1989,7 @@ async function lookupRetraction(
   // consulted, so `checked` says whether it answered and the replacement lookup has a record.
   if (orPositive) {
     let crossrefMessage: any;
-    if (sources.includes('crossref') && looked.unexpanded) {
-      sourcesUnavailable.push({ source: 'crossref', ...looked.unexpanded });
-    } else if (sources.includes('crossref')) {
+    if (sources.includes('crossref')) {
       try {
         const res = await crossrefGet(`https://api.crossref.org/works/${encodeURIComponent(cleanDOI)}`, { timeout: 5000 }, creds);
         const message = res?.data?.message;
@@ -2014,10 +2023,8 @@ async function lookupRetraction(
 
   // Crossref — the primary source. Its `updated-by` relations relay Retraction
   // Watch data as well as publisher deposits. A shortDOI doi.org could not expand is not
-  // asked about (0.6.0): Crossref's record could be another work's.
-  if (sources.includes('crossref') && looked.unexpanded) {
-    sourcesUnavailable.push({ source: 'crossref', ...looked.unexpanded });
-  } else if (sources.includes('crossref')) {
+  // asked about (0.6.0, above): Crossref's record could be another work's.
+  if (sources.includes('crossref')) {
     try {
       const crossrefResponse = await crossrefGet(
         `https://api.crossref.org/works/${encodeURIComponent(cleanDOI)}`,
