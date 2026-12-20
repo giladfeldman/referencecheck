@@ -39,3 +39,27 @@ describe('OSF server addresses', () => {
       expect(detectKnownPreprintFromText(text)).toBeNull();
     });
 });
+
+describe('AgriXiv and IndiaRxiv preprints registered off OSF (consult 2026-12-20 round 4)', () => {
+  // Real: a Crossref sample of 100 per OSF prefix found non-osf.io DOIs only under 10.31220
+  // (50 of 100: agriRxiv.<year>.<n>, on CABI) and 10.35543 (6 of 100: indiarxiv.<n>, on
+  // ops.iihr.res.in); each posted-content/preprint.
+  it.each([
+    ['10.31220/agriRxiv.2022.00146', 'AgriXiv'],
+    ['10.31220/agrirxiv.2020.00019', 'AgriXiv'],
+    ['10.35543/indiarxiv.50', 'IndiaRxiv'],
+    ['10.35543/indiarxiv14', 'IndiaRxiv'],
+  ])('%s -> %s', (doi, server) => {
+    expect(detectKnownPreprintFromDoi(doi)).toBe(server);
+  });
+  it.each([
+    // Crossref's own resource URLs of the records above.
+    ['https://ops.iihr.res.in/index.php/IndiaRxiv/preprint/view/50', 'IndiaRxiv'],
+    ['http://www.cabidigitallibrary.org/doi/10.31220/agriRxiv.2020.00019', 'AgriXiv'],
+  ])('%s -> %s', (text, server) => {
+    expect(detectKnownPreprintFromText(text)).toBe(server);
+  });
+  it('constructed control: another journal on the same institute host is no preprint address', () => {
+    expect(detectKnownPreprintFromText('https://ops.iihr.res.in/index.php/OtherJournal/article/view/5')).toBeNull();
+  });
+});

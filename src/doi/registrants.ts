@@ -74,6 +74,11 @@ export const DOI_REGISTRANTS: ReadonlyArray<DoiRegistrant> = [
   { prefix: /^10\.2139\/ssrn\./i, server: 'SSRN' },
   { prefix: /^10\.31234\//i, server: 'PsyArXiv', version: OSF_VERSION },
   ...OSF_SERVERS.map(([code, server]) => ({ prefix: new RegExp(`^10\\.${code}\\/osf\\.io\\/`, 'i'), server, version: OSF_VERSION })),
+  // AgriXiv and IndiaRxiv also register preprints off OSF under their own prefix (a Crossref
+  // sample of 100 per OSF prefix, 2026-12-20: 50 of 100 under 10.31220 are agriRxiv.<year>.<n>
+  // on CABI, 6 of 100 under 10.35543 indiarxiv.<n> on ops.iihr.res.in; no other OSF prefix had one).
+  { prefix: /^10\.31220\/agrirxiv\./i, server: 'AgriXiv' },
+  { prefix: /^10\.35543\/indiarxiv/i, server: 'IndiaRxiv' },
   // Only the bioRxiv/medRxiv suffix forms (dated "2020.03.22.002386", or the older six-plus
   // digit "002386"). The 10.1101 prefix also carries Cold Spring Harbor journal articles
   // (10.1101/pdb.prot099176, 10.1101/gr.*), which Crossref types journal-article.

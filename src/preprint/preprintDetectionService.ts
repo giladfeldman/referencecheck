@@ -146,6 +146,10 @@ export const KNOWN_PREPRINT_URL_PATTERNS: ReadonlyArray<{ pattern: RegExp; serve
   // Crossref's own IndiaRxiv records point there (10.35543/indiarxiv14 -> indiarxiv.org/index.php/
   // ops/preprint/view/14; read 2026-12-20, consult round 3).
   { pattern: host(String.raw`indiarxiv\.org`), server: 'IndiaRxiv' },
+  // Off-OSF homes named by Crossref's own resource URLs (consult 2026-12-20 round 4): IndiaRxiv's
+  // earlier OJS repository (10.35543/indiarxiv.50) and AgriXiv's CABI pages (10.31220/agriRxiv.2020.00019).
+  { pattern: host(String.raw`ops\.iihr\.res\.in\/index\.php\/indiarxiv`), server: 'IndiaRxiv' },
+  { pattern: host(String.raw`cabidigitallibrary\.org\/doi\/(?:abs\/|full\/|pdf\/|epdf\/)?10\.31220\/agrirxiv\.\d{4}\.\d+`), server: 'AgriXiv' },
   { pattern: host(String.raw`ecsarxiv\.org`), server: 'ECSarXiv' },
   { pattern: host(String.raw`frenxiv\.org`), server: 'Frenxiv' },
   { pattern: host(String.raw`marxiv\.org`), server: 'MarXiv' },

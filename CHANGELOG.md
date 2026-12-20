@@ -26,7 +26,10 @@ original, and notice dates that are the paper's own date stamp are no longer rep
   and the osf.io/preprints addresses of Law Archive, Accounting Research & Thought, CoP, NewAddictionsX
   and EcoEvoRxiv. Their preprints name no institution on Crossref, so the server was not named at all.
   Own web addresses now read: ecsarxiv.org, frenxiv.org, marxiv.org, arabixiv.org (each probed), and
-  indiarxiv.org (Crossref's IndiaRxiv records point there, e.g. 10.35543/indiarxiv14). Not
+  indiarxiv.org (Crossref's IndiaRxiv records point there, e.g. 10.35543/indiarxiv14). AgriXiv and
+  IndiaRxiv preprints registered off OSF are named too: DOIs 10.31220/agriRxiv.<year>.<n> and
+  10.35543/indiarxiv.<n> (half of a 100-record AgriXiv sample; no other OSF prefix had such DOIs) and
+  their addresses on cabidigitallibrary.org and ops.iihr.res.in/index.php/IndiaRxiv. Not
   read, though OSF still lists them: agrixiv.org and mediarxiv.org (now unrelated sites), lawarxiv.org
   (no answer), mindrxiv.org (404).
 
