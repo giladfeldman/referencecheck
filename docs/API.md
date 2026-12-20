@@ -57,7 +57,7 @@ interface ParsedReferenceInput {
 
 ```ts
 interface MetadataCredentials {
-  crossrefEmail?: string;   // contact address for Crossref's polite pool
+  crossrefEmail?: string;   // contact address for Crossref's polite pool; also sent as `email=` to NCBI E-utilities (PubMed) on the retract-and-replace lookup
   openAlexEmail?: string;   // contact address for OpenAlex's polite pool (query and User-Agent)
   unpaywallEmail?: string;  // contact address Unpaywall requires (else contactEmail)
   contactEmail?: string;    // contact address for DOAJ, OpenCitations, and Unpaywall without its own

@@ -136,7 +136,8 @@ original, and notice dates that are the paper's own date stamp are no longer rep
   the original's `RepublishedIn` / `RetractedandRepublishedIn`). New evidence value
   `pubmed_reverse_link`. Real case: 10.1093/carcin/bgs140 now names 10.1093/carcin/bgaf066. Cost: one
   Crossref search and at most two NCBI E-utilities requests per flagged retract-and-replace work with
-  no DOI named. Consumer action: accept the new evidence value in exhaustive switches.
+  no DOI named. Those requests carry `creds.crossrefEmail` (else the default contact) as NCBI's
+  `email=` parameter. Consumer action: accept the new evidence value in exhaustive switches.
 - **A work's own date is no longer reported as its retraction date, at any precision** (d-1b1787).
   Publishers that retract in place deposit the article's date on the entry. Before, only an entry on
   the same day as a day-precise work date was set aside; now also day 1 of a month-only date
