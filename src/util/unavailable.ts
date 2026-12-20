@@ -125,6 +125,16 @@ export function europePmcDoiQuery(doi: string): string {
   return `DOI:"${doi.replace(/[\\"]/g, (c) => '\\' + c)}"`;
 }
 
+/**
+ * How many hits Europe PMC counted beyond the `read` it returned on this page: its `hitCount`
+ * minus `read` when that is a whole number above `read`, else 0. A reader that found no answer on
+ * a short page cannot call the DOI clean or absent; the answer may be on the next page (d-03e018).
+ */
+export function europePmcUnreadHits(data: unknown, read: number): number {
+  const n = isJsonObject(data) ? data.hitCount : undefined;
+  return typeof n === 'number' && Number.isInteger(n) && n > read ? n - read : 0;
+}
+
 
 /** The DOI resolver's host, in any form a link writes it (a trailing root dot included). */
 const RESOLVER_HOST = new RegExp(String.raw`^${RESOLVER_HOST_SRC}$`, 'iu');

@@ -20,7 +20,7 @@ import type { MetadataCredentials } from '../http/credentials.js';
 import { doiForLookup } from '../doi/shortDoi.js';
 import { DEFAULT_POLITE_EMAIL } from '../http/credentials.js';
 import { DOI_SHAPE, doiIdentityKey } from '../util/normalize.js';
-import { europePmcDoiQuery, expect200 } from '../util/unavailable.js';
+import { europePmcDoiQuery, europePmcUnreadHits, expect200 } from '../util/unavailable.js';
 
 /** Shortest text accepted as an abstract; shorter is usually a title echo or a stub. */
 export const MIN_ABSTRACT_CHARS = 200;
@@ -274,7 +274,10 @@ const SOURCE_FNS: Record<AbstractSource, SourceFn> = {
     if (d === null) throw new Error('europepmc: 404 from the search route');
     const list = d?.resultList?.result;
     if (!Array.isArray(list)) throw new Error('europepmc: unexpected response shape');
-    if (list.length === 0) return null;
+    // A page shorter than Europe PMC's own hitCount is no "no record" (d-03e018).
+    const unread = europePmcUnreadHits(d, list.length);
+    const short = () => new Error(`europepmc: ${list.length + unread} hits counted, ${list.length} read`);
+    if (list.length === 0) { if (unread > 0) throw short(); return null; }
     // The search is by DOI, but the hit is only accepted when it names that DOI; hits that all
     // name another DOI are no answer about this one (before 0.5.0 they read as not_found).
     const matching = list.filter((x: any) => sameDoi(x?.doi, doi));
@@ -285,6 +288,7 @@ const SOURCE_FNS: Record<AbstractSource, SourceFn> = {
     const textOf = (x: any) => (typeof x?.abstractText === 'string' ? cleanAbstractMarkup(x.abstractText).trim() : '');
     const r = matching.find((x: any) => textOf(x).length >= MIN_ABSTRACT_CHARS)
       ?? matching.reduce((best: any, x: any) => (textOf(x).length > textOf(best).length ? x : best), matching[0]);
+    if (textOf(r).length < MIN_ABSTRACT_CHARS && unread > 0) throw short();
     const year = parseInt(r.pubYear, 10);
     return { abstract: textOf(r) || null,
       title: r.title ?? null, year: Number.isInteger(year) ? year : null };

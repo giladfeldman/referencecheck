@@ -30,7 +30,7 @@ import axios, { AxiosError } from 'axios';
 import { crossrefGet } from '../http/crossref.js';
 import { cleanDoiInput, compareNoticeDays, doiIdentityKey, noticeDay } from '../util/normalize.js';
 import { sameDoi } from '../abstract/index.js';
-import { codeFault, europePmcDoiQuery, expect200, isJsonObject, readRecords } from '../util/unavailable.js';
+import { codeFault, europePmcDoiQuery, europePmcUnreadHits, expect200, isJsonObject, readRecords } from '../util/unavailable.js';
 import { log } from '../util/log.js';
 import { isWorkStamp, workDays } from '../util/workStamp.js';
 
@@ -249,7 +249,10 @@ async function checkPubmedForEOC(doi: string): Promise<EocSourceOutcome> {
 
     // An empty list is Europe PMC's "no record of that DOI". Hits that all name another DOI
     // are no answer about this one (before 0.5.0 they read as clean).
-    if (results.length === 0) return { status: 'clean' };
+    // A page shorter than Europe PMC's own hitCount is no "no record" (d-03e018).
+    const unread = europePmcUnreadHits(response.data, results.length);
+    const short = () => malformed(`Europe PMC counts ${results.length + unread} hits, the page holds ${results.length}`);
+    if (results.length === 0) return unread > 0 ? short() : { status: 'clean' };
     const articles = results.filter((r: any) => typeof r?.doi === 'string' && sameDoi(r.doi, doi));
     if (articles.length === 0) return malformed('Europe PMC hits name only another DOI');
 
@@ -269,7 +272,8 @@ async function checkPubmedForEOC(doi: string): Promise<EocSourceOutcome> {
       eoc.push(...found);
     }
     if (eoc.length === 0) {
-      return unreadable ? malformed('Europe PMC commentCorrection is not a readable list of records') : { status: 'clean' };
+      if (unreadable) return malformed('Europe PMC commentCorrection is not a readable list of records');
+      return unread > 0 ? short() : { status: 'clean' };
     }
     const article = eocArticle;
 
