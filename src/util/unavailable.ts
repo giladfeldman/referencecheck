@@ -106,7 +106,10 @@ export function readRecordList(value: unknown, field?: string): Record<string, a
  * (0.5.0 review round 2: an unreadable sibling must not erase a readable finding).
  */
 export function readRecords(value: unknown, field?: string): { records: Record<string, any>[]; unreadable: boolean } {
-  if (value === undefined || value === null) return { records: [], unreadable: false };
+  // Absent is an empty list. An explicit null is not: Crossref leaves an empty list out and never
+  // sends null, so a null is a damaged answer (d-322f26: `updated-by: null` read a retracted work as clean).
+  if (value === undefined) return { records: [], unreadable: false };
+  if (value === null) return { records: [], unreadable: true };
   if (!Array.isArray(value)) return { records: [], unreadable: true };
   const records = value.filter((entry): entry is Record<string, any> =>
     isJsonObject(entry) && (!field || (typeof entry[field] === 'string' && entry[field].trim() !== '')));

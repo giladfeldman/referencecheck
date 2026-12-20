@@ -234,8 +234,12 @@ async function namesBack(target: string, source: string): Promise<boolean | Unav
     if (!isJsonObject(data) || !sameDoi(data.DOI, target)) {
       return { reason: 'malformed_response', detail: `Crossref gave no record of the published version ${target}` };
     }
-    const relation = isJsonObject(data.relation) ? data.relation : {};
-    return readRecords(relation['has-preprint'], 'id').records.some((r: any) => sameDoi(relationDoi([r]), source));
+    if (data.relation !== undefined && !isJsonObject(data.relation)) {
+      return { reason: 'malformed_response', detail: `Crossref relation of the published version ${target} is not an object` };
+    }
+    const back = readRecords((data.relation ?? {})['has-preprint'], 'id');
+    if (back.records.some((r: any) => sameDoi(relationDoi([r]), source))) return true;
+    return back.unreadable ? { reason: 'malformed_response', detail: `Crossref has-preprint of ${target} has an unreadable entry` } : false;
   } catch (error) {
     const u = classifyRequestError(error, 'not_indexed') as Unavailable;
     if (u.reason === 'not_indexed') return false;
@@ -254,8 +258,10 @@ async function publishedVersionOf(doi: string): Promise<{ published?: string; un
     if (!isJsonObject(data) || !sameDoi(data.DOI, doi)) {
       return { unavailable: { reason: 'malformed_response', detail: 'Crossref gave no record of this preprint, so its published version was not read' } };
     }
-    const relation = isJsonObject(data.relation) ? data.relation : {};
-    return { published: otherRelationDoi(readRecords(relation['is-preprint-of'], 'id').records, doi) };
+    if (data.relation !== undefined && !isJsonObject(data.relation)) {
+      return { unavailable: { reason: 'malformed_response', detail: 'Crossref relation of this preprint is not an object, so its published version was not read' } };
+    }
+    return { published: otherRelationDoi(readRecords((data.relation ?? {})['is-preprint-of'], 'id').records, doi) };
   } catch (error) {
     const u = classifyRequestError(error, 'not_indexed') as Unavailable;
     if (u.reason === 'not_indexed') return {};
@@ -281,7 +287,7 @@ async function checkPreprintStatus(doi: string): Promise<StatusAnswer> {
     if (!sameDoi(data.DOI, doi)) return notAnswered('malformed_response', `Crossref record is for another DOI (${String(data.DOI).slice(0, 80)})`);
     // A `relation` that is not an object makes every relation list unreadable, but not the
     // record's own type (review round 3: it returned before the type was read).
-    const relationBad = data.relation != null && !isJsonObject(data.relation);
+    const relationBad = data.relation !== undefined && !isJsonObject(data.relation);
     // Relation lists are read entry by entry: an entry must be a record with an id. An
     // unreadable entry never means "no preprint", and never erases what the readable entries
     // or the record's own type say (consult 2026-12-09, review round 2).

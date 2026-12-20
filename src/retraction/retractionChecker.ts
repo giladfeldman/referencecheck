@@ -2032,7 +2032,7 @@ async function lookupRetraction(
       } else if (crossrefResponse.status === 200 && !isWorkRecordFor(message, cleanDOI)) {
         // Another work's record says nothing about this one (Sol B1).
         sourcesUnavailable.push({ source: 'crossref', reason: 'malformed_response', detail: `200 with the record of another DOI (${String(message.DOI).slice(0, 80)})` });
-      } else if (crossrefResponse.status === 200 && message['updated-by'] != null && !Array.isArray(message['updated-by'])) {
+      } else if (crossrefResponse.status === 200 && message['updated-by'] !== undefined && !Array.isArray(message['updated-by'])) {
         // A present `updated-by` that is not a list cannot be read; before 0.5.0 it read as
         // "no notices" and the work as clean (Sol B4). The title marker is still read: it does
         // not depend on that field (review round 3).

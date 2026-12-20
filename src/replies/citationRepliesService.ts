@@ -74,7 +74,7 @@ async function checkForReplies(doi: string, creds?: MetadataCredentials): Promis
     // A `relation` that is not an object makes the relation lists unreadable, not the
     // corrections in `updated-by` (review round 3: it returned before they were read).
     const unreadable: string[] = [];
-    const relationBad = data.relation != null && !isJsonObject(data.relation);
+    const relationBad = data.relation !== undefined && !isJsonObject(data.relation);
     if (relationBad) unreadable.push('relation');
     const relation: Record<string, unknown> = relationBad ? {} : (data.relation ?? {});
     const read = (value: unknown, field: string, name: string) => {

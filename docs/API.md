@@ -95,7 +95,8 @@ The `...Detailed` checks return `{ ..., complete: boolean, unavailable?: Unavail
 `complete: false` means the source gave no answer, and an empty result is then "could not
 check", never the clean answer. `malformed_response` covers a 200 that is not the source's
 answer: an HTML page, an empty body, a record of ANOTHER work, or a field of the wrong shape
-(an `updated-by` that is not a list).
+(an `updated-by` that is not a list; from 0.12.0 also an explicit `null` where a Crossref record
+holds a list or `relation`: Crossref leaves an empty one out, so only an absent field means none).
 
 From 0.7.0:
 

@@ -267,7 +267,8 @@ async function checkPubmedForEOC(doi: string): Promise<EocSourceOutcome> {
       const list = article.commentCorrectionList;
       if (list != null && !isJsonObject(list)) { unreadable = true; continue; }
       const raw = list?.commentCorrection;
-      const links = readRecords(raw == null || Array.isArray(raw) ? raw : [raw], 'type');
+      // Europe PMC's own absent list (null or missing) stays absent; the null rule above is Crossref's.
+      const links = readRecords(raw == null ? undefined : Array.isArray(raw) ? raw : [raw], 'type');
       if (links.unreadable) unreadable = true;
       const found = links.records.filter((c) => /^expression of concern in$/i.test(c.type.trim()));
       if (found.length > 0 && !eocArticle) eocArticle = article;
