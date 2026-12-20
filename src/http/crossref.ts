@@ -1427,6 +1427,10 @@ function initialConflicts(words: readonly SectionWord[], titleAt: number, people
   // that person were not compared, and the outcome says how often and why.
   if (words.length === 0) return out;
   const written = (w: string) => /\p{Ll}/u.test(w);
+  // A written-out word after an entry runs it on ("J. Smith Jones", "Smith J Sleep"), unless it
+  // is a name suffix or ends the entry: "and", or the "et" of "et al." ("Smith J et al.",
+  // "J. Smith and K. Lee" were left unread, so a record by Karen Smith was accepted; d-4bf584).
+  const runsOn = (w: string) => written(w) && !NAME_SUFFIX.test(w) && !/^(?:and|et)$/iu.test(w);
   const givenFirst = IS_INITIAL.test(words[0].word) && (words[0].after.includes('.') || (words.length > 1 && written(words[1].word)));
   const end = Math.min(titleAt, words.length);
   for (let at = 0; at < end; at++) {
@@ -1455,14 +1459,14 @@ function initialConflicts(words: readonly SectionWord[], titleAt: number, people
         // The word before the initials ends the entry before ("Smith, K. Jones": the comma), or there is none.
         if (k >= 0 && sameEntry(words, k) && !/[,;&]/u.test(words[k].after)) { unread.order += 1; break; }
         // The surname is the end of the entry (not "J. Smith Jones").
-        if (j < words.length - 1 && words[j].after.trim() === '' && written(words[j + 1].word) && !NAME_SUFFIX.test(words[j + 1].word)) { unread.order += 1; break; }
+        if (j < words.length - 1 && words[j].after.trim() === '' && runsOn(words[j + 1].word)) { unread.order += 1; break; }
       } else {
         if (at > 0 && sameEntry(words, at - 1)) { unread.order += 1; break; }
         let k = j;
         // Four capitals after the surname's comma are not read: "Kerr, AAFS" are initials but
         // "Bibbins-Domingo, NEJM 2010" is a journal (v0.10.0 consult rounds 8-9).
         for (; k < words.length - 1 && sameEntry(words, k) && IS_INITIAL4.test(words[k + 1].word); k++) initials.push(words[k + 1].word);
-        if (k < words.length - 1 && words[k].after.trim() === '' && written(words[k + 1].word) && !NAME_SUFFIX.test(words[k + 1].word)) { unread.order += 1; break; }
+        if (k < words.length - 1 && words[k].after.trim() === '' && runsOn(words[k + 1].word)) { unread.order += 1; break; }
       }
       if (initials.length === 0) { unread.noInitials += 1; break; }
       const first = [...initials[0]][0];
