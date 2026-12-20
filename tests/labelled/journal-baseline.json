@@ -1,5 +1,5 @@
 {
-  "library": "0.12.0 candidate (2026-12-20)",
+  "library": "0.12.0 candidate (2026-12-21, journal-name length limit 200)",
   "classes": {
     "journal/right:apa": {
       "rows": 17,
@@ -11,7 +11,7 @@
     },
     "journal/other-record:apa": {
       "rows": 17,
-      "journalMissing": 1,
+      "journalMissing": 0,
       "journalWrong": 0,
       "issnWrong": 0,
       "publisherWrong": 0,
@@ -35,7 +35,7 @@
     },
     "journal/page-range:apa": {
       "rows": 17,
-      "journalMissing": 1,
+      "journalMissing": 0,
       "journalWrong": 2,
       "issnWrong": 0,
       "publisherWrong": 0,
@@ -51,7 +51,7 @@
     },
     "journal/other-record:vancouver": {
       "rows": 17,
-      "journalMissing": 1,
+      "journalMissing": 0,
       "journalWrong": 0,
       "issnWrong": 0,
       "publisherWrong": 0,
@@ -91,7 +91,7 @@
     },
     "journal/other-record:given-first": {
       "rows": 17,
-      "journalMissing": 1,
+      "journalMissing": 0,
       "journalWrong": 0,
       "issnWrong": 0,
       "publisherWrong": 0,
@@ -131,7 +131,7 @@
     },
     "journal/other-record:all-caps": {
       "rows": 17,
-      "journalMissing": 1,
+      "journalMissing": 0,
       "journalWrong": 0,
       "issnWrong": 0,
       "publisherWrong": 0,
@@ -155,7 +155,7 @@
     },
     "journal/page-range:all-caps": {
       "rows": 17,
-      "journalMissing": 1,
+      "journalMissing": 0,
       "journalWrong": 2,
       "issnWrong": 0,
       "publisherWrong": 0,
@@ -171,7 +171,7 @@
     },
     "journal/other-record:folded": {
       "rows": 17,
-      "journalMissing": 1,
+      "journalMissing": 0,
       "journalWrong": 0,
       "issnWrong": 0,
       "publisherWrong": 0,
@@ -211,7 +211,7 @@
     },
     "journal/other-record:suffix": {
       "rows": 17,
-      "journalMissing": 1,
+      "journalMissing": 0,
       "journalWrong": 0,
       "issnWrong": 0,
       "publisherWrong": 0,
@@ -235,7 +235,7 @@
     },
     "journal/page-range:suffix": {
       "rows": 17,
-      "journalMissing": 1,
+      "journalMissing": 0,
       "journalWrong": 2,
       "issnWrong": 0,
       "publisherWrong": 0,

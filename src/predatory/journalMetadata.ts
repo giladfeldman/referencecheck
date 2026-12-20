@@ -200,7 +200,11 @@ export function journalNameRejected(name: string): boolean {
 
   // If it's a question or very long, probably not a journal
   const isQuestion = name.includes('?');
-  const isTooLong = name.length > 80;
+  // 200, not 80 (d-9721b7, 2026-12-21): 334 of 5,000 Crossref journal titles run past 80 characters
+  // ("Annals of Behavioral Medicine: A Publication of the Society of Behavioral Medicine", cited so
+  // in a real reference); 2 run past 200, both trial descriptions deposited as titles. Every long
+  // misreading met in 940 real references was a question, dropped above.
+  const isTooLong = name.length > 200;
 
   // If it contains common non-journal indicators
   // In a Title Case name an indicator is a whole word ("Applied Psychological Measurement" and
