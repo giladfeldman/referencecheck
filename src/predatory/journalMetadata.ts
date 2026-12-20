@@ -13,6 +13,46 @@ import { decodeEntities } from '../util/entities.js';
  * (", 2015."), over the one year range the year readers use (0.9.0, d-9876b7). */
 const VANCOUVER_YEAR = new RegExp(String.raw`(?<![\p{L}\p{N}])(?:${YEAR_SRC})(?:\s+\p{Lu}\p{Ll}{2,8}\.?(?:\s*[-/–]\s*\p{Lu}\p{Ll}{2,8}\.?)?(?:\s+\d{1,2}(?:\s*[-–]\s*\d{1,2})?)?)?\s*[;:]\s*\d`, 'u');
 const CLOSING_YEAR = new RegExp(String.raw`,\s*(?:${YEAR_SRC})\.?\s*$`);
+/**
+ * A year written bare right after the author list, as its own field: "& Dabbish, L. 2015. Working
+ * with machines ..." (Academy of Management), "Feldman G. 2017 Making sense of agency ..." (Royal
+ * Society), "Mitchell EB. 2004 Inferences ...": after initials and their full stop, then a full
+ * stop, a comma or a capitalised word (0.12.0: 120 of 967 real references in the DOI-pair corpus
+ * read no year and were not taken as references).
+ */
+const AUTHOR_YEAR = new RegExp(String.raw`(?:(?<!\p{L})\p{Lu}{1,3}\.|\bet al\.)\s+(?:${YEAR_SRC})[a-z]?(?:[.,]|\s+\p{Lu})`, 'u');
+/**
+ * A year written as its own field after a full stop or a month: "Cochrane Database Syst Rev.
+ * 2012. https://..." (Vancouver), "p. 344, Sep. 2020, doi: ..." (IEEE) (0.12.0).
+ */
+const YEAR_FIELD = new RegExp(String.raw`(?:(?<=[.;]\s)|(?<=\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)\.?\s))(?:${YEAR_SRC})[a-z]?(?=[.,;](?:\s|$))`, 'u');
+/** A word of an author section: a capitalised word or initials, a connector, a particle. */
+const NAME_TOKEN = /^(?:[‘’'"“(]?\p{Lu}[\p{L}\p{M}'’.\-]*[,.;:)”"’]*|&|and|et|al\.?,?|of|for|the|on|in|by|van|von|de|der|den|del|della|di|da|du|la|le|ten|ter|dos|das)$/u;
+/**
+ * The reference opens with an author section of any written shape: a group ("Open Science
+ * Collaboration. (2015). ...", "American College of Emergency Physicians. Clinical ..."), a
+ * surname of two words or with a particle ("Strohkorb Sebo, S., ...", "Kordes-de Vaal, J. H.",
+ * "Van't Veer, A. E."), initials without full stops joined by "and" ("Baccini L and Sattler T
+ * (2021)"). Every word before the year (or, with no year next, before the first full stop) is a
+ * name word, and what follows is what a reference writes there: after a year in brackets a
+ * full stop, comma or colon, so "Smith and Jones (2019) showed that ..." stays prose (0.12.0).
+ */
+function opensWithAuthorSection(text: string): boolean {
+  // A group's acronym in brackets may stand in it ("Collaborative Open-science REsearch (CORE).").
+  const paren = /^([^()]{2,300}?(?:\([^()\d]{1,20}\)[^()]{0,100}?)?)\s*\((?:\d{4}[a-z]?(?:,\s*[^()]{1,30})?|n\.d\.|in press|forthcoming)\)(\s*[.,:]|\s+\p{Lu})/iu.exec(text);
+  const bare = paren ? null : new RegExp(String.raw`^(.{2,300}?)\s+(?:${YEAR_SRC})[a-z]?(?:[.,]|\s+\p{Lu})`, 'u').exec(text);
+  const sentence = paren || bare ? null : /^(.{2,200}?\.)\s+\p{Lu}/u.exec(text);
+  const lead = (paren ?? bare ?? sentence)?.[1];
+  if (!lead) return false;
+  const tokens = lead.trim().split(/\s+/u);
+  if (!tokens.every((t) => NAME_TOKEN.test(t))) return false;
+  // A year in brackets and then a capitalised word, with no punctuation between: the author
+  // section must show it is one, by initials or a closing full stop ("Baccini L and Sattler T
+  // (2021) Austerity ...", "Open Science Collaboration. (2015) Estimating ...").
+  if (paren && !/[.,:]/u.test(paren[2]) && !(/\.$/u.test(lead.trim()) || tokens.some((t) => /^\p{Lu}{1,3}\.?,?$/u.test(t)))) return false;
+  // One word: a group written so ("CIFOR. (2005).") or a name ending its sentence.
+  return tokens.length >= 2 || /^\p{Lu}{3,}\.?$|\.$/u.test(tokens[0]);
+}
 
 /**
  * Validate if a reference looks like an actual reference entry
@@ -45,6 +85,9 @@ export function isValidReference(reference: ReferenceInput): boolean {
     /^Cf\./i,
     /^e\.g\./i,
     /^i\.e\./i,
+    // A sentence opening with a discourse word and a comma ("However, Patients improved after
+    // Smith et al. (2019) ..."): no surname is written so (0.12.0, d-519e24).
+    /^(?:However|Moreover|Furthermore|Therefore|Thus|Hence|Additionally|Similarly|Likewise|Indeed|Finally|Nevertheless|Nonetheless|Consequently|Accordingly|Notably|Importantly|Interestingly|Specifically|Overall|Conversely|Meanwhile|Instead|Alternatively|Unfortunately|Lastly|First|Firstly|Second|Secondly|Third|Thirdly|Again|Still|Yet|Here|Next|Then|Together|Taken together|In contrast|In addition|In particular|In sum|In summary|In short|For example|For instance|Of note|To date|To this end|As such|As expected|As a result|On the other hand),\s/u,
   ];
 
   for (const pattern of mainTextIndicators) {
@@ -67,12 +110,17 @@ export function isValidReference(reference: ReferenceInput): boolean {
     // it (van Dijk, de la Cruz; De Marchis capitalised, consult round 1) are surnames too (0.7.0, d-53987c: they were skipped). Each run is
     // bounded: unbounded, the two runs made the test quadratic on a long word with no comma
     // (v0.7.0 review: 32,000 letters took 2.8 s).
-    /^(?:(?:[vV]an|[vV]on|[dD]e|[dD]er|[dD]en|[dD]el|[dD]ella|[dD]i|[dD]a|[dD]u|[lL]a|[lL]e|[tT]en|[tT]er|[dD]os|[dD]as)\s+)*\p{Lu}[\p{L}'’-]{0,60}\p{Ll}[\p{L}'’-]{0,60},\s*\p{Lu}/u.test(text) ||
+    // After the comma an initial ("Smith, J."), or a given name written out and then what a
+    // reference writes next: punctuation, an initial, "and" / "&", a year or another capitalised
+    // name ("Smith, John (2019)", "Smith, Mary Ann, and ..."), never a lower-case word ("However,
+    // Patients improved ..."; 0.12.0, d-519e24).
+    /^(?:(?:[vV]an|[vV]on|[dD]e|[dD]er|[dD]en|[dD]el|[dD]ella|[dD]i|[dD]a|[dD]u|[lL]a|[lL]e|[tT]en|[tT]er|[dD]os|[dD]as)\s+)*\p{Lu}[\p{L}'’-]{0,60}\p{Ll}[\p{L}'’-]{0,60},\s*\p{Lu}(?:[.\-\p{Lu},;:&()]|\s|$|[\p{Ll}'’-]{1,40}(?:[.,;:&()\]]|$|\s+(?:\p{Lu}|and\b|&|\(|\[|\d)))/u.test(text) ||
     // Vancouver "Surname I," / "Surname IJ." (0.8.0, d-511edd: "Smith J, Jones K. T. Lancet.
     // 2019;393:1" was rejected, as in 0.2.x).
     /^(?:(?:[vV]an|[vV]on|[dD]e|[dD]er|[dD]en|[dD]el|[dD]ella|[dD]i|[dD]a|[dD]u|[lL]a|[lL]e|[tT]en|[tT]er|[dD]os|[dD]as)\s+)*\p{Lu}[\p{L}'’-]{0,60}\p{Ll}[\p{L}'’-]{0,60}\s\p{Lu}{1,3}(?:[,.]|\s+et al\b)/u.test(text) ||
     // IEEE "A. Smith," / "A. B. Smith and" (0.8.0, consult round 1).
-    /^\p{Lu}\.(?:\s?-?\p{Lu}\.)*\s+\p{Lu}[\p{L}'’-]{0,60}\p{Ll}[\p{L}'’-]{0,60}(?:,|\s+and\b|\s+et al\b)/u.test(text);
+    /^\p{Lu}\.(?:\s?-?\p{Lu}\.)*\s+\p{Lu}[\p{L}'’-]{0,60}\p{Ll}[\p{L}'’-]{0,60}(?:,|\s+and\b|\s+et al\b)/u.test(text) ||
+    opensWithAuthorSection(text);
 
   // A year with a date after it ("(2019, March 3)"), "(in press)" and "(forthcoming)" are years
   // too (0.7.0, d-53987c).
@@ -81,7 +129,9 @@ export function isValidReference(reference: ReferenceInput): boolean {
     // The Vancouver year slot ("Lancet. 2019;393:1", "2019 Mar 3;12(1)") and a closing IEEE year
     // (", 2015.") are years too (0.8.0, d-511edd).
     VANCOUVER_YEAR.test(text) ||
-    CLOSING_YEAR.test(text);
+    CLOSING_YEAR.test(text) ||
+    AUTHOR_YEAR.test(text) ||
+    YEAR_FIELD.test(text);
 
   const hasTitle = !!reference.parsed_data?.title;
 
