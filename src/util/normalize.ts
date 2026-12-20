@@ -13,7 +13,7 @@
  */
 
 import { GROUP_WORD, ORG_ACRONYM, isParticle } from './surnames.js';
-import { isInitialsToken } from './initials.js';
+import { OTHER_CONNECTOR_SRC, isInitialsToken } from './initials.js';
 
 /**
  * The DOI shape, the one copy every reader uses: `10.<registrant>/<suffix>`. Registrant codes
@@ -607,6 +607,11 @@ function splitOne(text: string): string[] {
   return splitPeople(trimmed);
 }
 
+/** "y", "und", "e" between author entries (d-3b6eb7), and the separators between groups of entries. */
+const OTHER_CONNECTOR = new RegExp(OTHER_CONNECTOR_SRC, 'u');
+// Not case-insensitive: under the i flag \p{Lu} also matches lower case and "e" the initial E.
+const GROUP_SEPARATOR = new RegExp(String.raw`\s*(?:;|&|\b[Aa][Nn][Dd]\b|${OTHER_CONNECTOR_SRC})\s*`, 'u');
+
 function splitPeople(text: string): string[] {
   const trimmed = text.trim();
   if (!trimmed) return [];
@@ -618,14 +623,14 @@ function splitPeople(text: string): string[] {
   const hasInitial = (piece: string) => tokensOf(piece).some((t) => isInitialsToken(t, caseless));
   // One comma and no initial on either side is one name ("Smith, John"), as a string or as
   // an array element: a full given name, not a second author.
-  if (!/[;&]|\band\b/i.test(trimmed)) {
+  if (!/[;&]|\band\b/i.test(trimmed) && !OTHER_CONNECTOR.test(trimmed)) {
     const sides = trimmed.split(',');
     // Two organisation acronyms are two authors ("UNICEF, WHO"; v0.10.0 consult round 8).
     if (sides.length === 2 && sides.every((s) => ORG_ACRONYM.has(s.trim()))) return sides.map((s) => s.trim());
     if (sides.length === 2 && sides.every((s) => s.trim().length > 0 && !hasInitial(s))) return [trimmed];
   }
   const out: string[] = [];
-  for (const group of trimmed.split(/\s*(?:;|&|\band\b)\s*/i)) {
+  for (const group of trimmed.split(GROUP_SEPARATOR)) {
     const groupStart = out.length;
     for (const piece of group.split(',').map((s) => s.trim()).filter((s) => s.length > 0)) {
       if (isEtAl(piece)) continue;

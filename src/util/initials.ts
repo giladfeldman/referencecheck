@@ -21,6 +21,16 @@ export const IS_INITIAL4 = /^\p{Lu}(?:-?\p{Lu}){0,3}$/u;
 export const VANCOUVER_INITIALS_SRC = String.raw`\p{Lu}\.?(?:-?\p{Lu}\.?){0,3}`;
 
 /**
+ * The Spanish "y", German "und" and Portuguese/Italian "e" joining two author entries, lower case
+ * only (the initials Y. and E. are never read as one), and only where initials stand on one side
+ * ("Lindenthal, J. J. y Tanner, J.", "Smith J und Lee K", "J. Smith e K. Lee"): between two
+ * written-out words it is part of a name ("Ramon y Cajal", "Ministerio de Salud y Proteccion
+ * Social"). d-3b6eb7: ref65 of 10.7334/psicothema2023.258 left its last author unread. One
+ * definition for every author-list splitter.
+ */
+export const OTHER_CONNECTOR_SRC = String.raw`(?:(?<=(?:^|[^\p{L}])(?:\p{Lu}\.?-?){1,4}\s)(?:und|y|e)(?=\s)|(?<=\s)(?:und|y|e)(?=\s(?:\p{Lu}\.?-?){1,4}(?:\s|$)))`;
+
+/**
  * "J", "J.", "JA", "J.A.", "J.-P.", "J-H" (one to three letters, a trailing comma ignored). A
  * single letter of any case is an initial ("alder j"). Two or three letters with no separator
  * ("JA") are initials only in a name written in mixed case: in "WANG WEI" or "smith ja" they

@@ -20,7 +20,7 @@ import { doiRegistrant } from '../doi/registrants.js';
 import {
   GROUP_WORD, NAME_PARTICLES, crossScript, editDistance, looseInitial, looseSurnameMatch, sameSurname, scriptOf, scriptsComparable,
 } from '../util/surnames.js';
-import { IS_INITIAL, IS_INITIAL4, VANCOUVER_INITIALS_SRC } from '../util/initials.js';
+import { IS_INITIAL, IS_INITIAL4, OTHER_CONNECTOR_SRC, VANCOUVER_INITIALS_SRC } from '../util/initials.js';
 import { PART_WORD, ROMAN, partNumber, differentParts, recordParts, recordNamedPart } from '../util/parts.js';
 import { decodeEntities } from '../util/entities.js';
 
@@ -342,13 +342,7 @@ const VANCOUVER_ENTRY = new RegExp(`^((?:${PARTICLE_ANY_CASE}\\s+)*\\p{Lu}[\\p{L
  */
 const PARTICLE_CAPS = `(?:${NAME_PARTICLES.map((w) => w.toUpperCase()).join('|')})`;
 const VANCOUVER_CAPS_ENTRY = new RegExp(`^((?:${PARTICLE_CAPS}\\s+)*\\p{Lu}[\\p{Lu}'’-]*\\p{Lu}(?:\\s+\\p{Lu}[\\p{Lu}'’-]*\\p{Lu}){0,2})\\s+(${VANCOUVER_INITIALS_SRC})(?:\\s+(?:JR|SR|II|III|IV|Jr|Sr|2nd|3rd|4th)\\.?)?$`, 'u');
-/**
- * Words joining two author entries besides "&" and "and": the Spanish "y", German "und",
- * Portuguese and Italian "e", lower case only, so the initials Y. and E. are never read as one
- * (d-3b6eb7: "Lindenthal, J. J. y Tanner, J.", ref65 of 10.7334/psicothema2023.258, left the last
- * author unread). One definition for the list splitters and the initials check.
- */
-const OTHER_CONNECTOR_SRC = String.raw`(?<=\s)(?:und|y|e)(?=\s)`;
+/** An author-entry word that joins two entries: "and", the "et" of "et al.", "und", "y", "e" (d-3b6eb7). */
 const isConnector = (w: string) => /^(?:and|et)$/i.test(w) || /^(?:und|y|e)$/u.test(w);
 /** Separators between Vancouver entries ("and others" closes a list, it is not one). */
 const VANCOUVER_SEPARATOR = new RegExp(String.raw`\s*(?:,|;|&|\band\b(?!\s+others\b)|${OTHER_CONNECTOR_SRC})\s*`, 'u');

@@ -43,9 +43,33 @@ describe('"y", "und" and "e" end an author entry', () => {
   it.each(['y', 'und', 'e', 'and'])('given first, "%s": the record\'s own J. Tanner is accepted', async (c) => {
     expect((await look(GIVEN_FIRST(c), 'J.')).accepted).toBe(true);
   });
+  it('control: "y" inside a compound surname is part of it (Ramon y Cajal, S.; CONSTRUCTED record)', async () => {
+    axiosGetMock.mockResolvedValue({ status: 200, data: { message: { items: [{ score: 90, DOI: '10.5555/rc', type: 'journal-article', title: ['Estructura de los centros nerviosos de las aves'], issued: { 'date-parts': [[1888]] }, published: { 'date-parts': [[1888]] }, author: [{ family: 'Ramón y Cajal', given: 'Santiago' }] }] } } });
+    const o = await lib.findDOIFromReferenceDetailed('Ramón y Cajal, S. (1888). Estructura de los centros nerviosos de las aves. Rev Trim Histol Norm Patol, 1, 1-10.');
+    expect(o.result?.doi).toBe('10.5555/rc');
+  });
   it('control: a capital Y. is an initial, not a connector (Sinai, Y. G.)', async () => {
     axiosGetMock.mockResolvedValue({ status: 200, data: { message: { items: [{ score: 90, DOI: '10.5555/s', type: 'journal-article', title: ['Dynamical systems with elastic reflections'], issued: { 'date-parts': [[1970]] }, published: { 'date-parts': [[1970]] }, author: [{ family: 'Sinai', given: 'Ia. G.' }] }] } } });
     const o = await lib.findDOIFromReferenceDetailed('Sinai, Y. G. (1970). Dynamical systems with elastic reflections. Russian Math Surveys, 25, 137-189.');
     expect(o.result?.doi).toBe('10.5555/s');
+  });
+});
+
+describe('splitAuthorList reads the same connectors', () => {
+  it.each([
+    ['Paykel, E. S., Myers, J. K., Lindenthal, J. J. y Tanner, J.', ['Paykel, E. S.', 'Myers, J. K.', 'Lindenthal, J. J.', 'Tanner, J.']],
+    ['Smith J und Lee K', ['Smith J', 'Lee K']],
+    ['J. Smith e K. Lee', ['J. Smith', 'K. Lee']],
+    ['Smith JA y Lee KB', ['Smith JA', 'Lee KB']],
+    ['Lee, Y. e Smith, E.', ['Lee, Y.', 'Smith, E.']],
+    ['Ramón y Cajal, S.', ['Ramón y Cajal, S.']],
+    ['Ministerio de Salud y Protección Social', ['Ministerio de Salud y Protección Social']],
+    ['Smith, Y., Lee, E.', ['Smith, Y.', 'Lee, E.']],
+    // Real author sections from Crossref deposits where an undotted capital E is an initial.
+    ['Dluzen D. E , Muraoka S. , & Landgraf R.', ['Dluzen D. E', 'Muraoka S.', 'Landgraf R.']],
+    ['Babcock, J. C, Green, C. E & Robie, C', ['Babcock, J. C', 'Green, C. E', 'Robie, C']],
+    ['Steg, L, Van den Berg, A. E & de Groot, J.I.M', ['Steg, L', 'Van den Berg, A. E', 'de Groot, J.I.M']],
+  ])('%s', (text, expected) => {
+    expect(lib.splitAuthorList(text)).toEqual(expected);
   });
 });
