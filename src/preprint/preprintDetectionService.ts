@@ -57,7 +57,22 @@ function dropRejectedLinks(word: string): string {
 
 /** Citation text with every doi.org link that gives no DOI cut out (see dropRejectedLinks). */
 function withoutRejectedLinks(text: string): string {
-  return text.replace(/[^\s<>"]+/gu, (word) => dropRejectedLinks(word));
+  return joinSplitResolverLinks(text).replace(/[^\s<>"]+/gu, (word) => dropRejectedLinks(word));
+}
+
+/**
+ * A scheme and host broken by a tab or line break ("https://d<TAB>oi.org/…"), as far as the path.
+ * The field reader drops such characters there, as the URL parser does (normalize.ts), so the text
+ * judges the same link whole (d-f299d6, consult 0.6.0 round 13: the text cut it into two words and
+ * read a server name in its path as preprint evidence). Joined only when the result is a doi.org
+ * link: a tab after another site's host still separates two things.
+ */
+const SPLIT_LINK = /h[\t\n\r]*t[\t\n\r]*t[\t\n\r]*p[\t\n\r]*(?:s[\t\n\r]*)?:[\/\\\t\n\r]*[^\/\\?#\s<>"]*(?:[\t\n\r]+[^\/\\?#\s<>"]*)+/giu;
+function joinSplitResolverLinks(text: string): string {
+  return text.replace(SPLIT_LINK, (m) => {
+    const joined = m.replace(/[\t\n\r]/gu, '');
+    return joined !== m && parseDoi(joined).link ? joined : m;
+  });
 }
 
 const CLOSES: Record<string, string> = { '(': ')', '[': ']', '{': '}' };

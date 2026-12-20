@@ -88,6 +88,7 @@ text, or a real citation (a DOI or a published reference list) where the row giv
 | T4 | `(https://doi.org:8443/10.1002/(SICI)x?from=arxiv.org)` | the link | `(`, `)` | Brackets inside the link nest, so a SICI DOI's own `(SICI)` does not end it. |
 | T5 | `https://doi.org/help https://arxiv.org/abs/1` | the first link | the arXiv link | Whitespace, `<`, `>` and `"` always end a link. |
 | T6 | `(https://doi.org/help?x=[)https://doi.org/help?x=]https://arxiv.org/abs/1` | both links | `(`, `)` | Only brackets in the text kept count: the `[` went with the first link, so `]` ends nothing (round 16). |
+| T7 | `https://d<TAB>oi.org/10.1037/x,arxiv.org/../y` | the link | nothing | A tab or line break in the scheme or host is dropped, as the URL parser and the field reader drop it, so the link is judged whole; joined only when the result is a doi.org link (`https://doi.org<TAB>arxiv.org/abs/1` keeps the arXiv link; d-f299d6). |
 
 Every reader of citation text applies this table, `detectKnownPreprintFromText` included (round 15).
 
@@ -100,7 +101,7 @@ the shared reader, except the two that read something other than a written DOI),
 `tests/parity/consult060r11.test.ts` (links the URL parser refuses; a tab in the host) and
 `tests/parity/consult060r12.test.ts` (a rejected link glued to text; a tab in the scheme; every host
 spelling on a refused port) and `tests/parity/consult060r13.test.ts` (only the rejected link is
-cut from citation text).
+cut from citation text), and `tests/parity/splitResolverLink.test.ts` (T7).
 
 **Evidence bar for moving a value between classes:** a real record (a Crossref, DataCite or
 OpenCitations response, or doi.org's handle API) or a measured resolver behaviour showing that the
