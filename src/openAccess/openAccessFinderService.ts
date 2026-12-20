@@ -115,12 +115,13 @@ async function checkOpenAccessStatus(doi: string, creds?: MetadataCredentials): 
     const body = (error as any)?.response?.data;
     // The page as a whole, served as HTML: its title, heading and visible text must be exactly
     // the framework's page, so a proxy page quoting the same sentence, a plain-text message, a
-    // response with no media type, or markers inside a comment, script or style are not it
+    // response with no media type, or markers inside a comment, script, style or template (never
+    // shown; d-19219f) are not it
     // (consult 2026-12-10, v0.7.0 rounds 1-5). A gateway serving this exact page as HTML cannot
     // be told apart; both outcomes carry `complete: false`.
     const type = String((error as any)?.response?.headers?.['content-type'] ?? '');
     const markup = typeof body === 'string'
-      ? body.replace(/<!--[\s\S]*?(?:-->|$)/g, ' ').replace(/<(script|style)\b[\s\S]*?(?:<\/\1\s*>|$)/gi, ' ').toLowerCase().split(/\s+/).join(' ')
+      ? body.replace(/<!--[\s\S]*?(?:-->|$)/g, ' ').replace(/<(script|style|template)\b[\s\S]*?(?:<\/\1\s*>|$)/gi, ' ').toLowerCase().split(/\s+/).join(' ')
       : '';
     const visible = markup.replace(/<[^<>]*>/g, ' ').split(/\s+/).join(' ').trim();
     const ownMiss = /^\s*text\/html\s*(?:;|$)/i.test(type) && markup.includes('<title>404 not found</title>')

@@ -179,6 +179,10 @@ describe('Unpaywall: only its own 404 is "no record" (d-ee7580)', () => {
     route([['api.unpaywall.org', miss(page)]]);
     expect(await lib.checkReferenceForOpenAccessDetailed(ref())).toMatchObject({ complete: false, unavailable: { reason: 'http_error' } });
   });
+  it('the page inside a <template> is not the page (d-19219f, CONSTRUCTED)', async () => {
+    route([['api.unpaywall.org', miss(`<!doctype html><html><body><template>${OWN_404}</template></body></html>`)]]);
+    expect(await lib.checkReferenceForOpenAccessDetailed(ref())).toMatchObject({ complete: false, unavailable: { reason: 'http_error' } });
+  });
   it('a gateway JSON 404 is http_error', async () => {
     route([['api.unpaywall.org', miss({ message: 'Route not found' })]]);
     expect(await lib.checkReferenceForOpenAccessDetailed(ref())).toMatchObject({ complete: false, unavailable: { reason: 'http_error' } });
