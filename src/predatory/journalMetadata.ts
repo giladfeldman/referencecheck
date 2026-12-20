@@ -102,6 +102,69 @@ export function isValidReference(reference: ReferenceInput): boolean {
   return true;
 }
 
+/** Whether a journal name read from citation text is a misreading (a phrase, a title, software). */
+export function journalNameRejected(name: string): boolean {
+  // Filter out common false positives. Measured 2026-12-20 (d-dc22fd) on 967 real references
+  // (the DOI-pair corpus) scored against each work's Crossref journal title, and on 5,000 Crossref
+  // journal titles: the rules dropped real names in Title Case ("The Lancet", "Proceedings of the
+  // National Academy of Sciences", "Applied Psychological Measurement", "Studies in Romanticism");
+  // a misreading they must still drop is a sentence-case phrase or a title ("review of the
+  // literature", "Rational choice theory"). So a leading "The", the common-word share and a
+  // "Studies" opening count only where the name does not read as a Title Case name, and an
+  // indicator is a whole word. A capital is tested without /i: under /iu, \p{Lu} matches any letter.
+
+  // Common false positive patterns
+  const falsePositives = [
+    /^(in|on|at|a|an)\s+/i,  // Starts with common words
+    /^[Tt][Hh][Ee]\s+(?!\p{Lu})/u,  // "the value of", not "The Lancet"
+    /^(study|figure|table|note|see|cf|e\.g|i\.e)/i,  // Common document elements
+    /^[Ss][Tt][Uu][Dd][Ii][Ee][Ss]\b(?!\s+(?:in|on|of)\s+(?:the\s+)?\p{Lu})/u,  // "Studies show", not "Studies in (the) Romanticism"
+    /^(r package|package version|computer software|retrieved from)/i,  // Software references
+    /^(registered report|stage \d+|manuscript template)/i,  // Report types
+    /^(guide to|commentary on|replication of|revisiting)/i,  // Commentary/guide titles
+    /^(choice|spending|preference|effort|gain|windfall)/i,  // Common research terms
+    /^(delay|deservingness|permanent income|general theory)/i,  // Book/theory titles
+    /^(basic functions|language and environment)/i,  // Software descriptions
+    /^(are people|more money|the value|the interpretation)/i,  // Question/statement starts
+    /^(nature of|key driver|underlying mechanism)/i,  // Descriptive phrases
+    /^(studies from|studies by|extended the studies)/i,  // References to studies
+    /^(jamovi|r:|version \d+)/i,  // Software names/versions
+    /^(pp\.|pages?|chapter|section)/i,  // Page/chapter references
+    /^\[.*\]$/,  // Bracketed content (like confidence intervals)
+    /^\d+\.\d+/,  // Starts with numbers (like version numbers)
+    /^(no\.|number|vol\.|volume)/i,  // Volume/issue references
+  ];
+
+  // Check if it matches any false positive pattern
+  const isFalsePositive = falsePositives.some(pattern => pattern.test(name));
+
+  // Additional checks: if it's a very long phrase or contains too many common words, it's probably not a journal
+  const words = name.split(/\s+/);
+  const COMMON = ['the', 'of', 'and', 'in', 'on', 'at', 'a', 'an', 'to', 'for', 'with', 'from', 'by', 'is', 'was', 'are', 'were'];
+  // Title Case: every other word opens with a capital (or is no word: "&", "-", a number).
+  const titleCase = words.every((w) => COMMON.includes(w.toLowerCase()) || !/^\p{L}/u.test(w) || /^\p{Lu}/u.test(w));
+  const hasTooManyCommonWords = !titleCase
+    && words.filter((w) => COMMON.includes(w.toLowerCase())).length > words.length * 0.4; // More than 40% common words
+
+  // If it's a question or very long, probably not a journal
+  const isQuestion = name.includes('?');
+  const isTooLong = name.length > 80;
+
+  // If it contains common non-journal indicators
+  // In a Title Case name an indicator is a whole word ("Applied Psychological Measurement" and
+  // "Gastrointestinal Endoscopy" hold none); in any other name a part of a word still counts
+  // ("review and molecular testing").
+  const INDICATORS = String.raw`preference|scale|choice|measure|test|study|figure|table|note|interval|confidence|interpretation|based on|replicating|extending`;
+  const hasNonJournalIndicators = titleCase
+    ? new RegExp(String.raw`\b(?:${INDICATORS})s?\b`, 'i').test(name)
+    : new RegExp(`(?:${INDICATORS})`, 'i').test(name);
+  // A name cut off after a common word and a number ("Proceedings of the 2", from "…of the 2nd
+  // Conference"): none of the 5,000 Crossref titles ends so.
+  const isCut = /\b(?:the|of|and|in|on|for|at|to)\s+\d+$/i.test(name);
+
+  return isFalsePositive || hasTooManyCommonWords || isQuestion || isTooLong || hasNonJournalIndicators || isCut;
+}
+
 /**
  * Extract journal metadata from reference
  * Now includes OpenAlex API lookups for better extraction
@@ -395,49 +458,7 @@ export async function extractJournalMetadata(reference: ReferenceInput, useOpenA
     if (metadata.journal.length < 2 || metadata.journal.match(/^\d+$/)) {
       metadata.journal = undefined;
     } else {
-      // Filter out common false positives.
-      // Every pattern below is case-insensitive (`/i`) or lower-cases inline, so
-      // no pre-lowered copy of the journal name is needed.
-
-      // Common false positive patterns
-      const falsePositives = [
-        /^(in|on|at|the|a|an)\s+/i,  // Starts with common words
-        /^(study|studies|figure|table|note|see|cf|e\.g|i\.e)/i,  // Common document elements
-        /^(r package|package version|computer software|retrieved from)/i,  // Software references
-        /^(registered report|stage \d+|manuscript template)/i,  // Report types
-        /^(guide to|commentary on|replication of|revisiting)/i,  // Commentary/guide titles
-        /^(choice|spending|preference|effort|gain|windfall)/i,  // Common research terms
-        /^(delay|deservingness|permanent income|general theory)/i,  // Book/theory titles
-        /^(basic functions|language and environment)/i,  // Software descriptions
-        /^(are people|more money|the value|the interpretation)/i,  // Question/statement starts
-        /^(nature of|key driver|underlying mechanism)/i,  // Descriptive phrases
-        /^(studies from|studies by|extended the studies)/i,  // References to studies
-        /^(jamovi|r:|version \d+)/i,  // Software names/versions
-        /^(pp\.|pages?|chapter|section)/i,  // Page/chapter references
-        /^\[.*\]$/,  // Bracketed content (like confidence intervals)
-        /^\d+\.\d+/,  // Starts with numbers (like version numbers)
-        /^(no\.|number|vol\.|volume)/i,  // Volume/issue references
-      ];
-
-      // Check if it matches any false positive pattern
-      const isFalsePositive = falsePositives.some(pattern => pattern.test(metadata.journal!));
-
-      // Additional checks: if it's a very long phrase or contains too many common words, it's probably not a journal
-      const words = metadata.journal.split(/\s+/);
-      const hasTooManyCommonWords = words.filter(w =>
-        ['the', 'of', 'and', 'in', 'on', 'at', 'a', 'an', 'to', 'for', 'with', 'from', 'by', 'is', 'was', 'are', 'were'].includes(w.toLowerCase())
-      ).length > words.length * 0.4; // More than 40% common words
-
-      // If it's a question or very long, probably not a journal
-      const isQuestion = metadata.journal.includes('?');
-      const isTooLong = metadata.journal.length > 80;
-
-      // If it contains common non-journal indicators
-      const hasNonJournalIndicators = /(preference|scale|choice|measure|test|study|figure|table|note|interval|confidence|interpretation|based on|replicating|extending)/i.test(metadata.journal);
-
-      if (isFalsePositive || hasTooManyCommonWords || isQuestion || isTooLong || hasNonJournalIndicators) {
-        metadata.journal = undefined;
-      }
+      if (journalNameRejected(metadata.journal)) metadata.journal = undefined;
     }
   }
 
