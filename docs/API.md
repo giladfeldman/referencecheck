@@ -354,8 +354,18 @@ interface DoiSearchOutcome {
   errors: string[];                   // per-stage errors, in order
   notComparable: { author: number; year: number; title: number }; // checked candidates (accepted or rejected), per check that was not_comparable
   initialsNotRead: { order: number; noInitials: number; recordGiven: number }; // from 0.10.0: record surnames found whose initials the initial check did not compare, by reason (order: where the initials stand cannot be read; noInitials: none written beside the surname; recordGiven: the record person has no comparable given name)
+  citedPreprintNotFlagged?: CitedPreprintNotFlagged; // from 0.12.0: the reference names a preprint and the record accepted is not flagged published_version_of_cited_preprint, counted by reason; present only when one happened
   otherSubEntries?: string[]; // grouped reference "(a) ...; (b) ...": the text of each later sub-entry, not looked up (0.9.0)
   flags?: DoiSearchFlag[];    // issues with the reference to report (0.10.0); present only when there is one; never changes status or result
+}
+
+// From 0.12.0: why a reference that names a preprint ("PsyArXiv", "preprint", "SSRN" ...) was not
+// flagged published_version_of_cited_preprint for the record accepted.
+interface CitedPreprintNotFlagged {
+  recordIsPreprint: number;        // the record is itself a preprint: no other version
+  recordOnPreprintPrefix: number;  // the record is on a preprint server's DOI prefix (old SSRN records are typed journal-article)
+  titleNotRead: number;            // the reference's own title could not be read (no punctuation), so what follows it is not known
+  venueNamed: number;              // a journal or other venue is named after the title: the published version is cited, the preprint added
 }
 
 interface DoiSearchFlag {

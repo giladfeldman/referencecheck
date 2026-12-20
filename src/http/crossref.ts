@@ -1060,18 +1060,21 @@ const NOT_VENUE_PREPRINT_RUN =
  * ("Phys. Rev. Lett. 127(4), 040505 (2021). arXiv:2009.04092 [quant-ph]"), citing the
  * published version.
  */
-function citedPreprintFor(referenceText: string, item: any, authors: readonly string[]): string | null {
-  if (item?.type === 'posted-content' || typeof item?.DOI !== 'string' || doiRegistrant(cleanDoiInput(item.DOI))) return null;
+function citedPreprintFor(referenceText: string, item: any, authors: readonly string[]): { server: string } | { skipped: keyof CitedPreprintNotFlagged } | null {
   const mark = referenceText.match(CITED_PREPRINT);
   if (!mark) return null;
+  // Each reason a reference that names a preprint is not flagged is returned, to be counted
+  // (extractor gate R2; 0.12.0, d-b583a3).
+  if (item?.type === 'posted-content') return { skipped: 'recordIsPreprint' };
+  if (typeof item?.DOI !== 'string' || doiRegistrant(cleanDoiInput(item.DOI))) return { skipped: 'recordOnPreprintPrefix' };
   const fullStems = new Set(distinctive(titleSequence(crossrefTitle(item))).map(titleStem));
   const own = ownTitle(referenceText, item, fullStems, authors);
-  if (!own) return null;
+  if (!own) return { skipped: 'titleNotRead' };
   // The venue may follow the title in its own sentence ("Higher spin black holes, JHEP 05 (2011)
   // 022 [arXiv:1103.4304]", references 4-5 of 10.1007/JHEP12(2013)027; consult 2026-12-20).
   const rest = `${own.after} ${own.rest}`.replace(/https?:\/\/\S+|\b10\.\d{4,9}\/\S+|\barxiv:\s*\S+/giu, ' ');
   const venue = foldForMatch(rest).replace(NOT_VENUE_PREPRINT_RUN, ' ').split(' ').filter((w) => /^\p{L}{3,}$/u.test(w) && !NOT_VENUE_PREPRINT.has(w) && !CITED_PREPRINT.test(w));
-  return venue.length === 0 ? mark[0] : null;
+  return venue.length === 0 ? { server: mark[0] } : { skipped: 'venueNamed' };
 }
 
 /**
@@ -1936,6 +1939,17 @@ export interface RejectedDoiCandidate {
  *  - `skipped_unpublishable`: not looked up (thesis, unpublished, in preparation, ...).
  *  - `lookup_failed`: the search stage never got an answer. NOT evidence that no DOI exists.
  */
+/**
+ * Why a reference that names a preprint ("PsyArXiv", "preprint", "SSRN" ...) was not flagged
+ * `published_version_of_cited_preprint` for the record accepted, one count per reason:
+ * `recordIsPreprint` (the record is itself a preprint: no other version), `recordOnPreprintPrefix`
+ * (the record is on a preprint server's DOI prefix, as old SSRN records typed journal-article
+ * are), `titleNotRead` (the reference's own title could not be read, so what follows it is not
+ * known), `venueNamed` (a journal or other venue is named after the title: the reference cites
+ * the published version and adds the preprint, as physics references add the arXiv number).
+ */
+export interface CitedPreprintNotFlagged { recordIsPreprint: number; recordOnPreprintPrefix: number; titleNotRead: number; venueNamed: number }
+
 export interface DoiSearchOutcome {
   result: CrossrefResult | null;
   status: 'found' | 'no_match' | 'skipped_unpublishable' | 'lookup_failed';
@@ -1957,6 +1971,12 @@ export interface DoiSearchOutcome {
    * cannot be compared). Counted so a skipped initial check is not read as a passed one.
    */
   initialsNotRead: { order: number; noInitials: number; recordGiven: number };
+  /**
+   * The reference names a preprint and the record accepted is not flagged
+   * `published_version_of_cited_preprint` (0.12.0, d-b583a3), by reason; present only when one
+   * happened. See {@link CitedPreprintNotFlagged}.
+   */
+  citedPreprintNotFlagged?: CitedPreprintNotFlagged;
   /**
    * A grouped reference ("(a) ...; (b) ...") is looked up on its first sub-entry; the text of each
    * later sub-entry is listed here, not looked up (0.9.0). A later sub-entry may be another work
@@ -2156,7 +2176,12 @@ async function findDOIFromSearchAPI(
       log.debug(`DOI ${item.DOI} accepted (score: ${item.score})`);
       outcome.result = { ...toCrossrefResult(item, item.score), ...checksOf(matchValidation) };
       outcome.status = 'found';
-      const cited = citedPreprintFor(referenceText, item, extractAuthorsFromReference(referenceText).names);
+      const read = citedPreprintFor(referenceText, item, extractAuthorsFromReference(referenceText).names);
+      if (read && 'skipped' in read) {
+        const n = (outcome.citedPreprintNotFlagged ??= { recordIsPreprint: 0, recordOnPreprintPrefix: 0, titleNotRead: 0, venueNamed: 0 });
+        n[read.skipped] += 1;
+      }
+      const cited = read && 'server' in read ? read.server : null;
       if (cited) {
         addFlag(outcome, {
           code: 'published_version_of_cited_preprint',
