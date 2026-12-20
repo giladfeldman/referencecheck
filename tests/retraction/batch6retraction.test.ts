@@ -97,7 +97,7 @@ describe('d-314226: title readers', () => {
   it('real: 10.3892/ol.2018.7943 "[Retracted] Pediatric sarcomas (Review)" is the NOTICE (update-to names 10.3892/ol.2017.7467): clean', async () => {
     serve({
       '10.3892/ol.2018.7943': {
-        DOI: '10.3892/ol.2018.7943', title: ['[Retracted] Pediatric sarcomas (Review)'], 'updated-by': null,
+        DOI: '10.3892/ol.2018.7943', title: ['[Retracted] Pediatric sarcomas (Review)'],
         'update-to': [{ DOI: '10.3892/ol.2017.7467', type: 'retraction', label: 'Retraction', source: 'retraction-watch',
           updated: { 'date-parts': [[2018, 2, 2]] }, 'record-id': '17177' }],
       },
@@ -117,7 +117,7 @@ describe('d-314226: title readers', () => {
   it('real: the Hindawi notice 10.1155/2014/942352 "Retracted: Oral Haemangioma" (update-to 10.1155/2012/347939) is clean', async () => {
     serve({
       '10.1155/2014/942352': {
-        DOI: '10.1155/2014/942352', title: ['Retracted: Oral Haemangioma'], 'updated-by': null,
+        DOI: '10.1155/2014/942352', title: ['Retracted: Oral Haemangioma'],
         'update-to': [
           { DOI: '10.1155/2012/347939', type: 'retraction', label: 'Retraction', source: 'retraction-watch', updated: { 'date-parts': [[2014, 9, 3]] }, 'record-id': '1901' },
           { DOI: '10.1155/2012/347939', type: 'retraction', label: 'Retraction', source: 'publisher', updated: { 'date-parts': [[2014, 9, 3]] } },
@@ -134,7 +134,7 @@ describe('d-314226: title readers', () => {
     ['real control 10.1007/s11277-021-09072-0 shape', 'RETRACTED ARTICLE: Deep Reinforcement Learning', [{ DOI: 'SELF', type: 'retraction', label: 'Retraction', source: 'publisher' }]],
   ])('%s: a title marker with update-to that is not a retraction of another work still flags', async (_l, title, ut) => {
     const doi = '10.1113/ep091585';
-    serve({ [doi]: { DOI: doi, title: [title], 'updated-by': null, 'update-to': (ut as any[]).map((u) => ({ ...u, DOI: u.DOI === 'SELF' ? doi : u.DOI })) } });
+    serve({ [doi]: { DOI: doi, title: [title], 'update-to': (ut as any[]).map((u) => ({ ...u, DOI: u.DOI === 'SELF' ? doi : u.DOI })) } });
     expect((await check(doi, { checkReplacement: false })).verdict).toBe('flagged');
   });
 
