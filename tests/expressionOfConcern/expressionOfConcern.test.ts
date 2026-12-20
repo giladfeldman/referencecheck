@@ -3,11 +3,30 @@
  */
 
 import { describe, it, expect, beforeEach, jest } from '@jest/globals';
-import { checkReferenceForEOC, getSeverityCounts } from '../../src/expressionOfConcern/expressionOfConcernService.js';
+import { readFileSync } from 'node:fs';
 
-// These tests call the live Crossref and Europe PMC APIs; Europe PMC's core search can take
-// over 10 s on a record's first request (measured 2026-11-18), so the 5 s default is too short.
-jest.setTimeout(40000);
+// These tests called the live Crossref and Europe PMC APIs until 0.12.0 (d-22bde8: a live call
+// left a socket open and Jest force-exited the worker). They are served recorded answers now:
+// Crossref's record of a healthy paper (its DOI set to the one asked) and Europe PMC's "no record".
+const crossrefGetMock = jest.fn<any>();
+const axiosGetMock = jest.fn<any>();
+jest.unstable_mockModule('axios', () => {
+  const isAxiosError = (e: any) => !!e?.isAxiosError;
+  return { default: { get: axiosGetMock, isAxiosError }, isAxiosError };
+});
+jest.unstable_mockModule('../../src/http/crossref.js', () => ({ crossrefGet: crossrefGetMock }));
+const { checkReferenceForEOC, getSeverityCounts } = await import('../../src/expressionOfConcern/expressionOfConcernService.js');
+const fixture = (rel: string) => JSON.parse(readFileSync(`tests/fixtures/${rel}`, 'utf8'));
+beforeEach(() => {
+  crossrefGetMock.mockReset();
+  axiosGetMock.mockReset();
+  crossrefGetMock.mockImplementation(async (url: string) => {
+    const body = fixture('crossref/not-retracted.json');
+    body.message.DOI = decodeURIComponent(url.split('/works/')[1].split('?')[0]);
+    return { status: 200, data: body };
+  });
+  axiosGetMock.mockResolvedValue({ status: 200, data: fixture('europepmc/not-found.json') });
+});
 import type { ReferenceInput } from '../../src/types.js';
 
 describe('Expression of Concern Detection Service', () => {
