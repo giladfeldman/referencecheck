@@ -1845,7 +1845,10 @@ function validateDOIMatch(rawReferenceText: string, crossrefResult: any): MatchV
   const opening = foldForMatch(authorSectionText).replace(/^the /u, '');
   const opensWithGroup = (g: string) => g.replace(/ /gu, '').length >= 3 && (opening === g || opening.startsWith(`${g} `));
   // Never after an initial conflict: the conflict rejects, and the checks must say so (v0.10.0 review, d-f55e34).
-  if (!ambiguousList && conflicts.length === 0 && authorCheck !== 'matched' && recordGroups.length > 0 && (referenceGroups(authorSectionText, read.names).some((g) => recordGroups.includes(g)) || recordGroups.some(opensWithGroup))) authorCheck = 'matched';
+  // Never when the reference opens with the record's title: a title that starts with the group's
+  // name ("OECD Employment Outlook 2019", "World Bank Annual Report") is no author section
+  // (d-03797d, consult v0.10.0 round 3).
+  if (!titleFirst && !ambiguousList && conflicts.length === 0 && authorCheck !== 'matched' && recordGroups.length > 0 && (referenceGroups(authorSectionText, read.names).some((g) => recordGroups.includes(g)) || recordGroups.some(opensWithGroup))) authorCheck = 'matched';
   // One-letter surnames (0.10.0, d-b12723): a person of the record with that one-letter family
   // and a given name starting with the cited initial matches; with no other surname read, a
   // record of persons none of whom is one of them is another work.
