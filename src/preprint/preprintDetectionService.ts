@@ -11,6 +11,7 @@ import { sameDoi } from '../abstract/index.js';
 import { classifyRequestError, isCrossrefOwnMiss, isJsonObject, isWebAddress, readRecords, relationDoi, type Unavailable } from '../util/unavailable.js';
 import { log } from '../util/log.js';
 import { doiResolverLink, NO_DOI_READ, referenceForLookup } from '../doi/shortDoi.js';
+import { shortDoiRelation } from '../doi/relationShortDoi.js';
 import { doiSkippedNote, referenceDoiCandidates, referenceDoiRejected, type SkippedDoiField } from '../doi/doiShape.js';
 
 /**
@@ -240,6 +241,8 @@ async function namesBack(target: string, source: string): Promise<boolean | Unav
     }
     const back = readRecords((data.relation ?? {})['has-preprint'], 'id');
     if (back.records.some((r: any) => sameDoi(relationDoi([r]), source))) return true;
+    // An entry naming the source by its shortDOI names it too (0.12.0, d-ccd7b2).
+    if (sameDoi(await shortDoiRelation(back.records, target), source)) return true;
     return back.unreadable ? { reason: 'malformed_response', detail: `Crossref has-preprint of ${target} has an unreadable entry` } : false;
   } catch (error) {
     const u = classifyRequestError(error, 'not_indexed', isCrossrefOwnMiss) as Unavailable;
@@ -262,7 +265,8 @@ async function publishedVersionOf(doi: string): Promise<{ published?: string; un
     if (data.relation !== undefined && !isJsonObject(data.relation)) {
       return { unavailable: { reason: 'malformed_response', detail: 'Crossref relation of this preprint is not an object, so its published version was not read' } };
     }
-    return { published: otherRelationDoi(readRecords((data.relation ?? {})['is-preprint-of'], 'id').records, doi) };
+    const records = readRecords((data.relation ?? {})['is-preprint-of'], 'id').records;
+    return { published: otherRelationDoi(records, doi) ?? await shortDoiRelation(records, doi) };
   } catch (error) {
     const u = classifyRequestError(error, 'not_indexed', isCrossrefOwnMiss) as Unavailable;
     if (u.reason === 'not_indexed') return {};
@@ -314,7 +318,7 @@ async function checkPreprintStatus(doi: string): Promise<StatusAnswer> {
     // subtype, is a preprint (v0.11.0, d-7142ec).
     if (data.subtype === 'preprint' || (data.type === 'posted-content' && !data.subtype)) {
       // The first entry declared a DOI, cleaned (review rounds 8-9).
-      const publishedVersion = relationDoi(isPreprintOf.records);
+      const publishedVersion = relationDoi(isPreprintOf.records) ?? await shortDoiRelation(isPreprintOf.records, doi);
       return { answered: true,
         ...(anyUnreadable ? { incomplete: { reason: 'malformed_response' as const, detail: 'Crossref relation has an unreadable entry' } } : {}),
         issue: {
@@ -347,7 +351,7 @@ async function checkPreprintStatus(doi: string): Promise<StatusAnswer> {
     // journal articles with is-preprint-of, 192 name themselves, 7 name another DOI, and all 7
     // targets name the source in has-preprint: Copernicus discussion papers, SSRN papers). The
     // target is read only in that case; a target that cannot be read leaves this undecided.
-    const published = otherRelationDoi(isPreprintOf.records, doi);
+    const published = otherRelationDoi(isPreprintOf.records, doi) ?? await shortDoiRelation(isPreprintOf.records, doi);
     let undecided: Unavailable | undefined;
     if (published) {
       const back = await namesBack(published, doi);
@@ -377,7 +381,7 @@ async function checkPreprintStatus(doi: string): Promise<StatusAnswer> {
     if (hasPreprint.records.length > 0) {
       // A DOI if one is given, else a web address (a Zenodo record, round 10) with a path: a
       // bare resolver is no address (round 11), a shortDOI link is (round 12).
-      const preprintDOI = relationDoi(hasPreprint.records)
+      const preprintDOI = relationDoi(hasPreprint.records) ?? await shortDoiRelation(hasPreprint.records, doi)
         ?? pickWebAddress(hasPreprint.records.map((r: any) => (typeof r?.id === 'string' ? r.id.trim() : '')));
       const partial: Unavailable | undefined = undecided
         ?? (anyUnreadable ? { reason: 'malformed_response', detail: 'Crossref relation has an unreadable entry' } : undefined);

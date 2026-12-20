@@ -7,6 +7,7 @@ import type { ReferenceInput } from '../types.js';
 import type { MetadataCredentials } from '../http/credentials.js';
 import { doiSkippedNote, referenceDoi, referenceDoiRejected, type SkippedDoiField } from '../doi/doiShape.js';
 import { doiForLookup, NO_DOI_READ } from '../doi/shortDoi.js';
+import { shortDoiRelation } from '../doi/relationShortDoi.js';
 import { crossrefGet } from '../http/crossref.js';
 import { cleanDoiInput, compareNoticeDays, DOI_SHAPE, doiIdentityKey, noticeDay } from '../util/normalize.js';
 import { sameDoi } from '../abstract/index.js';
@@ -173,7 +174,7 @@ async function checkForReplies(doi: string, creds?: MetadataCredentials): Promis
           doi,
           replyType: 'reply',
           replyCount: replies.length,
-          replyDOI: relationDoi(replies),
+          replyDOI: relationDoi(replies) ?? await shortDoiRelation(replies, doi),
           source: 'CrossRef',
         },
       });
@@ -193,7 +194,7 @@ async function checkForReplies(doi: string, creds?: MetadataCredentials): Promis
           doi,
           replyType: 'comment',
           replyCount: comments.length,
-          replyDOI: relationDoi(comments),
+          replyDOI: relationDoi(comments) ?? await shortDoiRelation(comments, doi),
           source: 'CrossRef',
         },
       });
@@ -212,7 +213,7 @@ async function checkForReplies(doi: string, creds?: MetadataCredentials): Promis
         metadata: {
           doi,
           replyType: 'response',
-          replyDOI: relationDoi(responseTo),
+          replyDOI: relationDoi(responseTo) ?? await shortDoiRelation(responseTo, doi),
           source: 'CrossRef',
         },
       });
