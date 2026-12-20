@@ -7,10 +7,18 @@
  * - {@link IS_INITIAL4}: one to four capitals, read only as the initials after a surname
  *   ("Martinez-Gomez HJMO"); a four-capital word elsewhere may be a surname ("VAN DER BERG KH").
  * - {@link isInitialsToken}: one token of a written name in splitting and deduplication.
+ * - {@link VANCOUVER_INITIALS_SRC}: the initials group of a Vancouver list entry, dots allowed.
  */
 
 export const IS_INITIAL = /^\p{Lu}(?:-?\p{Lu}){0,2}$/u;
 export const IS_INITIAL4 = /^\p{Lu}(?:-?\p{Lu}){0,3}$/u;
+
+/**
+ * The initials after a surname in a Vancouver author list ("Smith JA", "Smith J.-P.", "Gioia SMCL"):
+ * one to four capitals, each with an optional period, joined by optional hyphens. A pattern
+ * source, used inside the list readers' entry patterns (src/http/crossref.ts).
+ */
+export const VANCOUVER_INITIALS_SRC = String.raw`\p{Lu}\.?(?:-?\p{Lu}\.?){0,3}`;
 
 /**
  * "J", "J.", "JA", "J.A.", "J.-P.", "J-H" (one to three letters, a trailing comma ignored). A

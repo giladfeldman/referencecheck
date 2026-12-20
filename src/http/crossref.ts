@@ -20,7 +20,7 @@ import { doiRegistrant } from '../doi/registrants.js';
 import {
   GROUP_WORD, NAME_PARTICLES, crossScript, editDistance, looseInitial, looseSurnameMatch, sameSurname, scriptOf, scriptsComparable,
 } from '../util/surnames.js';
-import { IS_INITIAL, IS_INITIAL4 } from '../util/initials.js';
+import { IS_INITIAL, IS_INITIAL4, VANCOUVER_INITIALS_SRC } from '../util/initials.js';
 import { PART_WORD, ROMAN, partNumber, differentParts, recordParts, recordNamedPart } from '../util/parts.js';
 import { decodeEntities } from '../util/entities.js';
 
@@ -333,7 +333,7 @@ const PARTICLE_ANY_CASE = `(?:${NAME_PARTICLES.map((w) => `[${w[0]}${w[0].toUppe
  * with the title was accepted). 0.10.0 (consult round 3): up to four initials ("Gioia SMCL") and a
  * particle with an initial after them ("Gomes LE de O", Luiz Eduardo de Oliveira Gomes).
  */
-const VANCOUVER_ENTRY = new RegExp(`^((?:${PARTICLE_ANY_CASE}\\s+)*\\p{Lu}[\\p{L}'’-]*\\p{Ll}[\\p{L}'’-]*(?:\\s+\\p{Lu}[\\p{L}'’-]*\\p{Ll}[\\p{L}'’-]*){0,2})\\s+(\\p{Lu}\\.?(?:-?\\p{Lu}\\.?){0,3})(?:\\s+(?:de|da|do|dos|das)\\s+\\p{Lu}\\.?)?(?:\\s+(?:Jr|Sr|II|III|IV|2nd|3rd|4th)\\.?)?$`, 'u');
+const VANCOUVER_ENTRY = new RegExp(`^((?:${PARTICLE_ANY_CASE}\\s+)*\\p{Lu}[\\p{L}'’-]*\\p{Ll}[\\p{L}'’-]*(?:\\s+\\p{Lu}[\\p{L}'’-]*\\p{Ll}[\\p{L}'’-]*){0,2})\\s+(${VANCOUVER_INITIALS_SRC})(?:\\s+(?:de|da|do|dos|das)\\s+\\p{Lu}\\.?)?(?:\\s+(?:Jr|Sr|II|III|IV|2nd|3rd|4th)\\.?)?$`, 'u');
 /**
  * A Vancouver entry written in capitals ("IWAMOTO J", "VAN DER BERG JH", "GARCIA MARQUEZ G",
  * "MÜLLER K"): the surname words have no lower-case letter, so VANCOUVER_ENTRY did not read
@@ -341,7 +341,7 @@ const VANCOUVER_ENTRY = new RegExp(`^((?:${PARTICLE_ANY_CASE}\\s+)*\\p{Lu}[\\p{L
  * has two letters or more; the initials one to three capitals.
  */
 const PARTICLE_CAPS = `(?:${NAME_PARTICLES.map((w) => w.toUpperCase()).join('|')})`;
-const VANCOUVER_CAPS_ENTRY = new RegExp(`^((?:${PARTICLE_CAPS}\\s+)*\\p{Lu}[\\p{Lu}'’-]*\\p{Lu}(?:\\s+\\p{Lu}[\\p{Lu}'’-]*\\p{Lu}){0,2})\\s+(\\p{Lu}\\.?(?:-?\\p{Lu}\\.?){0,3})(?:\\s+(?:JR|SR|II|III|IV|Jr|Sr|2nd|3rd|4th)\\.?)?$`, 'u');
+const VANCOUVER_CAPS_ENTRY = new RegExp(`^((?:${PARTICLE_CAPS}\\s+)*\\p{Lu}[\\p{Lu}'’-]*\\p{Lu}(?:\\s+\\p{Lu}[\\p{Lu}'’-]*\\p{Lu}){0,2})\\s+(${VANCOUVER_INITIALS_SRC})(?:\\s+(?:JR|SR|II|III|IV|Jr|Sr|2nd|3rd|4th)\\.?)?$`, 'u');
 /** Separators between Vancouver entries ("and others" closes a list, it is not one). */
 const VANCOUVER_SEPARATOR = /\s*(?:,|;|&|\band\b(?!\s+others\b))\s*/;
 /** "et al", "et al.", "and others" closing a Vancouver entry without a comma before it. */
