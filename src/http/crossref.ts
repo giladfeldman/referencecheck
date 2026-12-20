@@ -342,8 +342,16 @@ const VANCOUVER_ENTRY = new RegExp(`^((?:${PARTICLE_ANY_CASE}\\s+)*\\p{Lu}[\\p{L
  */
 const PARTICLE_CAPS = `(?:${NAME_PARTICLES.map((w) => w.toUpperCase()).join('|')})`;
 const VANCOUVER_CAPS_ENTRY = new RegExp(`^((?:${PARTICLE_CAPS}\\s+)*\\p{Lu}[\\p{Lu}'’-]*\\p{Lu}(?:\\s+\\p{Lu}[\\p{Lu}'’-]*\\p{Lu}){0,2})\\s+(${VANCOUVER_INITIALS_SRC})(?:\\s+(?:JR|SR|II|III|IV|Jr|Sr|2nd|3rd|4th)\\.?)?$`, 'u');
+/**
+ * Words joining two author entries besides "&" and "and": the Spanish "y", German "und",
+ * Portuguese and Italian "e", lower case only, so the initials Y. and E. are never read as one
+ * (d-3b6eb7: "Lindenthal, J. J. y Tanner, J.", ref65 of 10.7334/psicothema2023.258, left the last
+ * author unread). One definition for the list splitters and the initials check.
+ */
+const OTHER_CONNECTOR_SRC = String.raw`(?<=\s)(?:und|y|e)(?=\s)`;
+const isConnector = (w: string) => /^(?:and|et)$/i.test(w) || /^(?:und|y|e)$/u.test(w);
 /** Separators between Vancouver entries ("and others" closes a list, it is not one). */
-const VANCOUVER_SEPARATOR = /\s*(?:,|;|&|\band\b(?!\s+others\b))\s*/;
+const VANCOUVER_SEPARATOR = new RegExp(String.raw`\s*(?:,|;|&|\band\b(?!\s+others\b)|${OTHER_CONNECTOR_SRC})\s*`, 'u');
 /** "et al", "et al.", "and others" closing a Vancouver entry without a comma before it. */
 const ENTRY_ET_AL = /^(.*?)\s+(?:et\.?\s*al\b|and\s+others\b)/i;
 
@@ -402,7 +410,7 @@ interface GivenFirstReading {
 }
 function givenFirstSurnames(section: string): GivenFirstReading {
   const out: GivenFirstReading = { names: [], withInitial: 0, runOn: new Set() };
-  const parts = section.split(/(\s*(?:,|;|&|\band\b)\s*)/u);
+  const parts = section.split(new RegExp(String.raw`(\s*(?:,|;|&|\band\b|${OTHER_CONNECTOR_SRC})\s*)`, 'u'));
   const pieces: string[] = [];
   const before: string[] = [];
   for (let k = 0; k < parts.length; k += 2) {
@@ -469,7 +477,7 @@ const APA_AUTHOR = new RegExp(`(?<![\\p{L}'’-])(${SURNAME})(?:\\s*,\\s*\\p{Lu}
  * "Mechanisms responsible for ...") has no surname to read (round 11: its first word was read
  * as a surname and rejected the right DOI).
  */
-const LEADING_SURNAME = new RegExp(`^(${SURNAME})(?=\\s*(?:[,.;&(]|\\band\\b|\\bet al\\b|$))`, 'u');
+const LEADING_SURNAME = new RegExp(`^(${SURNAME})(?=\\s*(?:[,.;&(]|\\band\\b|\\bet al\\b|$|${OTHER_CONNECTOR_SRC}))`, 'u');
 /** After a cut middle initial: more initials ("K. "), then a surname with its particles and words. */
 const GIVEN_FIRST_TAIL = new RegExp(`^(?:\\p{Lu}\\.\\s*)*(${SURNAME})`, 'u');
 
@@ -1210,7 +1218,7 @@ function sectionWords(section: string): SectionWord[] {
  *  written-out word ("Alex E. Parkevich. Diabetes") end the entry. */
 function sameEntry(words: readonly SectionWord[], i: number): boolean {
   const next = words[i + 1]?.word;
-  if (next === undefined || /^(?:and|et)$/i.test(next) || /^(?:and|et)$/i.test(words[i].word)) return false;
+  if (next === undefined || isConnector(next) || isConnector(words[i].word)) return false;
   const sep = words[i].after.trim();
   return sep === '' || (sep === '.' && IS_INITIAL.test(words[i].word)) || (sep === ',' && IS_INITIAL.test(next));
 }
@@ -1437,7 +1445,7 @@ function initialConflicts(words: readonly SectionWord[], titleAt: number, people
   // A written-out word after an entry runs it on ("J. Smith Jones", "Smith J Sleep"), unless it
   // is a name suffix or ends the entry: "and", or the "et" of "et al." ("Smith J et al.",
   // "J. Smith and K. Lee" were left unread, so a record by Karen Smith was accepted; d-4bf584).
-  const runsOn = (w: string) => written(w) && !NAME_SUFFIX.test(w) && !/^(?:and|et)$/iu.test(w);
+  const runsOn = (w: string) => written(w) && !NAME_SUFFIX.test(w) && !isConnector(w);
   const givenFirst = IS_INITIAL.test(words[0].word) && (words[0].after.includes('.') || (words.length > 1 && written(words[1].word)));
   const end = Math.min(titleAt, words.length);
   for (let at = 0; at < end; at++) {
@@ -1454,7 +1462,7 @@ function initialConflicts(words: readonly SectionWord[], titleAt: number, people
       // "al" is "et al." unless it is a record person's family name and no "et" comes before it
       // (Umut Al cited "Al, U."; v0.10.0 consult round 8).
       const etAl = (w: SectionWord, i: number) => /^al$/i.test(w.word) && ((at + i > 0 && /^et$/i.test(words[at + i - 1].word)) || !people.some((p) => foldForMatch(p.family) === 'al'));
-      if (run.some((w, i) => [...w.word].length < 2 || /^(?:and|et)$/i.test(w.word) || etAl(w, i) || (i > 0 && (IS_INITIAL.test(w.word) || (IS_INITIAL4.test(w.word) && written(run[i - 1].word))) && !particle(w.word)) || (givenFirst && !written(w.word)))) continue;
+      if (run.some((w, i) => [...w.word].length < 2 || isConnector(w.word) || etAl(w, i) || (i > 0 && (IS_INITIAL.test(w.word) || (IS_INITIAL4.test(w.word) && written(run[i - 1].word))) && !particle(w.word)) || (givenFirst && !written(w.word)))) continue;
       if (run.slice(0, -1).some((w) => w.after.trim() !== '')) continue;
       const surname = run.map((w) => w.word).join(' ');
       const matched = people.filter((p) => surnamesMatch(surname, p.family) === true);
