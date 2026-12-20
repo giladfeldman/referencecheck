@@ -86,7 +86,7 @@ const RETRACTION_CASES = [
 
   // --- pulled, title carries a marker ---------------------------------------
   { doi: '10.1016/S0140-6736(97)11096-0', retracted: true, type: 'retraction', note: 'Wakefield 1998; RETRACTED: prefix' },
-  { doi: '10.3892/ol.2018.7943', retracted: true, type: 'retraction', note: 'Spandidos [Retracted]; EMPTY updated-by' },
+  { doi: '10.3892/ol.2017.7467', retracted: true, type: 'retraction', note: 'Spandidos retracted work (its notice is 10.3892/ol.2018.7943)' },
   { doi: '10.1109/icaccs60874.2024.10717184', retracted: true, type: 'retraction', note: 'IEEE Retracted:; EMPTY updated-by' },
 
   // --- selection must use severity, never array position --------------------
@@ -106,6 +106,7 @@ const RETRACTION_CASES = [
   { doi: '10.1038/nature12373', retracted: false, note: 'healthy paper, no updated-by' },
   { doi: '10.57656/sc-2025-0013', retracted: false, note: 'a paper ABOUT retraction; healthy' },
   { doi: '10.1126/science.aac6638', retracted: false, note: 'the retraction NOTICE itself; carries update-to' },
+  { doi: '10.3892/ol.2018.7943', retracted: false, note: 'Spandidos "[Retracted] ..." NOTICE for 10.3892/ol.2017.7467; update-to names another work (0.11.0)' },
 ];
 
 /** A Crossref 404 means "not a Crossref work", which is not "not retracted". */
