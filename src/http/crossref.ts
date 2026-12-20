@@ -7,7 +7,8 @@ import axios, { AxiosRequestConfig, AxiosResponse } from 'axios';
 import { formatError } from '../util/formatError.js';
 import type { MetadataCredentials } from './credentials.js';
 import { DEFAULT_POLITE_EMAIL } from './credentials.js';
-import { cleanDoiInput, DOI_SHAPE, doiIdentityKey, foldForMatch, formatDateParts, parseDoi, withoutInvisibleInWord, matchLength } from '../util/normalize.js';
+import { cleanDoiInput, DOI_SHAPE, doiIdentityKey, foldForMatch, parseDoi, withoutInvisibleInWord, matchLength } from '../util/normalize.js';
+import { workPublicationDate } from '../util/workStamp.js';
 import { log } from '../util/log.js';
 import { closestYearGap, crossrefYears, referenceYears, YEAR_SRC } from '../util/years.js';
 import { noticeMismatch, recordIsNotice } from '../util/notices.js';
@@ -2007,7 +2008,7 @@ function toCrossrefResult(message: any, score: number): CrossrefResult {
     authors: (Array.isArray(message.author) ? message.author : undefined)?.map((a: any) =>
       a.family ? `${a.family}${a.given ? `, ${a.given}` : ''}` : ''
     ).filter(Boolean) || [],
-    publishedDate: formatDateParts(message.published?.['date-parts']?.[0]),
+    publishedDate: workPublicationDate(message),
     journal: message['container-title']?.[0] || message['short-container-title']?.[0],
     score,
     rawData: message,

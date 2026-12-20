@@ -20,6 +20,7 @@ import type { MetadataCredentials } from '../http/credentials.js';
 import { doiForLookup } from '../doi/shortDoi.js';
 import { DEFAULT_POLITE_EMAIL } from '../http/credentials.js';
 import { DOI_SHAPE, doiIdentityKey } from '../util/normalize.js';
+import { workPublicationDate } from '../util/workStamp.js';
 import { europePmcDoiQuery, europePmcUnreadHits, expect200, isCrossrefOwnMiss } from '../util/unavailable.js';
 
 /** Shortest text accepted as an abstract; shorter is usually a title echo or a stub. */
@@ -241,9 +242,9 @@ const SOURCE_FNS: Record<AbstractSource, SourceFn> = {
     const m = (d as { message?: any })?.message;
     if (!m || typeof m !== 'object' || Array.isArray(m)) throw new Error('crossref: unexpected response shape');
     if (!sameDoi(m.DOI, doi)) throw new Error(`crossref: record is for another DOI (${String(m.DOI).slice(0, 80)})`);
-    const year = m.issued?.['date-parts']?.[0]?.[0] ?? null;
+    const day = workPublicationDate(m);
     return { abstract: m.abstract ? cleanAbstractMarkup(String(m.abstract)) : null,
-      title: Array.isArray(m.title) ? m.title[0] ?? null : null, year: Number.isInteger(year) ? year : null };
+      title: Array.isArray(m.title) ? m.title[0] ?? null : null, year: day ? Number(day.slice(0, 4)) : null };
   },
   async openalex(doi, get, creds) {
     const email = creds?.openAlexEmail || creds?.crossrefEmail || DEFAULT_POLITE_EMAIL;

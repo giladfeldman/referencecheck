@@ -9,6 +9,20 @@ export function workDays(message: Record<string, any>): string[] {
 }
 
 /**
+ * The work's publication date, one rule for every reader (0.12.0, d-5214c7): Crossref's `issued`
+ * (the earlier of print and online), else `published`, `published-print`, `published-online`; the
+ * first readable one, as `YYYY[-MM[-DD]]`. Before, `CrossrefResult.publishedDate` read `published`
+ * only and the abstract lookup's year read `issued` only.
+ */
+export function workPublicationDate(message: Record<string, any>): string | undefined {
+  for (const f of ['issued', 'published', 'published-print', 'published-online'] as const) {
+    const d = formatDateParts(message?.[f]?.['date-parts']?.[0]);
+    if (d) return d;
+  }
+  return undefined;
+}
+
+/**
  * Is a notice day one of the work's own dates? The same day as a day-precise date, day 1 of a
  * month-only date, or January 1 of a year-only date: the rule the retraction check applies to
  * entries that name a notice of their own (d-1b1787); used for correction (replyDate) and

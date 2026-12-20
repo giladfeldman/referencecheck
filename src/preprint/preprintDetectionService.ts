@@ -90,7 +90,6 @@ export interface PreprintIssue {
     preprintServer?: string;
     preprintDate?: string;
     publishedDOI?: string;
-    publishedDate?: string;
     source?: string;
   };
 }

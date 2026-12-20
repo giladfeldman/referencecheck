@@ -887,7 +887,7 @@ interface PreprintIssue {
   description: string;
   location: string;
   suggestion?: string;
-  metadata?: { doi?; preprintServer?; preprintDate?; publishedDOI?; publishedDate?; source? };
+  metadata?: { doi?; preprintServer?; preprintDate?; publishedDOI?; source? }; // publishedDate removed in 0.12.0: it was never set (d-5214c7)
 }
 ```
 
