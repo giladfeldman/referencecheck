@@ -174,6 +174,10 @@ export const KNOWN_PREPRINT_URL_PATTERNS: ReadonlyArray<{ pattern: RegExp; serve
   { pattern: host(String.raw`techrxiv\.org`), server: 'TechRxiv' },
   { pattern: host(String.raw`authorea\.com`), server: 'Authorea' },
   { pattern: host(String.raw`cambridge\.org\/engage`), server: 'Cambridge Open Engage' },
+  // From the posted-content census (d-6daa91), each cited by a real reference: SAGE Advance, and
+  // PeerJ Preprints (only /preprints/: peerj.com also serves PeerJ's journals).
+  { pattern: host(String.raw`advance\.sagepub\.com`), server: 'Advance' },
+  { pattern: host(String.raw`peerj\.com\/preprints`), server: 'PeerJ Preprints' },
 ];
 
 export function detectKnownPreprintFromDoi(doi: string | null | undefined): string | null {

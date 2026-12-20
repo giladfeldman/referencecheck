@@ -45,7 +45,7 @@ export function isShortFormDoi(doi: string): boolean {
  * (the `version` rows of `DOI_REGISTRANTS`, src/doi/registrants.ts): bioRxiv/medRxiv/openRxiv
  * `...123v2`, Preprints.org `.v3`, Research Square `/v2`, ChemRxiv `/v2` `.v2` `-v2`, Cambridge
  * Open Engage `-v2`, Authorea `/v2`, TechRxiv `.v2` `/v3`, PsyArXiv and the other OSF servers
- * `osf.io/qyt2v_v2`, figshare `.v1`. Under any other registrant a version-like ending is part
+ * `osf.io/qyt2v_v2`, figshare `.v1`, PeerJ Preprints `...1097v2`. Under any other registrant a version-like ending is part
  * of the DOI: `10.5555/a.v1` and `10.5555/a.v2` are two works. Case-insensitive; the rest of
  * the DOI is returned as given.
  */

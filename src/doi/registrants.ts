@@ -109,6 +109,11 @@ export const DOI_REGISTRANTS: ReadonlyArray<DoiRegistrant> = [
   { prefix: /^10\.31224\//i, server: 'engrXiv' },
   { prefix: /^10\.31223\//i, server: 'EarthArXiv' },
   { prefix: /^10\.32942\//i, server: 'EcoEvoRxiv' },
+  // A Crossref census of posted-content hosts (2026-12-21, d-6daa91): SAGE's Advance (all 4,417
+  // works under 10.31124 are posted content) and PeerJ Preprints (only the peerj.preprints. suffix:
+  // 10.7287 also carries PeerJ's peer reviews and datasets). PeerJ writes a version as v1, v2.
+  { prefix: /^10\.31124\//i, server: 'Advance' },
+  { prefix: /^10\.7287\/peerj\.preprints\./i, server: 'PeerJ Preprints', version: /(?<=\d)v\d+$/i },
   // figshare items, and figshare-hosted items under a publisher prefix that say so
   // (10.1000/x.figshare.12345.v1); a figshare instance whose DOI does not say figshare
   // (10.25384/sage.c.12345.v1) is not matched: two versions listed twice is the safe error.
