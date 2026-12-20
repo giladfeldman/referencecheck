@@ -279,12 +279,14 @@ describe('decision 2: a replacement DOI that only discovery finds is taken only 
     expect(r.replacement.detail).toMatch(re);
   });
 
-  it('constructed (real seed): the Crossref title search fails -> no PubMed request, detail records it', async () => {
+  it('constructed (real seed): the Crossref title search fails -> PubMed is asked for the original alone (consult 2026-12-20), detail records the failure', async () => {
     serve({ ...seed, search: httpError(503) });
+    pubmed({ esearch: [] });
     const r = await mod.checkRetraction(SEED);
     expect(r.replacement.replacementDOI).toBeUndefined();
     expect(r.replacement.detail).toMatch(/crossref title search: server_error/);
-    expect(pubmedCalls()).toHaveLength(0);
+    expect(pubmedCalls()).toHaveLength(1);
+    expect(pubmedCalls()[0]).toContain(encodeURIComponent(`"${SEED}"[doi]`));
   });
 
   it('real RW 60623: the uncued note "see <link>/dgae847/7953127?redirectedFrom=fulltext" and the title search propose dgae847; PubMed RepublishedFrom confirms it', async () => {
@@ -367,7 +369,7 @@ describe('decision 2: a replacement DOI that only discovery finds is taken only 
     expect(pubmedCalls()).toHaveLength(2);
   });
 
-  it('real RW 55567 with its notes left out (constructed): the retitled replacement is no same-title work, so no candidate and no PubMed request', async () => {
+  it('real RW 55567 with its notes left out (constructed): the retitled replacement is no same-title work, so no candidate; PubMed is asked for the original alone', async () => {
     const O = '10.1093/infdis/jiae178';
     const T = 'Commentary: Mendelian Randomization for Causal Inference';
     const J = { 'container-title': ['The Journal of Infectious Diseases'], ISSN: ['0022-1899', '1537-6613'] };
@@ -382,12 +384,14 @@ describe('decision 2: a replacement DOI that only discovery finds is taken only 
         { DOI: '10.1093/ije/dyw327', title: ['Commentary: Mendelian randomization-inspired causal inference in the absence of genetic data'], 'container-title': ['International Journal of Epidemiology'], ISSN: ['0300-5771', '1464-3685'], issued: { 'date-parts': [[2016, 12, 26]] }, type: 'journal-article' },
       ],
     });
+    pubmed({ esearch: [] }); // PubMed holding none of it: an answer, so no detail
     const r = await mod.checkRetraction(O);
     expect(r.replacement.status).toBe('replaced');
     expect(r.replacement.replacementDOI).toBeUndefined();
     expect(r.replacement.detail).toBeUndefined();
     expect(searches()).toBe(1);
-    expect(pubmedCalls()).toHaveLength(0);
+    // Since consult 2026-12-20 the original alone is looked up (its record may name the replacement).
+    expect(pubmedCalls()).toHaveLength(1);
   });
 
   it('control, real RW 53169: the cued note "Replaced: .../10.1128/mbio.00175-24" names it; no search and no PubMed request', async () => {
@@ -425,5 +429,63 @@ describe('decision 2: a replacement DOI that only discovery finds is taken only 
     await mod.checkRetraction(SEED, { checkReplacement: false });
     expect(searches()).toBe(0);
     expect(pubmedCalls()).toHaveLength(0);
+  });
+});
+
+// ------------------------------------------------------------------ consult 2026-12-20 round 3
+describe('PubMed names the replacement on the original itself; a stale source is not dropped', () => {
+  // Real, read live 2026-12-20: Retraction Watch 73875. Crossref names the notice; Labs serves `{}`
+  // (stale); the replacement's title differs ("Effect of ..." for "The Effect of ..."), so the title
+  // search proposes nothing; PubMed's original (41911553) carries RetractedandRepublishedIn.
+  const ORIG = '10.7326/annals-25-03959';
+  const NOTICE = '10.7326/annals-26-03050';
+  const REPL = '10.7326/ANNALS-26-02144';
+  const rw = { DOI: NOTICE, type: 'retraction', label: 'Retraction', source: 'retraction-watch',
+    updated: { 'date-parts': [[2026, 10, 6]], 'date-time': '2026-10-06T00:00:00Z' }, 'record-id': '73875' };
+  const bodies = {
+    [ORIG]: { DOI: ORIG, type: 'journal-article', title: ['The Effect of Fluvoxamine and Metformin for Fatigue in Patients With Long COVID'],
+      'container-title': ['Annals of Internal Medicine'], ISSN: ['0003-4819', '1539-3704'], issued: { 'date-parts': [[2026, 5]] }, 'updated-by': [rw], relation: {} },
+    [NOTICE]: { DOI: NOTICE, type: 'journal-article', title: ['Notice of Retraction and Republication: The Effect of Fluvoxamine and Metformin for Fatigue in Patients With Long COVID: An Adaptive Randomized Trial'],
+      'container-title': ['Annals of Internal Medicine'], ISSN: ['0003-4819', '1539-3704'], issued: { 'date-parts': [[2026, 11]] },
+      'update-to': [{ ...rw, DOI: ORIG }], relation: {} },
+    ['labs:' + ORIG]: { DOI: ORIG, 'cr-labs-updates': {} },
+    search: [{ DOI: REPL.toLowerCase(), title: ['Effect of Fluvoxamine and Metformin for Fatigue in Patients With Long COVID'],
+      'container-title': ['Annals of Internal Medicine'], ISSN: ['0003-4819', '1539-3704'], issued: { 'date-parts': [[2026, 11]] }, type: 'journal-article' }],
+  };
+  const link = (type: string, doi: string, pmid: string) =>
+    `<CommentsCorrections RefType="${type}"><RefSource>Ann Intern Med. 2026 Nov;179(11):e2602144. doi: ${doi}.</RefSource><PMID Version="1">${pmid}</PMID></CommentsCorrections>`;
+
+  it('real RW 73875: the original\'s RetractedandRepublishedIn names the replacement (was: replaced, no DOI, no detail)', async () => {
+    serve(bodies);
+    pubmed({ esearch: ['41911553'], efetch: articleSet(article('41911553', '10.7326/ANNALS-25-03959', link('RetractedandRepublishedIn', REPL, '42832803'))) });
+    const r = await mod.checkRetraction(ORIG);
+    expect(r.replacement.status).toBe('replaced');
+    expect(r.replacement.replacementDOI?.toLowerCase()).toBe(REPL.toLowerCase());
+    expect(r.replacement.evidence).toContain('pubmed_reverse_link');
+  });
+
+  it('constructed (real 73875, PubMed holds nothing): no DOI, and detail keeps the stale Labs answer', async () => {
+    serve(bodies);
+    pubmed({ esearch: [] });
+    const r = await mod.checkRetraction(ORIG);
+    expect(r.replacement.status).toBe('replaced');
+    expect(r.replacement.replacementDOI).toBeUndefined();
+    expect(r.replacement.detail).toMatch(/crossref-labs holds no Retraction Watch record/);
+  });
+
+  it('constructed: the original\'s link names only the notice -> no replacement (the notice is never it)', async () => {
+    serve(bodies);
+    pubmed({ esearch: ['41911553'], efetch: articleSet(article('41911553', ORIG, link('RetractedandRepublishedIn', NOTICE, '42832813'))) });
+    const r = await mod.checkRetraction(ORIG);
+    expect(r.replacement.replacementDOI).toBeUndefined();
+  });
+
+  it('constructed: two different republished DOIs on the original -> none, detail says so', async () => {
+    serve(bodies);
+    pubmed({ esearch: ['41911553'], efetch: articleSet(article('41911553', ORIG,
+      link('RetractedandRepublishedIn', REPL, '42832803') + link('RepublishedIn', '10.7326/annals-26-09999', '42832899'))) });
+    const r = await mod.checkRetraction(ORIG);
+    expect(r.replacement.replacementDOI).toBeUndefined();
+    expect(r.replacement.detail).toMatch(/more than one/);
   });
 });

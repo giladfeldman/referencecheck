@@ -1478,9 +1478,10 @@ async function discoverReplacement(
       problems.push(`crossref title search: ${u?.reason ?? 'network'}`);
     }
   }
-  if (candidates.length === 0) return { problems };
-
-  // One PubMed search for the original and every candidate form.
+  // One PubMed search for the original and every candidate form; with no candidate, for the
+  // original alone, whose own record may name its republished version (real RW 73875:
+  // 10.7326/annals-25-03959 carries RetractedandRepublishedIn 10.7326/ANNALS-26-02144 while
+  // Labs is stale and the replacement's title differs; consult 2026-12-20).
   const terms = [ownDOI, ...candidates.flat()].filter(Boolean).slice(0, MAX_PUBMED_DOI_TERMS);
   const mail = encodeURIComponent(options.creds?.crossrefEmail || DEFAULT_POLITE_EMAIL);
   const common = `tool=referencecheck&email=${mail}`;
@@ -1535,6 +1536,21 @@ async function discoverReplacement(
   }
   if (confirmed.size === 1) return { doi: [...confirmed.values()][0], problems: [] };
   if (confirmed.size > 1) return { problems: [...problems, 'pubmed links the original to more than one candidate'] };
+  // No candidate confirmed: the original's own RepublishedIn link names the replacement (the same
+  // link that confirms a candidate), never the work or one of its notices.
+  if (originalRecord) {
+    const named = new Map<string, string>();
+    let pmidOnly = 0;
+    for (const l of originalRecord.links) {
+      if (!PUBMED_REPUBLISHED_IN.has(l.type)) continue;
+      const dois = l.dois.filter((d) => !sameDoiLoose(d, ownDOI) && !exclude.some((x) => sameDoiLoose(d, x)));
+      if (dois.length === 0 && l.dois.length === 0) pmidOnly++;
+      for (const d of dois) named.set(doiKey(d), d);
+    }
+    if (named.size === 1) return { doi: [...named.values()][0], problems: [] };
+    if (named.size > 1) return { problems: [...problems, 'pubmed links the original to more than one candidate'] };
+    if (pmidOnly > 0) problems.push('pubmed republished link names no DOI');
+  }
   // An answer: no PubMed link, so no candidate is confirmed (a lookup that failed is in `problems`).
   return { problems };
 }
@@ -1731,6 +1747,9 @@ async function findReplacement(
     }
     if (found.problems.length > 0) unresolvedNotes.push(...found.problems);
   }
+  // A source that failed or is stale is part of why no replacement DOI was established (RW 73875:
+  // Labs `{}` was dropped once the notice title showed the status; consult 2026-12-20).
+  if (!replacementDOI) unresolvedNotes.push(...failures.map((f) => f.detail ?? f.reason));
 
   if (evidence.length > 0) {
     return {

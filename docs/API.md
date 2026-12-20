@@ -669,10 +669,13 @@ interface RetractionSourceUnavailable {
   marker removed), in the same journal (an ISSN in common, else the same journal title), dated
   after the original, that is no notice and carries no marker; a single DOI the notes name without
   a cue ("see: <DOI>") is proposed too. A proposal is reported only when PubMed links it to the
-  original (`pubmed_reverse_link`; one esearch and one efetch request to NCBI E-utilities); a
+  original (`pubmed_reverse_link`; one esearch and one efetch request to NCBI E-utilities). PubMed
+  is asked for the original even with no proposal: its own RetractedandRepublishedIn / RepublishedIn
+  link naming one DOI that is neither the work nor a notice is the replacement. A
   same-title work alone is never taken (10.1210/endrev/bnaf034 has the title of the retracted
   10.1210/endrev/bnaf001 and is linked to it only as a comment). When none is established and a
-  lookup failed or a cued DOI did not resolve, `status` stays `replaced` and `detail` says why
+  lookup failed, a source was stale (Crossref Labs missing a Retraction Watch record Crossref
+  names) or a cued DOI did not resolve, `status` stays `replaced` and `detail` says why
   (`replacement DOI not established: pubmed esearch: timeout`). Several distinct `is-replaced-by` DOIs give no `replacementDOI`. `updated-by` `new_version` is deliberately not read as a replacement:
   F1000Research 10.12688/f1000research.8114 v1 lists v2 and v3 as new versions, and both were
   retracted too.

@@ -142,7 +142,10 @@ export const KNOWN_PREPRINT_URL_PATTERNS: ReadonlyArray<{ pattern: RegExp; serve
   // Measured 2026-12-19: ecsarxiv.org redirects to osf.io/preprints/ecsarxiv, frenxiv.org serves
   // Frenxiv itself, marxiv.org and arabixiv.org redirect to the server's Zenodo community. Not
   // listed, though OSF still names them: agrixiv.org and mediarxiv.org now serve unrelated sites,
-  // lawarxiv.org does not answer, mindrxiv.org is 404, indiarxiv.org shows only a robot check.
+  // lawarxiv.org does not answer, mindrxiv.org is 404. indiarxiv.org shows a robot check, but
+  // Crossref's own IndiaRxiv records point there (10.35543/indiarxiv14 -> indiarxiv.org/index.php/
+  // ops/preprint/view/14; read 2026-12-20, consult round 3).
+  { pattern: host(String.raw`indiarxiv\.org`), server: 'IndiaRxiv' },
   { pattern: host(String.raw`ecsarxiv\.org`), server: 'ECSarXiv' },
   { pattern: host(String.raw`frenxiv\.org`), server: 'Frenxiv' },
   { pattern: host(String.raw`marxiv\.org`), server: 'MarXiv' },

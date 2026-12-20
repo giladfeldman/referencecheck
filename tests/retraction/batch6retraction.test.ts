@@ -20,7 +20,11 @@ const httpError = (status?: number, code?: string) => {
 };
 jest.unstable_mockModule('axios', () => {
   const isAxiosError = (e: any) => !!e?.isAxiosError;
-  return { default: { get: axiosGetMock, head: jest.fn(), isAxiosError }, isAxiosError };
+  return { default: { get: (url: any, ...rest: any[]) =>
+      // PubMed is not under test here: it holds none of the DOIs (an answer, not a failure).
+      String(url).includes('eutils.ncbi.nlm.nih.gov')
+        ? Promise.resolve({ status: 200, data: { esearchresult: { count: '0', idlist: [] } } })
+        : axiosGetMock(url, ...rest), head: jest.fn(), isAxiosError }, isAxiosError };
 });
 jest.unstable_mockModule('../../src/http/crossref.js', () => ({ crossrefGet: crossrefGetMock }));
 const mod: any = await import('../../src/retraction/retractionChecker.js');
@@ -208,7 +212,7 @@ describe('d-695b1a: an empty Crossref Labs block is no answer when Crossref itse
       '10.1093/carcin/bgaf065': fixture('retraction/rr-notice-carcin.json'),
       'labs:10.1093/carcin/bgs140': fixture('retraction/labs-empty-carcin.json'),
     });
-    expect((await check('10.1093/carcin/bgs140')).replacement).toEqual({ status: 'replaced', evidence: ['title_marker', 'notice_title'] });
+    expect((await check('10.1093/carcin/bgs140')).replacement).toEqual({ status: 'replaced', evidence: ['title_marker', 'notice_title'], detail: 'replacement DOI not established: crossref-labs holds no Retraction Watch record; Crossref names one (record-id 71247)' });
   });
 });
 

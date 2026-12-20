@@ -10,7 +10,7 @@ original, and notice dates that are the paper's own date stamp are no longer rep
 15,664 real DOIs (identical verdicts to 0.10.0) and against the Retraction Watch dataset (25/25).
 
 ### Changed
-- **Preprint addresses are read as a link's host** (d-6668a6, d-e03228): `example.org/page?ref=arxiv.org` and `osf.io/preprints/osf-x` no longer name a preprint server. Constructed shapes; 22,364 real reference texts read identically before and after.
+- **Preprint addresses are read as a link's host** (d-6668a6, d-e03228): `example.org/page?ref=arxiv.org` and `osf.io/preprints/osf-x` no longer name a preprint server. Constructed shapes; 22,364 real reference texts read identically before and after. A link written with its scheme is still read after a word or a full stop, as deposited references glue it ("Retrieved fromhttps://papers.ssrn.com/…", 10.1111/mila.12226; "…effect.http://ssrn.com/…", 10.1111/pops.12093), and an address followed by more of a host name (`arxiv.org.example.org`) is no link.
 
 - **Posted content that is not a preprint is no longer flagged IS_PREPRINT** (d-7142ec). Crossref's
   "posted content" type also holds supplementary tables, blog posts, news and conference abstracts
@@ -25,7 +25,8 @@ original, and notice dates that are the paper's own date stamp are no longer rep
   named servers missing here: ECSarXiv (10.1149/osf.io/…), AgriXiv (10.31220), IndiaRxiv (10.35543),
   and the osf.io/preprints addresses of Law Archive, Accounting Research & Thought, CoP, NewAddictionsX
   and EcoEvoRxiv. Their preprints name no institution on Crossref, so the server was not named at all.
-  Own web addresses now read: ecsarxiv.org, frenxiv.org, marxiv.org, arabixiv.org (each probed). Not
+  Own web addresses now read: ecsarxiv.org, frenxiv.org, marxiv.org, arabixiv.org (each probed), and
+  indiarxiv.org (Crossref's IndiaRxiv records point there, e.g. 10.35543/indiarxiv14). Not
   read, though OSF still lists them: agrixiv.org and mediarxiv.org (now unrelated sites), lawarxiv.org
   (no answer), mindrxiv.org (404).
 
@@ -54,6 +55,13 @@ original, and notice dates that are the paper's own date stamp are no longer rep
   `unknown` with the new `unknownReason: 'source_incomplete'` (before: `not_recorded`). Consumer
   action: handle the new `RetractionReplacementUnknownReason` value (an exhaustive switch will not
   compile without it); render it as "replacement could not be checked".
+- **PubMed's record of the original names the replacement, and a stale source stays in `detail`**
+  (consult 2026-12-20). When no candidate was proposed, PubMed was never asked, so Retraction Watch
+  73875 (10.7326/annals-25-03959, Labs `{}`, replacement retitled) gave `replaced` with no DOI and no
+  reason. PubMed is now asked for the original alone, and its own RetractedandRepublishedIn /
+  RepublishedIn link (never one naming the work or a notice) gives the replacement, here
+  10.7326/ANNALS-26-02144. With no replacement DOI, a failed or stale source is now listed in
+  `detail`. Cost: one PubMed search on a replaced work with no DOI found. Consumer action: none.
 - **Replacement lookup reads every notice, and only notices about this work** (d-e79f6a, d-166980
   Sol 10/11/14). Every distinct notice DOI of a retraction-like `updated-by` entry is read (a
   "Retraction and replacement" notice that was not the linked one was missed); a notice whose

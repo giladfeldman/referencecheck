@@ -24,6 +24,8 @@ describe('preprint addresses are read as the link host', () => {
     // Constructed siblings: a year, or "www." glued to the text before it.
     ['(2019)https://arxiv.org/abs/1706.03762', 'arXiv'],
     ['Retrieved fromwww.ssrn.com/abstract=2160752', 'SSRN'],
+    // Real: Crossref's own record of 10.35543/indiarxiv14 points to this address (read 2026-12-20).
+    ['https://indiarxiv.org/index.php/ops/preprint/view/14', 'IndiaRxiv'],
   ])('%s -> %s', (text, server) => {
     expect(detectKnownPreprintFromText(text)).toBe(server);
   });

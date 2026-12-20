@@ -51,7 +51,11 @@ const httpError = (status?: number, code?: string, message = 'request failed') =
 
 jest.unstable_mockModule('axios', () => {
   const isAxiosError = (e: any) => !!e?.isAxiosError;
-  return { default: { get: axiosGetMock, isAxiosError }, isAxiosError };
+  return { default: { get: (url: any, ...rest: any[]) =>
+      // PubMed is not under test here: it holds none of the DOIs (an answer, not a failure).
+      String(url).includes('eutils.ncbi.nlm.nih.gov')
+        ? Promise.resolve({ status: 200, data: { esearchresult: { count: '0', idlist: [] } } })
+        : axiosGetMock(url, ...rest), isAxiosError }, isAxiosError };
 });
 
 jest.unstable_mockModule('../../src/http/crossref.js', () => ({

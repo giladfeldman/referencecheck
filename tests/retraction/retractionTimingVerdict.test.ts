@@ -38,7 +38,11 @@ const httpError = (status?: number, code?: string, message = 'request failed') =
 const axiosHeadMock: any = jest.fn(async () => ({ status: 301, headers: { location: 'https://doi.org/10.1234/abc12' } }));
 jest.unstable_mockModule('axios', () => {
   const isAxiosError = (e: any) => !!e?.isAxiosError;
-  return { default: { get: axiosGetMock, head: axiosHeadMock, isAxiosError }, isAxiosError };
+  return { default: { get: (url: any, ...rest: any[]) =>
+      // PubMed is not under test here: it holds none of the DOIs (an answer, not a failure).
+      String(url).includes('eutils.ncbi.nlm.nih.gov')
+        ? Promise.resolve({ status: 200, data: { esearchresult: { count: '0', idlist: [] } } })
+        : axiosGetMock(url, ...rest), head: axiosHeadMock, isAxiosError }, isAxiosError };
 });
 jest.unstable_mockModule('../../src/http/crossref.js', () => ({ crossrefGet: crossrefGetMock }));
 
@@ -516,7 +520,8 @@ describe('retracted-and-replaced is told apart only on recorded evidence', () =>
     });
     const r = await checkRetraction(CARCIN);
     expect(r.retractionType).toBe('retraction');
-    expect(r.replacement).toEqual({ status: 'replaced', evidence: ['title_marker', 'notice_title'] });
+    // Since consult 2026-12-20 a stale source stays in `detail` when no replacement DOI is found.
+    expect(r.replacement).toEqual({ status: 'replaced', evidence: ['title_marker', 'notice_title'], detail: 'replacement DOI not established: crossref-labs holds no Retraction Watch record; Crossref names one (record-id 71247)' });
   });
 
   it('a plain title: the notice title and the Retraction Watch reason say so; the notes give the replacement DOI', async () => {
@@ -593,6 +598,7 @@ describe('retracted-and-replaced is told apart only on recorded evidence', () =>
     expect((await checkRetraction(JAMA)).replacement).toEqual({
       status: 'replaced',
       evidence: ['crossref_is_replaced_by'],
+      detail: 'replacement DOI not established: crossref-labs holds no Retraction Watch record; Crossref names one (record-id 21358)',
     });
   });
 
@@ -774,7 +780,11 @@ describe('retracted-and-replaced is told apart only on recorded evidence', () =>
       '10.1093/carcin/bgaf065': httpError(429),
       ['labs:' + CARCIN]: httpError(503),
     });
-    expect((await checkRetraction(CARCIN)).replacement).toEqual({ status: 'replaced', evidence: ['title_marker'] });
+    // The failed lookups stay in `detail` (consult 2026-12-20).
+    expect((await checkRetraction(CARCIN)).replacement).toEqual({
+      status: 'replaced', evidence: ['title_marker'],
+      detail: 'replacement DOI not established: crossref 10.1093/carcin/bgaf065: rate_limited; crossref-labs: server_error',
+    });
   });
 
   it.each([['etract and Replace'], ['+Retract and Replace'], ['Retract and Replace'], ['retract and replace'], ['  Retract  and  Replace  ']])(
