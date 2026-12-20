@@ -70,6 +70,20 @@ function secondReading(name: ParsedName): Reading | null {
   return { surname: w[0], items: [w[1], ...name.initials] };
 }
 
+/**
+ * The four-initial reading of a mixed-case name ending in four capitals after a written-out word
+ * ("Gioia SMCL", "Kerr AAFS", "Kerr, AAFS"; 10.1016/j.atmosres.2010.08.016, d-514a9a). parseName
+ * does not read four capitals as initials, because they can be a surname in capitals ("Walter van
+ * BEEK", a real UQAM-style citation), so this is a further reading, scored like the second one.
+ */
+function fourInitialsReading(name: ParsedName): Reading | null {
+  const t = name.raw.trim().split(/[\s,]+/u).filter(Boolean);
+  if (t.length < 2) return null;
+  const last = t[t.length - 1];
+  if (!/^\p{Lu}{4}$/u.test(last) || !/\p{Ll}/u.test(t[t.length - 2])) return null;
+  return { surname: foldForMatch(t.slice(0, -1).join(' ')), items: [...foldForMatch(last)] };
+}
+
 function unknownReadings(name: ParsedName): Reading[] {
   const w = name.surname.split(' ').filter(Boolean);
   const out: Reading[] = [{ surname: w.join(' '), items: [] }];
@@ -195,12 +209,12 @@ function authorSimilarity(a: AuthorEntry, b: AuthorEntry): number {
   const first = score(readings(a.name), readings(b.name));
   const sure = a.name.order === 'unknown' || b.name.order === 'unknown' ? Math.min(first, 0.75) : first;
   if (sure >= 0.75) return sure;
-  // The other reading of a "Garcia Marquez G" name, at most 0.75 (its order is not shown).
-  const altA = secondReading(a.name);
-  const altB = secondReading(b.name);
-  if (!altA && !altB) return sure;
-  const ra = altA ? [...readings(a.name), altA] : readings(a.name);
-  const rb = altB ? [...readings(b.name), altB] : readings(b.name);
+  // The other reading of a "Garcia Marquez G" or "Gioia SMCL" name, at most 0.75 (its order is not shown).
+  const altA = [secondReading(a.name), fourInitialsReading(a.name)].filter((r): r is Reading => r !== null);
+  const altB = [secondReading(b.name), fourInitialsReading(b.name)].filter((r): r is Reading => r !== null);
+  if (altA.length === 0 && altB.length === 0) return sure;
+  const ra = [...readings(a.name), ...altA];
+  const rb = [...readings(b.name), ...altB];
   return Math.max(sure, Math.min(score(ra, rb), 0.75));
 }
 
