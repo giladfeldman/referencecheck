@@ -8,7 +8,7 @@ import type { MetadataCredentials } from '../http/credentials.js';
 import { referenceDoi, referenceDoiRejected } from '../doi/doiShape.js';
 import { doiForLookup, NO_DOI_READ } from '../doi/shortDoi.js';
 import { crossrefGet } from '../http/crossref.js';
-import { cleanDoiInput, compareNoticeDays, doiIdentityKey, noticeDay } from '../util/normalize.js';
+import { cleanDoiInput, compareNoticeDays, DOI_SHAPE, doiIdentityKey, noticeDay } from '../util/normalize.js';
 import { sameDoi } from '../abstract/index.js';
 import { classifyRequestError, isJsonObject, readRecords, relationDoi, type Unavailable, type UnavailableReason } from '../util/unavailable.js';
 import { log } from '../util/log.js';
@@ -131,7 +131,11 @@ async function checkForReplies(doi: string, creds?: MetadataCredentials): Promis
       // was paired with the earliest date, which could be another notice's; consult 2026-12-10,
       // v0.7.0 round 1). A stable sort: undated notices keep their order, after the dated ones.
       const first = notices
-        .map((u: any) => ({ doi: cleanDoiInput(u?.DOI) || undefined, day: day(u) }))
+        .map((u: any) => {
+          // A DOI field holding no DOI (a PMID, junk) names no notice (d-0d6bea); it still counts.
+          const c = cleanDoiInput(u?.DOI);
+          return { doi: c && DOI_SHAPE.test(c) ? c : undefined, day: day(u) };
+        })
         .sort((a: { day?: string }, b: { day?: string }) => compareNoticeDays(a.day, b.day))[0];
       const earliest = first?.day;
       issues.push({

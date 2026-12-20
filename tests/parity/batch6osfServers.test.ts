@@ -4,8 +4,14 @@
  * types each posted-content/preprint and names no institution, so the DOI is the only way to
  * name the server). Every address was probed the same day.
  */
-import { describe, it, expect } from '@jest/globals';
-import { detectKnownPreprintFromDoi, detectKnownPreprintFromText } from '../../src/index.js';
+import { describe, it, expect, jest } from '@jest/globals';
+
+// The detailed check reads a known-server preprint's Crossref record for its published version
+// (d-0d6bea); none is held here (404), so the server reading is all these tests exercise.
+jest.unstable_mockModule('../../src/http/crossref.js', () => ({
+  crossrefGet: async () => { throw Object.assign(new Error('nf'), { isAxiosError: true, response: { status: 404 } }); },
+}));
+const { detectKnownPreprintFromDoi, detectKnownPreprintFromText } = await import('../../src/index.js');
 
 describe('OSF servers registered under their own Crossref prefix', () => {
   it.each([

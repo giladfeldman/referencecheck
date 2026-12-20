@@ -840,10 +840,16 @@ full DOI, the one the decision was made on, and absent when a link or the text d
 servers (`DOI_REGISTRANTS` rows with a `server`: SSRN, PsyArXiv and the other Center for Open
 Science servers (OSF Preprints, SocArXiv, MetaArXiv, EdArXiv, …), bioRxiv/medRxiv, arXiv,
 Preprints.org, Research Square, ChemRxiv, Cambridge Open Engage, Authorea, TechRxiv, engrXiv,
-EarthArXiv, EcoEvoRxiv), which needs no request; otherwise Crossref: subtype `preprint`, or
+EarthArXiv, EcoEvoRxiv), which names the server with no request, then reads the preprint's
+Crossref record for the published version its `is-preprint-of` names (`metadata.publishedDOI`; a
+record Crossref does not hold leaves it out; a failed read leaves the finding with
+`complete: false`); otherwise Crossref: subtype `preprint`, or
 `posted-content` with no subtype, gives `IS_PREPRINT`, with the published version from
 `is-preprint-of` when deposited (other `posted-content` subtypes hold supplementary tables, blog
-posts and conference abstracts, and are not preprints); and a non-empty `has-preprint` relation gives `HAS_PREPRINT_VERSION`.
+posts and conference abstracts, and are not preprints); a record of another type (a Copernicus
+discussion paper is typed `journal-article`) whose `is-preprint-of` names another DOI gives
+`IS_PREPRINT` when that DOI's `has-preprint` names it back (one more request; a self-reference is
+nothing, and a published version that cannot be read leaves the answer undecided); and a non-empty `has-preprint` relation gives `HAS_PREPRINT_VERSION`.
 
 | Export | Returns |
 |---|---|

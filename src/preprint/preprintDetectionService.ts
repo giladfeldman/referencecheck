@@ -209,6 +209,56 @@ type StatusAnswer = { issue: PreprintIssue | null; answered: true; incomplete?: 
 const notAnswered = (reason: Unavailable['reason'], detail?: string): StatusAnswer =>
   ({ issue: null, answered: false, unavailable: { reason, detail } });
 
+/** The first relation entry declaring a DOI other than `self` (a self-reference names nothing). */
+// reason: Crossref relation records are untyped JSON; relationDoi type-checks each entry.
+function otherRelationDoi(records: readonly any[], self: string): string | undefined {
+  for (const r of records) {
+    const d = relationDoi([r]);
+    if (d && !sameDoi(d, self)) return d;
+  }
+  return undefined;
+}
+
+/**
+ * Does `target`'s Crossref record name `source` in has-preprint? true / false, or why it could
+ * not be read (a target Crossref does not hold is `false`: nothing names the source back).
+ */
+async function namesBack(target: string, source: string): Promise<boolean | Unavailable> {
+  try {
+    const response = await crossrefGet(`https://api.crossref.org/works/${encodeURIComponent(target)}`, { timeout: 5000 });
+    const data = response.data?.message;
+    if (!isJsonObject(data) || !sameDoi(data.DOI, target)) {
+      return { reason: 'malformed_response', detail: `Crossref gave no record of the published version ${target}` };
+    }
+    const relation = isJsonObject(data.relation) ? data.relation : {};
+    return readRecords(relation['has-preprint'], 'id').records.some((r: any) => sameDoi(relationDoi([r]), source));
+  } catch (error) {
+    const u = classifyRequestError(error, 'not_indexed') as Unavailable;
+    if (u.reason === 'not_indexed') return false;
+    return { reason: u.reason, detail: `published version ${target} could not be read${u.detail ? `: ${u.detail}` : ''}` };
+  }
+}
+
+/**
+ * The published version a known-server preprint's own Crossref record names (is-preprint-of,
+ * another DOI). `undefined` with no `unavailable`: Crossref holds no record or names none.
+ */
+async function publishedVersionOf(doi: string): Promise<{ published?: string; unavailable?: Unavailable }> {
+  try {
+    const response = await crossrefGet(`https://api.crossref.org/works/${encodeURIComponent(doi)}`, { timeout: 5000 });
+    const data = response.data?.message;
+    if (!isJsonObject(data) || !sameDoi(data.DOI, doi)) {
+      return { unavailable: { reason: 'malformed_response', detail: 'Crossref gave no record of this preprint, so its published version was not read' } };
+    }
+    const relation = isJsonObject(data.relation) ? data.relation : {};
+    return { published: otherRelationDoi(readRecords(relation['is-preprint-of'], 'id').records, doi) };
+  } catch (error) {
+    const u = classifyRequestError(error, 'not_indexed') as Unavailable;
+    if (u.reason === 'not_indexed') return {};
+    return { unavailable: { reason: u.reason, detail: `its published version was not read${u.detail ? `: ${u.detail}` : ''}` } };
+  }
+}
+
 /**
  * Ask Crossref whether a DOI is a preprint. `answered` is false when Crossref could not say:
  * the DOI is not indexed there (404: DataCite, OSF, Zenodo DOIs), the request failed, or the
@@ -281,6 +331,36 @@ async function checkPreprintStatus(doi: string): Promise<StatusAnswer> {
       } };
     }
 
+    // A record typed as a journal article that names ANOTHER DOI as its published version is a
+    // preprint when that version names it back (d-0d6bea, live Crossref 2026-12-20: of 200
+    // journal articles with is-preprint-of, 192 name themselves, 7 name another DOI, and all 7
+    // targets name the source in has-preprint: Copernicus discussion papers, SSRN papers). The
+    // target is read only in that case; a target that cannot be read leaves this undecided.
+    const published = otherRelationDoi(isPreprintOf.records, doi);
+    let undecided: Unavailable | undefined;
+    if (published) {
+      const back = await namesBack(published, doi);
+      if (back === true) {
+        return { answered: true,
+          ...(anyUnreadable ? { incomplete: { reason: 'malformed_response' as const, detail: 'Crossref relation has an unreadable entry' } } : {}),
+          issue: {
+          type: 'preprint-status',
+          severity: 'warning',
+          code: 'IS_PREPRINT',
+          description: 'This reference appears to be a preprint, not a peer-reviewed publication. If it was eventually published, it\'s best to cite the associated publication.',
+          location: doi,
+          suggestion: `A published version may be available: ${doiResolverLink(published)}`,
+          metadata: {
+            doi,
+            preprintServer: (Array.isArray(data.institution) ? data.institution[0]?.name : data.institution?.name) || undefined,
+            publishedDOI: published,
+            source: 'CrossRef',
+          },
+        } };
+      }
+      if (back !== false) undecided = back;
+    }
+
     // Check if this paper has a preprint version
     // An empty list is not a preprint (v0.3.0 review 3; the replies check had the same bug).
     if (hasPreprint.records.length > 0) {
@@ -288,8 +368,10 @@ async function checkPreprintStatus(doi: string): Promise<StatusAnswer> {
       // bare resolver is no address (round 11), a shortDOI link is (round 12).
       const preprintDOI = relationDoi(hasPreprint.records)
         ?? pickWebAddress(hasPreprint.records.map((r: any) => (typeof r?.id === 'string' ? r.id.trim() : '')));
+      const partial: Unavailable | undefined = undecided
+        ?? (anyUnreadable ? { reason: 'malformed_response', detail: 'Crossref relation has an unreadable entry' } : undefined);
       return { answered: true,
-        ...(anyUnreadable ? { incomplete: { reason: 'malformed_response' as const, detail: 'Crossref relation has an unreadable entry' } } : {}),
+        ...(partial ? { incomplete: partial } : {}),
         issue: {
         type: 'preprint-status',
         severity: 'info',
@@ -305,6 +387,7 @@ async function checkPreprintStatus(doi: string): Promise<StatusAnswer> {
       } };
     }
 
+    if (undecided) return { issue: null, answered: false, unavailable: undecided };
     // Every unreadable entry found above, not two of them (0.6.0 review round 6).
     if (anyUnreadable) return notAnswered('malformed_response', 'Crossref relation has an unreadable entry');
     return { answered: true, issue: null };
@@ -362,6 +445,16 @@ export async function checkReferenceForPreprintDetailed(written: ReferenceInput)
       source: 'heuristic',
     },
   }];
+  // A known-server preprint, with the published version its Crossref record names; a record
+  // that could not be read leaves the finding standing, marked incomplete.
+  const withPublished = async (found: PreprintIssue[], doi: string): Promise<PreprintReferenceResult> => {
+    const { published, unavailable } = await publishedVersionOf(doi);
+    if (published && found[0]) {
+      found[0].suggestion = `A published version may be available: ${doiResolverLink(published)}`;
+      found[0].metadata = { ...found[0].metadata, publishedDOI: published };
+    }
+    return unavailable ? { issues: found, complete: false, unavailable } : done(found);
+  };
   // A server read from a link or the citation text reports no DOI: the decision was not made
   // on one (v0.3.0 review 7: a Zenodo DOI was reported beside an arXiv link's verdict).
   const fromText = (readText: boolean): PreprintIssue[] | null => {
@@ -402,7 +495,9 @@ export async function checkReferenceForPreprintDetailed(written: ReferenceInput)
       // osf.io/preprints/lawarchive/4r3nf is Law Archive; consult 2026-12-20 round 6).
       const linkServer = server === 'OSF Preprints' ? fromText(true)?.[0]?.metadata?.preprintServer : undefined;
       const named = linkServer && OSF_PREPRINTS_DOI_SERVERS.has(linkServer) ? linkServer : server;
-      return done(heuristic(named, authorDoi, authorDoi));
+      // The preprint's own record names its published version (SSRN 10.2139/ssrn.4259790 ->
+      // 10.7554/eLife.90943; d-0d6bea: before, the record was never read).
+      return withPublished(heuristic(named, authorDoi, authorDoi), authorDoi);
     }
     const status = await checkPreprintStatus(authorDoi);
     if (status.answered) return fromStatus(status);
@@ -433,7 +528,7 @@ export async function checkReferenceForPreprintDetailed(written: ReferenceInput)
   if (unexpandedReasons.suggested_doi) {
     return { issues: server ? heuristic(server, suggestedDoi, suggestedDoi) : [], complete: false, unavailable: unexpandedReasons.suggested_doi };
   }
-  if (server) return done(heuristic(server, suggestedDoi, suggestedDoi));
+  if (server) return withPublished(heuristic(server, suggestedDoi, suggestedDoi), suggestedDoi);
   const status = await checkPreprintStatus(suggestedDoi);
   return status.answered ? fromStatus(status) : { issues: [], complete: false, unavailable: status.unavailable };
 }
