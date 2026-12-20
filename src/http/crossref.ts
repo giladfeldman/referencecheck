@@ -1006,14 +1006,14 @@ function versionMismatch(referenceText: string, item: any, authors: readonly str
 /** A preprint server or the word "preprint" in a reference (not OSF, which also holds data and materials). */
 const CITED_PREPRINT = /(?<![\p{L}])(?:pre-?prints?|\p{L}+rxiv|ssrn|research\s*square|authorea|qeios)(?![\p{L}])/iu;
 /** Words after a title that name no venue when a reference cites a preprint ("Available at ..."). */
-const NOT_VENUE_PREPRINT = new Set([...NOT_VENUE, 'available', 'online', 'retrieved', 'from', 'accessed', 'abs', 'org', 'com', 'https', 'http', 'www', 'abstract', 'version', 'print', 'prints', 'eprint', 'eprints']);
+const NOT_VENUE_PREPRINT = new Set([...NOT_VENUE, 'available', 'online', 'retrieved', 'from', 'accessed', 'abs', 'org', 'com', 'https', 'http', 'www', 'abstract', 'version', 'print', 'prints', 'eprint', 'eprints', 'page', 'pages']);
 /**
  * Folded: an old-style arXiv number ("hep-th/9711200" -> "hep th 9711200", "math.AG/0101001",
  * "cond-mat.stat-mech/0001001") and a two-word server name; neither is a venue (consult
  * 2026-12-20 round 7: the real reading-list entry "..., arXiv:hep-th/9711200" was silent).
  */
 const NOT_VENUE_PREPRINT_RUN =
-  /\b(?:(?:hep|astro|cond|gr|nucl|quant|math|nlin|physics|cs|q|stat|chao|solv|patt|adap|comp|alg|funct|dg|chem|atom|plasm|bayes|supr|mtrl|ao|acc|cmp)(?: [a-z]{1,6}){0,3} \d{7}|research square)\b/gu;
+  /\b(?:(?:hep|astro|cond|gr|nucl|quant|math|nlin|physics|cs|q|stat|chao|solv|patt|adap|comp|alg|funct|dg|chem|atom|plasm|bayes|supr|mtrl|ao|acc|cmp)(?: [a-z]{1,6}){0,3} \d{7}(?:v\d+)?|research square)\b/gu;
 
 /**
  * A journal (or other non-preprint) record found for a reference that cites a preprint and no

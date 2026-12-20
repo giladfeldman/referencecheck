@@ -96,3 +96,16 @@ describe('a journal before a seven-digit article number is still a venue', () =>
     expect(r.flags).toEqual([]);
   });
 });
+
+describe('round 8 (consult 2026-12-20): "page" and an arXiv version are no venue', () => {
+  const SCIBERT = {"DOI": "10.18653/v1/d19-1371", "type": "proceedings-article", "title": ["SciBERT: A Pretrained Language Model for Scientific Text"], "author": [{"family": "Beltagy", "given": "Iz"}, {"family": "Lo", "given": "Kyle"}, {"family": "Cohan", "given": "Arman"}], "published": {"date-parts": [[2019]]}, "container-title": ["Proceedings of the 2019 Conference on Empirical Methods in Natural Language Processing and the 9th International Joint Conference on Natural Language Processing (EMNLP-IJCNLP)"], "score": 90};
+  it('real (SwissText 2024 proceedings, p. 212): "arXiv e-prints, page arXiv:1903.10676" is flagged', async () => {
+    const r = await look("Iz Beltagy, Kyle Lo, and Arman Cohan. 2019. SciBERT: A Pretrained Language Model for Scientific Text. arXiv e-prints, page arXiv:1903.10676.", SCIBERT);
+    expect(r.doi?.toLowerCase()).toBe("10.18653/v1/d19-1371");
+    expect(r.flags).toHaveLength(1);
+  });
+  it('constructed: "arXiv preprint hep-th/9711200v3" is flagged', async () => {
+    const r = await look("J.M. Maldacena. The Large N Limit of Superconformal Field Theories and Supergravity. arXiv preprint hep-th/9711200v3 (1997).", {"DOI": "10.4310/atmp.1998.v2.n2.a1", "type": "journal-article", "title": ["The large $N$ limit of superconformal field theories and supergravity"], "author": [{"family": "Maldacena", "given": "Juan"}], "published": {"date-parts": [[1998]]}, "container-title": ["Advances in Theoretical and Mathematical Physics"], "score": 90});
+    expect(r.flags).toHaveLength(1);
+  });
+});
