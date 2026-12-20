@@ -168,53 +168,6 @@ describe('Expression of Concern Detection Service', () => {
       expect(Array.isArray(issues)).toBe(true);
     });
   });
-
-  describe('Issue Structure', () => {
-    it('should return properly structured issue objects', async () => {
-      const issues = [
-        {
-          type: 'expression-of-concern' as const,
-          severity: 'warning' as const,
-          code: 'EOC_DETECTED',
-          description: 'Expression of concern detected',
-          location: '10.1234/example.doi',
-          suggestion: 'Review the expression of concern',
-          metadata: {
-            doi: '10.1234/example.doi',
-            journalName: 'Example Journal',
-            dateIssued: '2023-01-15',
-            source: 'CrossRef',
-          },
-        },
-      ];
-
-      expect(issues[0]).toHaveProperty('type');
-      expect(issues[0]).toHaveProperty('severity');
-      expect(issues[0]).toHaveProperty('code');
-      expect(issues[0]).toHaveProperty('description');
-      expect(issues[0]).toHaveProperty('location');
-      expect(issues[0]).toHaveProperty('metadata');
-      expect(issues[0].type).toBe('expression-of-concern');
-      expect(issues[0].severity).toBe('warning');
-    });
-
-    it('should include metadata with source information', async () => {
-      const issue = {
-        type: 'expression-of-concern' as const,
-        severity: 'warning' as const,
-        code: 'EOC_PUBMED',
-        description: 'PubMed records expression of concern',
-        location: '12345678',
-        metadata: {
-          doi: '10.1234/example',
-          source: 'PubMed',
-          dateIssued: '2023',
-          journalName: 'Medical Journal',
-        },
-      };
-
-      expect(issue.metadata?.source).toBe('PubMed');
-      expect(issue.metadata?.doi).toBe('10.1234/example');
-    });
-  });
+  // The two 'Issue Structure' tests that asserted an object they built themselves were removed
+  // (d-d0bf23); the issue shape is asserted on real output in eocRecorded.test.ts.
 });

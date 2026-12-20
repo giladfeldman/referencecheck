@@ -45,7 +45,8 @@ describe('Crossref: the concern is read from updated-by', () => {
     expect(r.complete).toBe(true);
     expect(r.issues).toHaveLength(1);
     expect(r.issues[0]).toMatchObject({
-      code: 'EOC_DETECTED', severity: 'warning', location: '10.1016/j.lungcan.2003.10.006',
+      type: 'expression-of-concern', code: 'EOC_DETECTED', severity: 'warning', location: '10.1016/j.lungcan.2003.10.006',
+      description: 'This paper has an expression of concern from the journal',
       metadata: { doi: '10.1016/j.lungcan.2003.10.006', dateIssued: '2026-02-13', source: 'CrossRef' },
     });
     expect(r.issues[0].metadata?.journalName).toBeTruthy();
@@ -94,7 +95,7 @@ describe('Europe PMC: the concern is read from commentCorrectionList in a core, 
     const r = await checkReferenceForEOCDetailed(ref('10.1371/journal.pone.0061107'));
     const pm = r.issues.filter((i) => i.code === 'EOC_PUBMED');
     expect(pm).toHaveLength(1);
-    expect(pm[0]).toMatchObject({ location: '23593403', metadata: { doi: '10.1371/journal.pone.0061107', source: 'PubMed', journalName: 'PloS one' } });
+    expect(pm[0]).toMatchObject({ type: 'expression-of-concern', severity: 'warning', description: 'PubMed records an expression of concern for this paper', location: '23593403', metadata: { doi: '10.1371/journal.pone.0061107', source: 'PubMed', journalName: 'PloS one' } });
     expect(pm[0].metadata?.details).toBe('notice: MED 36630355');
     // The old field held the paper's year; the notice date is unknown here, so it is absent.
     expect(pm[0].metadata?.dateIssued).toBeUndefined();
