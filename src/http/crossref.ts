@@ -556,6 +556,11 @@ function readAuthors(referenceText: string): ReferenceAuthors {
   if (vancouver.surnames.length > 0 && vancouver.alternative === null) return { names: vancouver.surnames, uncertain: new Set() };
 
   const lastNames = [...authorSection.matchAll(APA_AUTHOR)].map((m) => m[1]);
+  // APA_AUTHOR's repeated ", I." takes the first letter of the next surname ("Smith, J., J|ones"),
+  // so an APA list lost every other author; the strict pairs add them back (d-1c228c). The loose
+  // reading stays: in a given-first list ("Hope A. Nakamura, Will D. Long") the word before each
+  // comma is a surname, and the labelled set's given-first verdicts rest on it.
+  for (const m of authorSection.matchAll(APA_PAIR)) if (!lastNames.includes(m[1])) lastNames.push(m[1]);
   const apaCount = lastNames.length;
   const givenFirst = givenFirstSurnames(authorSection);
   for (const s of givenFirst.names) if (!lastNames.includes(s)) lastNames.push(s);
