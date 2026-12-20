@@ -1208,8 +1208,9 @@ function doiCandidatesFromNotes(notes: unknown): Array<{ forms: string[]; cued: 
   let prevEnd = -1;
   let prevCued = false;
   // Registrant as in the shared DOI_SHAPE (3 to 9 digits, dotted subprefixes); Crossref still
-  // confirms each candidate.
-  for (const m of notes.matchAll(/\b10\.\d{3,9}(?:\.\d+)*\/[^\s"<>,;]+/g)) {
+  // confirms each candidate. A SICI DOI holds < > and ; ("...79:1<188::aid-cncr29>3.0.co;2-#"), so
+  // it is read whole first, up to its check character (0.12.0, d-a97dd9: it was cut at '<').
+  for (const m of notes.matchAll(/\b10\.\d{3,9}(?:\.\d+)*\/(?:[^\s"<>,;]*<[^\s"<>]+>[^\s"<>,;]*?co;2-[0-9a-z#]|[^\s"<>,;]+)/gi)) {
     const start = m.index ?? 0;
     // Trailing sentence punctuation is not part of the DOI ("Replaced by 10.1/x: corrected
     // analysis"; 0.11.0, Sonnet r3 6: before, only . ) ] were cut and the lookup 404ed).

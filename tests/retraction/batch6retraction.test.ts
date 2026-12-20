@@ -319,6 +319,20 @@ describe('d-166980: round-3 members', () => {
     expect(r.replacement.replacementDOI).toBe(expected);
   });
 
+  // d-a97dd9: a SICI DOI holds < > and ; (real Crossref DOI, found 2026-12-20 by a Crossref search;
+  // the note around it is constructed). The notes reader stopped at '<', so the candidate was cut.
+  const SICI = '10.1002/(sici)1097-0142(19970101)79:1<188::aid-cncr29>3.0.co;2-#';
+  it.each([
+    [`Replaced by ${SICI}`],
+    [`Replaced by https://doi.org/${SICI}.`],
+    [`Replaced by doi:${SICI}; see the notice`],
+  ])('d-a97dd9 (real SICI DOI, constructed note): %j names the whole SICI DOI', async (notes) => {
+    jamaWithLabs((rec) => { rec.reasons = ['etract and Replace']; rec.notes = notes; }, { [SICI]: workAt(SICI) });
+    const r = await check(JAMA);
+    expect(r.replacement.status).toBe('replaced');
+    expect(r.replacement.replacementDOI).toBe(SICI);
+  });
+
   it('Sol 16 (constructed): a full notes DOI that failed (429) is not replaced by its shorter form', async () => {
     jamaWithLabs((rec) => { rec.reasons = ['etract and Replace']; rec.notes = 'Replaced by 10.1111/a/123'; }, {
       '10.1111/a/123': httpError(429), '10.1111/a': workAt('10.1111/a'),
