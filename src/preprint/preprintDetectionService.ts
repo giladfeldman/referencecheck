@@ -24,6 +24,7 @@ import { referenceDoiCandidates, referenceDoiRejected } from '../doi/doiShape.js
  * "(https://doi.org/help)https://arxiv.org/..." (round 13: the arXiv link was cut with it).
  * Pinned in docs/relation-links.md.
  */
+const LINK_HEAD = 256;
 function dropRejectedLinks(word: string): string {
   // One pass. Only brackets in the text kept count: one opened before a cut link still ends a
   // later one (round 15: "((https://doi.org/help)https://doi.org/help)https://arxiv.org/..."), and
@@ -34,7 +35,10 @@ function dropRejectedLinks(word: string): string {
   while (i < word.length) {
     const scheme = /^https?:/iu.test(word.slice(i, i + 6));
     const mayStart = i === 0 || scheme || !/[A-Za-z0-9.%-]/u.test(word[i - 1]);
-    if (mayStart && parseDoi(word.slice(i)).elsewhere) {
+    // Whether a resolver link starts here is read from a bounded prefix by the same reader (its
+    // labels and host fit in far fewer characters), so a long word is not re-read whole at every
+    // delimiter (d-9bc42b: 32,000 characters of "/a" took 661 ms, growing four-fold per doubling).
+    if (mayStart && parseDoi(word.slice(i, i + LINK_HEAD)).link && parseDoi(word.slice(i)).elsewhere) {
       out += ' ';
       const end = closingBracket(word, i, open[open.length - 1]);
       if (end < 0) return out;
