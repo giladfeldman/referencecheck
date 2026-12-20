@@ -1610,6 +1610,9 @@ function oneLetterMatches(entries: readonly OneLetterEntry[], record: any): bool
 const LEAD_IN = String.raw`(?:[^()\[\].;\n]|\[[^\]\n]{1,10}\]){0,200}?(?:\b[Ss]ee\b|:)\s*`;
 const SUB_ENTRY_A = new RegExp(String.raw`^\s*(?:(?:\[\d{1,3}\]|\(\d{1,3}\)|\d{1,3}[.)]|\d{1,3}(?=\s))\s*)?(${LEAD_IN})?(?:\(\s*a\s*\)|a\))\s+(?=\p{Lu}|\p{N}|www\.|https?:|(?:van|von|de|del|der|den|di|du|da|la|le|ten|ter)\s+\p{Lu})`, 'u');
 
+/** A "see" lead-in with no (a) label after it, before a capital or a digit (see subEntries). */
+const SUB_ENTRY_UNLABELLED = new RegExp(String.raw`^\s*(?:(?:\[\d{1,3}\]|\(\d{1,3}\)|\d{1,3}[.)]|\d{1,3}(?=\s))\s*)?((?:[^()\[\].;\n]|\[[^\]\n]{1,10}\]){0,200}?\b[Ss]ee\b:?\s*)(?=\p{Lu}|\p{N})`, 'u');
+
 /**
  * The sub-entries of a grouped reference ("(a) Becke, A. D. ... 5648. (b) Lee, C. ..."), each
  * without its label, in order; null for a reference that is not grouped. Labels must run in
@@ -1618,8 +1621,12 @@ const SUB_ENTRY_A = new RegExp(String.raw`^\s*(?:(?:\[\d{1,3}\]|\(\d{1,3}\)|\d{1
  */
 export function subEntries(text: string): string[] | null {
   if (typeof text !== 'string') return null;
-  const open = SUB_ENTRY_A.exec(text);
+  // A group may omit its first label after a "see" lead-in: "For recent reviews, see: <citation>;
+  // (b) ..." (10.1039/C5OB00322A ref. 16; d-21251d). Then a (b) must follow.
+  const labelled = SUB_ENTRY_A.exec(text);
+  const open = labelled ?? SUB_ENTRY_UNLABELLED.exec(text);
   if (!open) return null;
+  const unlabelled = !labelled;
   const rest = text.slice(open[0].length);
   const out: string[] = [];
   let from = 0;
@@ -1632,7 +1639,7 @@ export function subEntries(text: string): string[] | null {
     re.lastIndex = from;
     const m = re.exec(rest);
     if (!m) {
-      if (out.length === 0 && open[1] !== undefined && !/\b[Ss]ee\b/u.test(open[1])) return null;
+      if (out.length === 0 && (unlabelled || (open[1] !== undefined && !/\b[Ss]ee\b/u.test(open[1])))) return null;
       break;
     }
     out.push(rest.slice(from, m.index + 1).replace(/[;,]$/u, '').trim());
