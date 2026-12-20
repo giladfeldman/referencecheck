@@ -1240,7 +1240,14 @@ type LookupFailure = {
 };
 type Lookup<T> = { ok: true; value: T } | LookupFailure;
 
-async function getWork(doi: string, creds?: MetadataCredentials): Promise<Lookup<any>> {
+async function getWork(written: string, creds?: MetadataCredentials): Promise<Lookup<any>> {
+  // A shortDOI (`10/abcd`) is no Crossref DOI: doi.org expands it first (0.12.0, d-990b6e).
+  let doi = written;
+  if (isShortFormDoi(written)) {
+    const e = await doiForLookup(written, creds);
+    if (e.unexpanded) return { ok: false, reason: 'lookup_failed', detail: `shortDOI ${written} not expanded: ${e.unexpanded.reason}` };
+    doi = e.doi;
+  }
   try {
     const res = await crossrefGet(
       `https://api.crossref.org/works/${encodeURIComponent(doi)}`,
@@ -1588,6 +1595,12 @@ async function findReplacement(
   if (Array.isArray(rel)) {
     const ids = new Map<string, string>();
     for (const r of rel) {
+      // An entry that is not a record with a string id (null, "x", {}, a doi entry with no id) is
+      // unreadable, not absent (0.12.0, d-e6bbd6: it read as not_recorded).
+      if (!isJsonObject(r) || typeof r.id !== 'string' || !r.id.trim()) {
+        failures.push({ ok: false, reason: 'malformed_response', detail: 'is-replaced-by: unreadable entry' });
+        continue;
+      }
       const id = typeof r?.id === 'string' ? cleanDoiInput(r.id) : '';
       // A doi.org link that leads elsewhere reads as no DOI (0.6.0 review round 5: it was the
       // replacement): unreadable, not absent.
@@ -1618,7 +1631,8 @@ async function findReplacement(
   const noticeDOIs = new Map<string, string>();
   for (const d of [noticeDOI, ...updatedBy.filter((u) => entryUpdateType(u) !== null).map((u) => u?.DOI)]) {
     const clean = typeof d === 'string' ? cleanDoiInput(d) : '';
-    if (clean && DOI_SHAPE.test(clean) && !sameDoiLoose(clean, ownDOI) && !noticeDOIs.has(doiKey(clean))) {
+    // A shortDOI notice is read too; getWork expands it (0.12.0, d-990b6e: it was skipped).
+    if (clean && (DOI_SHAPE.test(clean) || isShortFormDoi(clean)) && !sameDoiLoose(clean, ownDOI) && !noticeDOIs.has(doiKey(clean))) {
       noticeDOIs.set(doiKey(clean), clean);
     }
   }

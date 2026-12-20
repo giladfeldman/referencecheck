@@ -655,3 +655,32 @@ describe('d-1b1787: a date that is the work\'s own (issue stamp, publication dat
     expect((await check('10.1111/y', { checkReplacement: false })).retractionDate).toBe('2014-06-03');
   });
 });
+
+// ------------------------------------------------------------------ d-e6bbd6
+// Consult 2026-12-09 v0.5.0 round 3, Sol A (constructed shapes).
+describe('d-e6bbd6: replacement evidence is not lost to an unreadable sibling', () => {
+  const NOTICE_N = { DOI: '10.1111/n', title: ['Retraction: A study'], 'update-to': [{ DOI: '10.1111/r', type: 'retraction' }] };
+  const retracted = (more: any = {}) => ({
+    DOI: '10.1111/r', title: ['A study'],
+    'updated-by': [{ type: 'retraction', DOI: '10.1111/n', source: 'publisher', updated: { 'date-parts': [[2020, 1, 2]] } }],
+    ...more,
+  });
+  it('Labs [null, Retract and Replace]: replaced, by its readable record (fixed by d-39f164; control)', async () => {
+    serve({ '10.1111/n': NOTICE_N, '10.1111/r': retracted(), 'labs:10.1111/r': { DOI: '10.1111/r', 'cr-labs-updates': [null, { reasons: ['Retract and Replace'] }] } });
+    const r = await check('10.1111/r');
+    expect(r.replacement.status).toBe('replaced');
+    expect(r.replacement.evidence).toContain('retraction_watch_reason');
+  });
+  it.each([[[{}]], [[null]], [['x']], [[{ 'id-type': 'doi' }]]])(
+    'is-replaced-by %j with Labs {}: could not tell (unknown), never not_recorded', async (rel) => {
+      serve({ '10.1111/n': NOTICE_N, '10.1111/r': retracted({ relation: { 'is-replaced-by': rel } }), 'labs:10.1111/r': { DOI: '10.1111/r', 'cr-labs-updates': {} } });
+      const r = await check('10.1111/r');
+      expect(r.replacement.status).toBe('unknown');
+      expect(r.replacement.unknownReason).toBe('malformed_response');
+    });
+  it('control: is-replaced-by naming a URI (not a DOI) is no evidence and no failure', async () => {
+    serve({ '10.1111/n': NOTICE_N, '10.1111/r': retracted({ relation: { 'is-replaced-by': [{ 'id-type': 'uri', id: 'https://example.org/v2' }] } }), 'labs:10.1111/r': { DOI: '10.1111/r', 'cr-labs-updates': {} } });
+    const r = await check('10.1111/r');
+    expect(r.replacement.status).toBe('not_recorded');
+  });
+});
