@@ -126,7 +126,32 @@ const TEXT_SHAPES = {
 };
 
 // ------------------------------------------------------------------ the records
-const FIXTURE_FILES = fs.readdirSync(FIXTURES).filter((f) => f.endsWith('.json')).sort();
+// The frozen set's records, named one by one (d-90dbcd): a new fixture added for another test must
+// not change the labelled set. Add a file here only on purpose, with the count pins in labelled.test.ts.
+const FIXTURE_FILES = [
+  'about-retraction-not-retracted.json',
+  'corrected.json',
+  'cshl-journal-article.json',
+  'eoc-publisher.json',
+  'eoc-two-sources.json',
+  'has-reply.json',
+  'is-reply-to.json',
+  'multi-retraction-dates.json',
+  'multi-update-severity.json',
+  'not-retracted.json',
+  'preprint-biorxiv.json',
+  'removed-elsevier.json',
+  'retracted-bracketed.json',
+  'retracted-caps-title.json',
+  'retracted-plain-title-2.json',
+  'retracted-plain-title.json',
+  'retracted-title-case.json',
+  'retraction-notice.json',
+  'withdrawn-cochrane.json',
+  'withdrawn-preprint.json',
+  'withdrawn-with-erratum.json',
+];
+for (const f of FIXTURE_FILES) if (!fs.existsSync(path.join(FIXTURES, f))) throw new Error(`labelled set: fixture missing: ${f}`);
 const WORKS = FIXTURE_FILES
   .map((f) => ({ file: f, w: work(load(f)) }))
   .filter(({ w }) => w.authors.length > 0 && w.year && w.title && w.title.toUpperCase() !== 'WITHDRAWN');
