@@ -106,8 +106,8 @@ original, and notice dates that are the paper's own date stamp are no longer rep
   not flagged. A journal named in the title's own sentence counts as the venue
   ("Higher spin black holes, JHEP 05 (2011) 022 [arXiv:1103.4304]", references 4-5 of
   10.1007/JHEP12(2013)027, were flagged), while an old-style arXiv number ("arXiv:hep-th/9711200"),
-  "arXiv e-prints" (with "page", SwissText 2024's "arXiv e-prints, page arXiv:1903.10676") and
-  "Research Square" are no venue; the 4,027 pairs still give exactly the 3. Consumer action: show the flag to the author as "you cite the preprint; this DOI is the
+  "arXiv e-prints" (with "page", SwissText 2024's "arXiv e-prints, page arXiv:1903.10676"; or
+  BibTeX labels "Article", "art.", "eid") and "Research Square" are no venue; the 4,027 pairs still give exactly the 3. Consumer action: show the flag to the author as "you cite the preprint; this DOI is the
   published version". `status` and `result` are unchanged.
 
 - **A title that is only "Retracted" or "Withdrawn" is a marker** (owner decision 2026-12-19). Real

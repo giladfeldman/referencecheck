@@ -1006,7 +1006,9 @@ function versionMismatch(referenceText: string, item: any, authors: readonly str
 /** A preprint server or the word "preprint" in a reference (not OSF, which also holds data and materials). */
 const CITED_PREPRINT = /(?<![\p{L}])(?:pre-?prints?|\p{L}+rxiv|ssrn|research\s*square|authorea|qeios)(?![\p{L}])/iu;
 /** Words after a title that name no venue when a reference cites a preprint ("Available at ..."). */
-const NOT_VENUE_PREPRINT = new Set([...NOT_VENUE, 'available', 'online', 'retrieved', 'from', 'accessed', 'abs', 'org', 'com', 'https', 'http', 'www', 'abstract', 'version', 'print', 'prints', 'eprint', 'eprints', 'page', 'pages']);
+const NOT_VENUE_PREPRINT = new Set([...NOT_VENUE, 'available', 'online', 'retrieved', 'from', 'accessed', 'abs', 'org', 'com', 'https', 'http', 'www', 'abstract', 'version', 'print', 'prints', 'eprint', 'eprints', 'page', 'pages',
+  // Field labels of BibTeX-style output ("arXiv e-prints, Article arXiv:...", "art.", "eid").
+  'article', 'art', 'eid', 'number', 'num', 'identifier']);
 /**
  * Folded: an old-style arXiv number ("hep-th/9711200" -> "hep th 9711200", "math.AG/0101001",
  * "cond-mat.stat-mech/0001001") and a two-word server name; neither is a venue (consult

@@ -109,3 +109,17 @@ describe('round 8 (consult 2026-12-20): "page" and an arXiv version are no venue
     expect(r.flags).toHaveLength(1);
   });
 });
+
+describe('round 9 (consult 2026-12-20): bibliographic field labels are no venue', () => {
+  // The written form is real (a BibTeX "arXiv e-prints, Article arXiv:1903.01342" entry), but its
+  // DOI 10.4230/LIPIcs.ICALP.2019.93 is DataCite's, which a Crossref search never returns; so
+  // constructed with the SciBERT record.
+  const SCIBERT = {"DOI": "10.18653/v1/d19-1371", "type": "proceedings-article", "title": ["SciBERT: A Pretrained Language Model for Scientific Text"], "author": [{"family": "Beltagy", "given": "Iz"}, {"family": "Lo", "given": "Kyle"}, {"family": "Cohan", "given": "Arman"}], "published": {"date-parts": [[2019]]}, "container-title": ["Proceedings of the 2019 Conference on Empirical Methods in Natural Language Processing and the 9th International Joint Conference on Natural Language Processing (EMNLP-IJCNLP)"], "score": 90};
+  it.each([
+    ["Iz Beltagy, Kyle Lo, and Arman Cohan. 2019. SciBERT: A Pretrained Language Model for Scientific Text. arXiv e-prints, Article arXiv:1903.10676 (Mar 2019), arXiv:1903.10676 pages."],
+    ["Iz Beltagy, Kyle Lo, and Arman Cohan. 2019. SciBERT: A Pretrained Language Model for Scientific Text. arXiv e-prints, art. arXiv:1903.10676, eid arXiv:1903.10676."],
+  ])('constructed: %s is flagged', async (text) => {
+    const r = await look(text, SCIBERT);
+    expect(r.flags).toHaveLength(1);
+  });
+});
