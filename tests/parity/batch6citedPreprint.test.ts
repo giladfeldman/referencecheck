@@ -72,3 +72,27 @@ describe('controls: no flag', () => {
     expect(r.flags).toHaveLength(1);
   });
 });
+
+describe('old-style arXiv numbers and two-word server names are no venue (consult 2026-12-20 round 7)', () => {
+  const MALDACENA = {"DOI": "10.4310/atmp.1998.v2.n2.a1", "type": "journal-article", "title": ["The large $N$ limit of superconformal field theories and supergravity"], "author": [{"family": "Maldacena", "given": "Juan"}], "published": {"date-parts": [[1998]]}, "container-title": ["Advances in Theoretical and Mathematical Physics"], "score": 90};
+  it("real (a physics course reading list): \"..., arXiv:hep-th/9711200\" matched to 10.4310/ATMP.1998.v2.n2.a1 is flagged", async () => {
+    const r = await look("J.M. Maldacena, The Large N Limit of Superconformal Field Theories and Supergravity, arXiv:hep-th/9711200", MALDACENA);
+    expect(r.doi?.toLowerCase()).toBe("10.4310/atmp.1998.v2.n2.a1");
+    expect(r.flags).toHaveLength(1);
+  });
+  it.each([
+    ["J.M. Maldacena. The Large N Limit of Superconformal Field Theories and Supergravity. arXiv preprint hep-th/9711200 (1997)."],
+    ["Maldacena, J. 1997, The Large N Limit of Superconformal Field Theories and Supergravity, arXiv e-prints, arXiv:hep-th/9711200"],
+    ["Maldacena, J. The Large N Limit of Superconformal Field Theories and Supergravity. Preprint at Research Square (1997)."],
+  ])("constructed: %s is flagged", async (text) => {
+    const r = await look(text, MALDACENA);
+    expect(r.flags).toHaveLength(1);
+  });
+});
+
+describe('a journal before a seven-digit article number is still a venue', () => {
+  it('constructed control: "..., Physical Review Letters 1234567, arXiv:hep-th/9711200" is not flagged', async () => {
+    const r = await look("Maldacena, J. The Large N Limit of Superconformal Field Theories and Supergravity. Physical Review Letters 1234567 (1998). arXiv:hep-th/9711200", {"DOI": "10.4310/atmp.1998.v2.n2.a1", "type": "journal-article", "title": ["The large $N$ limit of superconformal field theories and supergravity"], "author": [{"family": "Maldacena", "given": "Juan"}], "published": {"date-parts": [[1998]]}, "container-title": ["Advances in Theoretical and Mathematical Physics"], "score": 90});
+    expect(r.flags).toEqual([]);
+  });
+});
