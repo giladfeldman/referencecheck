@@ -17,6 +17,13 @@ describe('preprint addresses are read as the link host', () => {
     // Real written forms the first v0.11.0 draft missed (link glued after ")" or ":").
     ['(https://doi.org/help)https://arxiv.org/abs/1706.03762', 'arXiv'],
     ['Available:https://arxiv.org/abs/1706.03762', 'arXiv'],
+    // Real deposited references (consult 2026-12-20 round 2, Sol): a link glued after a word or a
+    // full stop. 10.1111/mila.12226 ref e_1_2_9_85_1 and 10.1111/pops.12093 ref e_1_2_8_7_1.
+    ['Tobia K. P. Newman G. E. &Knobe J. (2017). Water is and is not H2O. Unpublished manuscript. Yale University. Retrieved fromhttps://papers.ssrn.com/sol3/papers.cfm?abstract_id=2933100', 'SSRN'],
+    ['Eriksson K. &Funcke A.(2012).Humble self‐enhancement: Religiosity and the better‐than‐average effect.http://ssrn.com/abstract=2160752', 'SSRN'],
+    // Constructed siblings: a year, or "www." glued to the text before it.
+    ['(2019)https://arxiv.org/abs/1706.03762', 'arXiv'],
+    ['Retrieved fromwww.ssrn.com/abstract=2160752', 'SSRN'],
   ])('%s -> %s', (text, server) => {
     expect(detectKnownPreprintFromText(text)).toBe(server);
   });
@@ -26,6 +33,9 @@ describe('preprint addresses are read as the link host', () => {
     ['https://notarxiv.org/abs/1'],
     ['https://example.org/go/arxiv.org/abs/1'],
     ['https://example.org/?u=https://arxiv.org'],
+    ['https://example.org/go/https://arxiv.org/abs/1'],
+    ['https://example.org/?u=www.arxiv.org'],
+    ['https://notwww.arxiv.org.example.org/abs/1'],
   ])('constructed: %s is no preprint link', (text) => {
     expect(detectKnownPreprintFromText(text)).toBeNull();
   });

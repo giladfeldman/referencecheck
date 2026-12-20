@@ -17,8 +17,8 @@ original, and notice dates that are the paper's own date stamp are no longer rep
   (subtype other/blog: 16 of 60 sampled records). Now only subtype `preprint`, or posted content with no
   subtype, is a preprint. Real case: the AACR supplementary table 10.1158/0008-5472.22364627 was
   reported as a preprint. And a preprint record that names no institution (28 of 44 sampled) no longer
-  says `preprintServer: 'Unknown'`: the DOI's registrant names the server, and with neither the field is
-  left out (Beilstein Archives 10.3762/bxiv.2025.33.v1). Consumer action: treat a missing
+  says `preprintServer: 'Unknown'`: the field is left out (Beilstein Archives 10.3762/bxiv.2025.33.v1;
+  a DOI on a known server's prefix is named by its registrant before Crossref is asked). Consumer action: treat a missing
   `preprintServer` as "server not named", never print "Unknown".
 
 - **More OSF preprint servers are recognised** (d-e503ee). OSF's own provider list (read 2026-12-19)

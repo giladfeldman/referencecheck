@@ -110,10 +110,18 @@ export interface PreprintIssue {
  * and "osf.io/preprints/osf-x" are no preprint links; v0.11.0, d-6668a6, d-e03228).
  */
 function host(address: string): RegExp {
-  // Not after a letter, digit or a character that continues a link ("=", "/", "?", "&", ".", …):
-  // any other character may end the text before it, including ")" and ":" ("…help)https://arxiv.org",
-  // "Available:https://arxiv.org"; a v0.11.0 draft accepted only space and opening brackets).
-  return new RegExp(String.raw`(?<![\p{L}\p{N}_.\-\/=?&%#@~+])(?:https?:\/\/)?(?:[\w-]+\.)*` + address + String.raw`(?![\w-])`, 'iu');
+  // A bare address: not after a letter, digit or a character that continues a link ("=", "/", "?",
+  // "&", ".", …); any other character may end the text before it, including ")" and ":"
+  // ("…help)https://arxiv.org", "Available:https://arxiv.org"; a v0.11.0 draft accepted only space
+  // and opening brackets). A link written with its scheme may follow a word or a full stop too, as
+  // deposited references glue them ("Retrieved fromhttps://papers.ssrn.com/…" in 10.1111/mila.12226,
+  // "…effect.http://ssrn.com/…" in 10.1111/pops.12093; consult 2026-12-20), but not a character that
+  // puts it inside another link ("?u=https://arxiv.org"). And not followed by more of a host name
+  // ("arxiv.org.example.org").
+  return new RegExp(
+    String.raw`(?:(?<![\/=?&%#@~+])https?:\/\/|(?<![\p{L}\p{N}_.\-\/=?&%#@~+]))(?:[\w-]+\.)*` + address + String.raw`(?![\w-]|\.[\p{L}\p{N}])`,
+    'iu',
+  );
 }
 
 export const KNOWN_PREPRINT_URL_PATTERNS: ReadonlyArray<{ pattern: RegExp; server: string }> = [
@@ -246,10 +254,11 @@ async function checkPreprintStatus(doi: string): Promise<StatusAnswer> {
           doi,
           // Crossref serves `institution` as an array ([{ name: 'bioRxiv' }]); reading it
           // as an object gave 'Unknown' for every preprint before 0.3.0. Many preprint records
-          // name no institution (28 of 44 sampled 2026-12-19, e.g. OSF 10.31219/osf.io/svhqt):
-          // the DOI's registrant names the server then, and with neither the field is left out.
+          // name no institution (28 of 44 sampled 2026-12-19, e.g. Beilstein Archives
+          // 10.3762/bxiv.2025.33.v1): the field is left out then, never 'Unknown'. A DOI on a known
+          // server's prefix never reaches this record read (the registrant names it first).
           preprintServer:
-            (Array.isArray(data.institution) ? data.institution[0]?.name : data.institution?.name) || detectKnownPreprintFromDoi(doi) || undefined,
+            (Array.isArray(data.institution) ? data.institution[0]?.name : data.institution?.name) || undefined,
           preprintDate: formatDateParts(data.posted?.['date-parts']?.[0]),
           publishedDOI: publishedVersion || undefined,
           source: 'CrossRef',
