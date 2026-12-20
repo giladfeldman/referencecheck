@@ -120,6 +120,7 @@ export function journalNameRejected(name: string): boolean {
     /^(study|figure|table|note|see|cf|e\.g|i\.e)/i,  // Common document elements
     /^[Ss][Tt][Uu][Dd][Ii][Ee][Ss]\b(?!\s+(?:in|on|of)\s+(?:the\s+)?\p{Lu})/u,  // "Studies show", not "Studies in (the) Romanticism"
     /^(r package|package version|computer software|retrieved from)/i,  // Software references
+    /^(?:e-?issn|p-?issn|issn|published by|available (?:at|from|online)|doi:|https?:|www\.)/i,  // A label or identifier in the source slot (d-e80e93)
     /^(registered report|stage \d+|manuscript template)/i,  // Report types
     /^(guide to|commentary on|replication of|revisiting)/i,  // Commentary/guide titles
     /^(choice|spending|preference|effort|gain|windfall)/i,  // Common research terms
@@ -351,7 +352,9 @@ export async function extractJournalMetadata(reference: ReferenceInput, useOpenA
     // Or: "Author (Year). Title. Journal Name, Volume, Pages"
     if (!metadata.journal) {
       // The 0.2.x year anchor, kept as it was (2026-11-19); the year sets are read by referenceYears in src/util/years.ts.
-      const yearMatch = rawText.match(/\((\d{4}[a-z]?)\)/);
+      // An APA full date counts as the year too ("(2020, May 12)", "(2017, July 12-15)"; d-e80e93:
+      // the UW-Whitewater APA guide's Wired example read the author named in the title instead).
+      const yearMatch = rawText.match(/\((\d{4}[a-z]?)(?:,\s*\p{L}[\p{L}/.]{2,20}(?:\s+\d{1,2}(?:[-\u2013]\d{1,2})?)?)?\)/u);
 
       if (yearMatch && yearMatch.index !== undefined) {
         // Find the title (usually ends with a period after the year)
@@ -397,7 +400,9 @@ export async function extractJournalMetadata(reference: ReferenceInput, useOpenA
         } else {
           // No volume pattern found - try to extract journal from text after title
           // Look for capitalized words that might be a journal name
-          const sentences = afterYear.split(/\.\s+/);
+          // The text after the year opens with the full stop that ends the date: the title is the
+          // first sentence after it and the source the second (d-e80e93: the title was read).
+          const sentences = afterYear.replace(/^[\s.]+/, '').split(/\.\s+/);
           if (sentences.length >= 2) {
             // Second sentence might be journal name
             const journalCandidate = sentences[1]
