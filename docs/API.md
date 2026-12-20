@@ -282,7 +282,11 @@ or a colon, such as `For selected reviews, see: (a)`, `See, for example: (a)` or
 precede a label, one without `see` only when `(b)` follows; a bracketed note such as
 `[PubMed: 21305626]` may stand between labels; a label may hold spaces, `( j)`), is returned in `otherSubEntries`, not looked up. A later sub-entry may be
 another work (`(a) Becke ...; (b) Lee ...`) or a notice about the first (`(b) Erratum ...`): look
-each up on its own to check it (0.9.0).
+each up on its own to check it (0.9.0). Two shapes without an `(a)` are groups too (0.12.0): a
+`see` lead-in followed directly by the first work, when `(b)` follows (`For recent reviews, see:
+<work>; (b) <work>`), and works under one number with no labels, each ending with its year in
+brackets and a semicolon, the next opening with initials (`A. deRujula, ..., Nucl. Phys. B35, 365
+(1971); M. Gorchtein, ...`); works joined by prose are not split.
 
 A `not_comparable` check does not reject; the returned result carries all three checks.
 Theses, dissertations, unpublished manuscripts, personal communications, and works "in

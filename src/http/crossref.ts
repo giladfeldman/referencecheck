@@ -1625,7 +1625,7 @@ export function subEntries(text: string): string[] | null {
   // (b) ..." (10.1039/C5OB00322A ref. 16; d-21251d). Then a (b) must follow.
   const labelled = SUB_ENTRY_A.exec(text);
   const open = labelled ?? SUB_ENTRY_UNLABELLED.exec(text);
-  if (!open) return null;
+  if (!open) return unletteredEntries(text);
   const unlabelled = !labelled;
   const rest = text.slice(open[0].length);
   const out: string[] = [];
@@ -1647,6 +1647,20 @@ export function subEntries(text: string): string[] | null {
   }
   out.push(rest.slice(from).trim());
   return out;
+}
+
+/**
+ * Works under one number with no labels, as physics lists write them: each ends with its year in
+ * brackets and a semicolon, and the next opens with initials ("A. deRujula, ..., Nucl. Phys. B35, 365
+ * (1971); M. Gorchtein, ...", arXiv:0802.2266 ref. 2; d-209987, consult v0.9.0 round 9). Every work
+ * has a bracketed year; works joined by prose ("(2003) and I.B. Khriplovich") are not split.
+ */
+const UNLETTERED_SPLIT = /(?<=\(\d{4}[a-z]?\));\s+(?=(?:\p{Lu}\.(?:-?\p{Lu}\.)*\s*)+\p{L})/gu;
+const LIST_LABEL = /^\s*(?:\[\d{1,3}\]|\(\d{1,3}\)|\d{1,3}[.)]|\d{1,3}(?=\s))\s*/u;
+function unletteredEntries(text: string): string[] | null {
+  const parts = text.replace(LIST_LABEL, '').split(UNLETTERED_SPLIT).map((p) => p.trim());
+  if (parts.length < 2 || !parts.every((p) => /\(\d{4}[a-z]?\)/u.test(p))) return null;
+  return parts;
 }
 
 /** The first sub-entry of a grouped reference, without its label; any other reference as it is. */
