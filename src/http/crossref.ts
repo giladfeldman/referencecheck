@@ -13,7 +13,7 @@ import { closestYearGap, crossrefYears, referenceYears, YEAR_SRC } from '../util
 import { noticeMismatch, recordIsNotice } from '../util/notices.js';
 import { classifyRequestError, expect200, type Unavailable } from '../util/unavailable.js';
 import { NO_DOI_READ } from '../doi/shortDoi.js';
-import { expandShortDoi } from '../doi/shortDoi.js';
+import { expandShortDoi, isRegistered } from '../doi/shortDoi.js';
 import { isShortFormDoi } from '../doi/doiShape.js';
 import { doiRegistrant } from '../doi/registrants.js';
 import {
@@ -184,7 +184,7 @@ export async function validateDOI(doi: string, creds?: MetadataCredentials): Pro
         return { valid: false, error: `shortDOI ${expansion.reason === 'malformed' ? 'is malformed' : 'is not registered'}` };
       }
       return { valid: false, error: `[DOI resolver] shortDOI not expanded (${expansion.reason}${expansion.error ? `: ${expansion.error}` : ''})`,
-        unavailable: { reason: 'network', detail: `shortDOI not expanded (${expansion.reason})` } };
+        unavailable: { reason: expansion.unavailable?.reason ?? 'network', detail: `shortDOI not expanded (${expansion.reason}${expansion.unavailable?.detail ? `: ${expansion.unavailable.detail}` : ''})` } };
     }
 
     // Check in-memory cache first (SP3); one key per DOI (doiIdentityKey).
@@ -253,8 +253,13 @@ export async function validateDOI(doi: string, creds?: MetadataCredentials): Pro
               },
             };
           }
+          // A resolver 404 is an HTML page any proxy can serve: the handle API decides (d-d882de).
           if (status === 404) {
-            return { valid: false, error: 'DOI not found in Crossref and does not resolve via DOI resolver' };
+            const registered = await isRegistered(cleanDOI, creds);
+            if (registered === false) return { valid: false, error: 'DOI not found in Crossref and does not resolve via DOI resolver' };
+            if (registered === true) return { valid: true, source: 'resolver', data: { found: true, doi: cleanDOI, score: 50 } };
+            return { valid: false, error: '[DOI resolver] 404 the handle API did not confirm',
+              unavailable: { reason: 'http_error', detail: 'doi.org 404 the handle API did not confirm' } };
           }
           // Anything else (a 200 page, a redirect back onto doi.org, a 5xx) is no answer.
           return { valid: false, error: `[DOI resolver] no answer (status ${status}${typeof location === 'string' ? `, location ${location.slice(0, 80)}` : ''})`,

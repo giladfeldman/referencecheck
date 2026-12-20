@@ -462,13 +462,15 @@ interface ShortDoiExpansion {
   reason: ShortDoiExpansionReason;
   status?: number;                 // HTTP status from doi.org
   error?: string;                  // cause, for 'network-error'
+  unavailable?: Unavailable;       // why doi.org gave no answer ('network-error', a 2xx 'no-redirect')
 }
 ```
 
 `ShortDoiExpansionReason`: `expanded`; `not-short-form` (no request made); `not-registered`
-(doi.org 404); `malformed` (doi.org 400); `no-redirect`; `off-resolver` (redirect left
-doi.org: a link, not an alias); `unexpanded-target` (redirect path is not a canonical DOI);
-`network-error`.
+(doi.org 404 confirmed by the handle API); `malformed` (doi.org 400); `no-redirect`; `off-resolver`
+(redirect left doi.org: a link, not an alias); `unexpanded-target` (redirect path is not a
+canonical DOI); `network-error` (no answer: unreachable, timed out, failing after retries, or a 404
+the handle API did not confirm).
 
 ```ts
 interface DoiForLookup {
@@ -476,17 +478,28 @@ interface DoiForLookup {
   unexpanded?: UnexpandedShortDoi; // set only when `doi` is still a shortDOI
 }
 interface UnexpandedShortDoi {
-  reason: 'network' | 'not_indexed'; // doi.org unreachable, or no full DOI behind the shortDOI
-  detail: string;                    // 'shortDOI not expanded (<ShortDoiExpansionReason>[: cause])'
+  reason: UnavailableReason; // doi.org's own reason when it gave no answer (network, timeout, rate_limited,
+                             // server_error, http_error for a 404 the handle API did not confirm,
+                             // malformed_response for a page in place of a redirect, internal_error for
+                             // a fault in this library); not_indexed when no full DOI is behind the shortDOI
+  detail: string;            // 'shortDOI not expanded (<ShortDoiExpansionReason>[: cause])'
 }
 ```
+
+A resolver 404 is not taken as "not registered" on its own (0.12.0, d-d882de): it is an HTML page
+any proxy can serve. `isRegistered(doi, creds?)` asks doi.org's handle API, which answers 404 with
+`responseCode` 100 for an unregistered DOI or shortDOI and 200 with code 1 for a registered DOI
+(`true` / `false`, or `undefined` for no answer). A shortDOI expansion and `validateDOI` report
+"not registered" only on that answer; a handle API that holds the DOI makes `validateDOI` valid
+(`source: 'resolver'`); no answer is "could not check". `ShortDoiExpansion.unavailable` says why
+doi.org gave no answer.
 
 Every DOI-keyed check calls `doiForLookup` first (0.6.0): retraction (and the citing paper's
 date), expression of concern, open access, replies, preprint, OpenAlex, OpenCitations and the
 abstract lookup. A shortDOI that cannot be expanded is never sent to a source; each source
 reports `unexpanded` as its reason, so the answer is "could not check", never "clean".
-`fetchAbstract` throws for it; `fetchAbstracts` gives `invalid_doi`, or `error` when doi.org
-was unreachable.
+`fetchAbstract` throws for it; `fetchAbstracts` gives `invalid_doi` when no full DOI is behind it,
+or `error` when doi.org gave no answer.
 
 ## Retraction
 

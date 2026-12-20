@@ -32,10 +32,11 @@ function doiOrg(name: string): { status: number; headers: Record<string, any> } 
 }
 
 const axiosHeadMock = jest.fn<any>();
+const axiosGetMock = jest.fn<any>();
 
 jest.unstable_mockModule('axios', () => {
   const isAxiosError = (e: any) => !!e?.isAxiosError;
-  return { default: { head: axiosHeadMock, get: jest.fn(), isAxiosError }, isAxiosError };
+  return { default: { head: axiosHeadMock, get: axiosGetMock, isAxiosError }, isAxiosError };
 });
 
 const mod = await import('../../src/doi/shortDoi.js');
@@ -105,6 +106,9 @@ describe('the controls — what must NOT expand', () => {
 
   it('a well-formed but unregistered alias reports not-registered, not a DOI', async () => {
     axiosHeadMock.mockResolvedValue(doiOrg('short-unregistered.json'));
+    // The handle API's answer for an unregistered alias (recorded 2026-12-20, 10/notreal9z): since
+    // d-d882de a resolver 404 alone is no answer.
+    axiosGetMock.mockResolvedValue({ status: 404, data: { responseCode: 100 } });
     const r = await expandShortDoi('10/zzzzzzzzzz');
     expect(r).toEqual({ expanded: false, reason: 'not-registered', status: 404 });
   });

@@ -16,14 +16,23 @@ const SHORT = '10/gt3vmw';
 const FULL = '10.1234/full.5';
 const notFound = () => Object.assign(new Error('Request failed with status code 404'), { isAxiosError: true, response: { status: 404, data: {}, headers: {} } });
 const askedFull = () => axiosGetMock.mock.calls.some(([u]: [string]) => u.includes(FULL) || u.includes(encodeURIComponent(FULL)));
-const askedShort = () => axiosGetMock.mock.calls.some(([u]: [string]) => /10(?:%2F|\/)gt3vmw/iu.test(u));
+// A source asked about the shortDOI; doi.org's own handle API is the resolver, not a source (d-d882de).
+const askedShort = () => axiosGetMock.mock.calls.some(([u]: [string]) => /10(?:%2F|\/)gt3vmw/iu.test(u) && !u.includes('doi.org/api/handles/'));
 
 beforeEach(() => {
   axiosGetMock.mockReset(); axiosHeadMock.mockReset(); lib.clearShortDoiCache();
   axiosGetMock.mockImplementation(async () => { throw notFound(); });
 });
 const expands = () => axiosHeadMock.mockResolvedValue({ status: 301, headers: { location: `https://doi.org/${FULL}` } });
-const unregistered = () => axiosHeadMock.mockResolvedValue({ status: 404, headers: {} });
+// Unregistered: the resolver's 404 and the handle API's 404 with responseCode 100 (recorded 2026-12-20 for
+// 10/notreal9z); a resolver 404 alone is no answer since d-d882de.
+const unregistered = () => {
+  axiosHeadMock.mockResolvedValue({ status: 404, headers: {} });
+  axiosGetMock.mockImplementation(async (url: string) => {
+    if (String(url).includes('/api/handles/')) return { status: 404, data: { responseCode: 100 } };
+    throw notFound();
+  });
+};
 
 const CHECKS: Array<[string, () => Promise<unknown>]> = [
   ['retraction', () => lib.checkRetractionDetailed(SHORT)],

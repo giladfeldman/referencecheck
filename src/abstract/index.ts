@@ -378,7 +378,7 @@ export async function fetchAbstracts(dois: string[], options: FetchAbstractOptio
     const looked = await doiForLookup(doi, options.credentials);
     const key = looked.unexpanded ? null : normalizeAbstractDoi(looked.doi);
     if (!key) {
-      out.set(doi, { doi, status: looked.unexpanded?.reason === 'network' ? 'error' : 'invalid_doi', abstract: null, source: null, title: null, year: null,
+      out.set(doi, { doi, status: looked.unexpanded && looked.unexpanded.reason !== 'not_indexed' ? 'error' : 'invalid_doi', abstract: null, source: null, title: null, year: null,
         attempts: [], sourcesTried: [], shortAbstract: null, retrievedAt: now().toISOString() });
       continue;
     }

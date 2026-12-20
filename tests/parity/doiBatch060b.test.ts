@@ -185,7 +185,7 @@ describe('validateDOI: a registered shortDOI whose full DOI is not found', () =>
     axiosHeadMock.mockImplementation(async (url: string) => (decodeURIComponent(url).includes('10/gt3vmw')
       ? { status: 302, headers: { location: 'https://doi.org/10.1037/xge0007777' } }
       : { status: 404, headers: {} }));
-    route([]); // Crossref and the resolver fallback: 404
+    route([['/api/handles/', () => ({ status: 404, data: { responseCode: 100 } })]]); // Crossref and the resolver fallback: 404, the handle API confirming (d-d882de)
     const r = await lib.validateDOI('10/gt3vmw');
     expect(r.valid).toBe(false);
     expect(r.error).toMatch(/shortDOI 10\/gt3vmw is registered at doi\.org as 10\.1037\/xge0007777, but that DOI/);

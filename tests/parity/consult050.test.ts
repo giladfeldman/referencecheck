@@ -220,7 +220,7 @@ describe('A/B: shortDOIs', () => {
     expect(await lib.resolveOpenAlexByDOI('10/abc')).toMatchObject({ found: false, unavailable: true });
   });
   it.each([[{ url: 'https://doi.org/10/abc' }], [{ suggested_doi: '10/abc' }]])('preprint: a shortDOI written as %o is incomplete, like one in the doi field', async (extra) => {
-    route([]);
+    route([['/api/handles/', () => ({ status: 404, data: { responseCode: 100 } })]]); // the handle API confirms absence (recorded 2026-12-20; d-d882de)
     expect(await lib.checkReferenceForPreprintDetailed(ref(extra))).toMatchObject({ complete: false, unavailable: { reason: 'not_indexed' } });
   });
 });

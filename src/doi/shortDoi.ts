@@ -37,7 +37,7 @@ import type { MetadataCredentials } from '../http/credentials.js';
 import { DEFAULT_POLITE_EMAIL } from '../http/credentials.js';
 import { isShortFormDoi, referenceDoiCandidates } from './doiShape.js';
 import { cleanDoiInput, DOI_SHAPE, PAGE_ENDING, parseDoi } from '../util/normalize.js';
-import type { Unavailable } from '../util/unavailable.js';
+import { classifyRequestError, type Unavailable } from '../util/unavailable.js';
 
 /** The resolver, and the only host an expansion is accepted from. */
 const DOI_RESOLVER = 'https://doi.org/';
@@ -69,7 +69,7 @@ export type ShortDoiExpansionReason =
   | 'off-resolver'
   /** Redirect stayed on doi.org but its path is not a canonical DOI. */
   | 'unexpanded-target'
-  /** Resolver unreachable, timed out, or still failing after retries. */
+  /** No answer: resolver unreachable, timed out, still failing after retries, or a 404 the handle API did not confirm (`unavailable` says which). */
   | 'network-error';
 
 export interface ShortDoiExpansion {
@@ -82,6 +82,8 @@ export interface ShortDoiExpansion {
   status?: number;
   /** Human-readable cause, present for `network-error`. */
   error?: string;
+  /** Why doi.org gave no answer, when it gave none (`network-error`, or a 2xx `no-redirect`): carried to every caller (d-e26f15). */
+  unavailable?: Unavailable;
 }
 
 export interface ExpandShortDoiOptions {
@@ -267,10 +269,12 @@ async function resolveAlias(
         await new Promise(r => setTimeout(r, 1000 * (attempt + 1)));
         continue;
       }
+      // A code fault is `internal_error`, never the network (d-e26f15).
       return {
         expanded: false,
         reason: 'network-error',
         error: formatError(err, 'DOI resolver'),
+        unavailable: classifyRequestError(err, 'route') ?? { reason: 'network' },
       };
     }
 
@@ -280,9 +284,19 @@ async function resolveAlias(
       return { expanded: false, reason: target.reason, status };
     }
 
-    if (status === 404) return { expanded: false, reason: 'not-registered', status };
+    // A resolver 404 is an HTML page any proxy can serve: the alias is unregistered only when the
+    // handle API says so (404 with responseCode 100; d-d882de, measured 2026-12-20: 10/notreal9z).
+    if (status === 404) {
+      const registered = await isRegistered(alias, options.creds);
+      if (registered === false) return { expanded: false, reason: 'not-registered', status };
+      return { expanded: false, reason: 'network-error', status, error: 'DOI resolver returned 404 the handle API did not confirm',
+        unavailable: { reason: 'http_error', detail: 'doi.org 404 the handle API did not confirm' } };
+    }
     if (status === 400) return { expanded: false, reason: 'malformed', status };
-    if (status >= 200 && status < 300) return { expanded: false, reason: 'no-redirect', status };
+    // A page in place of the alias redirect (200, 206) is no answer about the alias (d-d882de).
+    if (status >= 200 && status < 300) {
+      return { expanded: false, reason: 'no-redirect', status, unavailable: { reason: 'malformed_response', detail: `doi.org ${status} without a redirect` } };
+    }
 
     // 429 and 5xx: retry, then report the status rather than inventing a verdict.
     if (attempt < maxAttempts - 1) {
@@ -294,6 +308,7 @@ async function resolveAlias(
       reason: 'network-error',
       status,
       error: `DOI resolver returned ${status} after ${maxAttempts} attempts`,
+      unavailable: { reason: status === 429 ? 'rate_limited' : status >= 500 ? 'server_error' : 'http_error', detail: `doi.org ${status} after ${maxAttempts} attempts` },
     };
   }
 
@@ -312,14 +327,14 @@ export interface DoiForLookup {
   unexpanded?: UnexpandedShortDoi;
 }
 
-/** Why a shortDOI could not be looked up: doi.org unreachable, or no full DOI behind it. */
-export interface UnexpandedShortDoi extends Unavailable { reason: 'network' | 'not_indexed'; detail: string }
+/** Why a shortDOI could not be looked up: doi.org's own reason when it gave no answer, or `not_indexed` (no full DOI behind it). */
+export interface UnexpandedShortDoi extends Unavailable { detail: string }
 
 /** The "could not check" answer for a shortDOI whose expansion failed. */
 function unexpandedAnswer(e: ShortDoiExpansion): UnexpandedShortDoi {
   return {
-    reason: e.reason === 'network-error' ? 'network' : 'not_indexed',
-    detail: `shortDOI not expanded (${e.reason}${e.error ? `: ${e.error}` : ''})`,
+    reason: e.unavailable?.reason ?? (e.reason === 'network-error' ? 'network' : 'not_indexed'),
+    detail: `shortDOI not expanded (${e.reason}${e.error ? `: ${e.error}` : e.unavailable?.detail ? `: ${e.unavailable.detail}` : ''})`,
   };
 }
 
@@ -336,7 +351,7 @@ const registeredCache = new Map<string, { answer: Promise<boolean | undefined>; 
  * responseCode 100 is no (measured 2026-12-09: 10.3389/fpsyg.2017.01234/full 404/100, the DOI
  * without /full 200/1, 10.58079/pdf 200/1). Anything else, or no answer: undefined.
  */
-function isRegistered(doi: string, creds?: MetadataCredentials): Promise<boolean | undefined> {
+export function isRegistered(doi: string, creds?: MetadataCredentials): Promise<boolean | undefined> {
   // doi.org folds ASCII case only (10.20364/2015_thes_PÄDIATRIE is not registered, the
   // lower-case form is; measured 2026-12-10), so the key does too (0.6.0 review: a Unicode
   // fold made two DOIs share one answer).

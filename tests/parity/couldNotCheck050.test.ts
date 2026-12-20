@@ -110,6 +110,7 @@ describe('preprint', () => {
   });
   it('an unexpanded shortDOI, and nothing else to read: complete false', async () => {
     axiosHeadMock.mockResolvedValue({ status: 404, headers: {} }); // doi.org: not registered
+    route([['/api/handles/', () => ({ status: 404, data: { responseCode: 100 } })]]); // confirmed by the handle API (d-d882de)
     const r = await lib.checkReferenceForPreprintDetailed({ id: 'r', raw_text: 'Smith (2020). A work.', doi: '10/abc' });
     expect(r).toMatchObject({ complete: false, unavailable: { reason: 'not_indexed', detail: 'shortDOI not expanded (not-registered)' } });
   });

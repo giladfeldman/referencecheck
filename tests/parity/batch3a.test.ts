@@ -342,7 +342,7 @@ describe('validateDOI says when it could not check (d-d220c5)', () => {
     expect(await lib.validateDOI(fresh('d'))).toMatchObject({ valid: false, unavailable: { reason: 'server_error' } });
   });
   it('control: Crossref 404 and doi.org 404 is a definitive invalid, with no unavailable', async () => {
-    route([['api.crossref.org', thrown(404)]]);
+    route([['api.crossref.org', thrown(404)], ['/api/handles/', () => ({ status: 404, data: { responseCode: 100 } })]]); // the handle API confirms absence (recorded 2026-12-20; d-d882de)
     axiosHeadMock.mockResolvedValue({ status: 404, headers: {} });
     const r = await lib.validateDOI(fresh('e'));
     expect(r.valid).toBe(false);
