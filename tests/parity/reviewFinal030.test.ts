@@ -38,7 +38,8 @@ beforeEach(() => {
 });
 
 const httpError = (status?: number, code?: string) => Object.assign(new Error(code === 'ECONNABORTED' ? 'timeout of 5000ms exceeded' : `status ${status}`), {
-  isAxiosError: true, code, response: status === undefined ? undefined : { status }, toJSON: () => ({}),
+  // A 404 is Crossref's own miss, its live body (d-7f4447: any other 404 is no answer).
+  isAxiosError: true, code, response: status === undefined ? undefined : { status, ...(status === 404 ? { data: 'Resource not found.' } : {}) }, toJSON: () => ({}),
 });
 const record = (extra: object = {}) => ({ status: 200, data: { message: { DOI: '10.1000/x', relation: {}, ...extra } } });
 

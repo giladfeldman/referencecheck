@@ -189,7 +189,8 @@ export async function searchOpenAlexByJournalName(journalName: string, creds?: M
     return { found: false };
   } catch (error: unknown) {
     // A 429, 5xx or timeout is "could not check", never "journal not in OpenAlex" (review r3).
-    const u = classifyRequestError(error, 'not_indexed') as Unavailable;
+    // A search answers "none" with an empty list; its 404 is about the route (d-7f4447).
+    const u = classifyRequestError(error, 'route') as Unavailable;
     log.warn(`OpenAlex search failed for journal "${journalName}":`, u.reason, u.detail ?? '');
     return unavailableResult(u);
   }

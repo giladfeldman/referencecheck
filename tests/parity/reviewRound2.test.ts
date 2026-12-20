@@ -80,7 +80,7 @@ describe('preprint DOI forms', () => {
 
 describe('expression of concern: a Crossref 404 is not_indexed, not clean', () => {
   it('a DOI Crossref does not hold leaves the check incomplete', async () => {
-    crossrefGetMock.mockRejectedValue(Object.assign(new Error('Request failed with status code 404'), { isAxiosError: true, response: { status: 404 } }));
+    crossrefGetMock.mockRejectedValue(Object.assign(new Error('Request failed with status code 404'), { isAxiosError: true, response: { status: 404, data: 'Resource not found.' } }));
     axiosGetMock.mockResolvedValue({ status: 200, data: fixture('europepmc/not-found.json') });
     const r = await checkReferenceForEOCDetailed({ id: 'r', raw_text: 'x', doi: '10.5281/zenodo.1' } as any);
     expect(r.complete).toBe(false);

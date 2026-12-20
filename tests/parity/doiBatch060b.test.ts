@@ -26,7 +26,7 @@ jest.unstable_mockModule('axios', () => {
 const lib: any = await import('../../src/index.js');
 
 const httpError = (status: number) =>
-  Object.assign(new Error(`Request failed with status code ${status}`), { isAxiosError: true, response: { status, data: {}, headers: {} } });
+  Object.assign(new Error(`Request failed with status code ${status}`), { isAxiosError: true, response: { status, data: status === 404 ? 'Resource not found.' : {}, headers: {} } }); // a 404: Crossref's own miss (d-7f4447)
 const ok = (data: unknown) => ({ status: 200, data, headers: {} });
 function route(table: Array<[string, (url: string) => any]>) {
   axiosGetMock.mockImplementation(async (url: string) => {

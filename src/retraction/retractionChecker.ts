@@ -124,7 +124,7 @@ import { isShortFormDoi } from '../doi/doiShape.js';
 import { doiForLookup, doiResolverLink } from '../doi/shortDoi.js';
 import { DEFAULT_POLITE_EMAIL } from '../http/credentials.js';
 import { log } from '../util/log.js';
-import { codeFault, isJsonObject } from '../util/unavailable.js';
+import { codeFault, isCrossrefOwnMiss, isJsonObject } from '../util/unavailable.js';
 
 export type RetractionUnavailableReason =
   | 'rate_limited'
@@ -465,6 +465,9 @@ function classifyRequestFailure(
       }
       return null;
     }
+    // Crossref's own miss is the text "Resource not found."; a gateway's route miss
+    // ({"message-type": "route-not-found"}) or a bodiless 404 is no answer (d-7f4447).
+    if (!isCrossrefOwnMiss(error?.response?.data)) return { source, reason: 'http_error', detail: '404 that is not Crossref answering' };
     return { source, reason: 'not_indexed', detail: '404' };
   }
   if (status === 429) return { source, reason: 'rate_limited', detail: '429' };

@@ -14,7 +14,8 @@ const axiosGetMock = jest.fn<any>();
 const httpError = (status?: number, code?: string) => {
   const e: any = new Error('request failed');
   e.isAxiosError = true;
-  if (status !== undefined) e.response = { status };
+  // A 404 is Crossref's own miss, its live body (d-7f4447: any other 404 is no answer).
+  if (status !== undefined) e.response = { status, ...(status === 404 ? { data: 'Resource not found.' } : {}) };
   if (code) e.code = code;
   return e;
 };

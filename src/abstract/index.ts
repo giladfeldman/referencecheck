@@ -20,7 +20,7 @@ import type { MetadataCredentials } from '../http/credentials.js';
 import { doiForLookup } from '../doi/shortDoi.js';
 import { DEFAULT_POLITE_EMAIL } from '../http/credentials.js';
 import { DOI_SHAPE, doiIdentityKey } from '../util/normalize.js';
-import { europePmcDoiQuery, europePmcUnreadHits, expect200 } from '../util/unavailable.js';
+import { europePmcDoiQuery, europePmcUnreadHits, expect200, isCrossrefOwnMiss } from '../util/unavailable.js';
 
 /** Shortest text accepted as an abstract; shorter is usually a title echo or a stub. */
 export const MIN_ABSTRACT_CHARS = 200;
@@ -81,7 +81,7 @@ export type JsonGet = (url: string, headers: Record<string, string>) => Promise<
 
 /** Whether a 404 body is the source's own "no record" for the DOI in `url` (see axiosJsonGet). */
 function isOwnMiss(url: string, body: unknown): boolean {
-  if (typeof body === 'string') return /^\s*Resource not found\.?\s*$/iu.test(body);
+  if (typeof body === 'string') return isCrossrefOwnMiss(body);
   if (!body || typeof body !== 'object' || Array.isArray(body)) return false;
   const said = [(body as any).message, (body as any).error].filter((x): x is string => typeof x === 'string');
   const named = said

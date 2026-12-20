@@ -28,7 +28,8 @@ const resolver404 = (() => {
 })();
 const ABSENT = { status: 404, data: { responseCode: 100 } };
 const PRESENT = { status: 200, data: { responseCode: 1 } };
-const notFound = Object.assign(new Error('nf'), { isAxiosError: true, response: { status: 404 } });
+// Crossref's own miss, its live body (d-7f4447).
+const notFound = Object.assign(new Error('nf'), { isAxiosError: true, response: { status: 404, data: 'Resource not found.' } });
 /** Crossref answers 404; the handle API answers `handle` (a response, or an error to throw). */
 const route = (handle: any) => getMock.mockImplementation(async (url: string) => {
   if (url.includes('/api/handles/')) {

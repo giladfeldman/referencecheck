@@ -18,7 +18,8 @@ jest.unstable_mockModule('axios', () => {
 const lib: any = await import('../../src/index.js');
 const shortDoi: any = await import('../../src/doi/shortDoi.js');
 
-const httpError = (status: number, data: unknown = {}) =>
+// A 404 is Crossref's own miss, its live body (d-7f4447).
+const httpError = (status: number, data: unknown = status === 404 ? 'Resource not found.' : {}) =>
   Object.assign(new Error(`Request failed with status code ${status}`), { isAxiosError: true, response: { status, data, headers: {} } });
 const ok = (data: unknown) => ({ status: 200, data, headers: {} });
 const handle = (state: 'yes' | 'no' | 'down') =>

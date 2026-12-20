@@ -10,7 +10,7 @@ import { doiForLookup, NO_DOI_READ } from '../doi/shortDoi.js';
 import { crossrefGet } from '../http/crossref.js';
 import { cleanDoiInput, compareNoticeDays, DOI_SHAPE, doiIdentityKey, noticeDay } from '../util/normalize.js';
 import { sameDoi } from '../abstract/index.js';
-import { classifyRequestError, isJsonObject, readRecords, relationDoi, type Unavailable, type UnavailableReason } from '../util/unavailable.js';
+import { classifyRequestError, isCrossrefOwnMiss, isJsonObject, readRecords, relationDoi, type Unavailable, type UnavailableReason } from '../util/unavailable.js';
 import { log } from '../util/log.js';
 import { isWorkStamp, workDays } from '../util/workStamp.js';
 
@@ -46,7 +46,8 @@ export interface RepliesReferenceResult {
 
 function classifyRepliesError(error: unknown): Unavailable {
   // A Crossref 404 is about Crossref (the DOI is not registered there), not about the paper.
-  return classifyRequestError(error, 'not_indexed') as Unavailable;
+  // Only Crossref's own "Resource not found." says so; a route miss is no answer (d-7f4447).
+  return classifyRequestError(error, 'not_indexed', isCrossrefOwnMiss) as Unavailable;
 }
 
 const malformedReplies = (detail: string): RepliesReferenceResult =>

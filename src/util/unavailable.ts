@@ -35,9 +35,20 @@ export interface Unavailable {
  * `'route'` when the source answers an unknown work with a 200 and its 404 only says the
  * route does not exist (OpenCitations: "the operation requested does not exist").
  *
- * `answerIf`, with `'answer'`: a 404 is the source's "no" only when its body passes this test
- * (OpenAlex answers an unknown DOI with a JSON 404; an HTML 404 from a proxy is no answer).
+ * `answerIf`, with `'answer'` or `'not_indexed'`: a 404 is the source's own answer only when its
+ * body passes this test (OpenAlex answers an unknown DOI with a JSON 404, Crossref with the text
+ * "Resource not found."; an HTML 404 from a proxy, or a gateway's route miss, is no answer).
  */
+/**
+ * Whether a Crossref 404 body is Crossref's own "no such work": the plain text "Resource not
+ * found." (measured 2026-12-20 on api.crossref.org/works/<unknown DOI>). Any other 404 body, such
+ * as a gateway's {"message-type": "route-not-found", "message": "Route not found"}, or a 404 with
+ * no body, is about the route, not the DOI: no answer (d-7f4447).
+ */
+export function isCrossrefOwnMiss(body: unknown): boolean {
+  return typeof body === 'string' && /^\s*Resource not found\.?\s*$/iu.test(body);
+}
+
 export function classifyRequestError(
   error: unknown,
   on404: 'answer' | 'not_indexed' | 'route',
@@ -46,9 +57,9 @@ export function classifyRequestError(
   const err = error as any;
   const status: unknown = err?.response?.status;
   if (status === 404) {
-    if (on404 === 'not_indexed') return { reason: 'not_indexed', detail: '404' };
     if (on404 === 'route') return { reason: 'http_error', detail: '404 (no such route)' };
     if (answerIf && !answerIf(err?.response?.data)) return { reason: 'http_error', detail: '404 that is not the source answering' };
+    if (on404 === 'not_indexed') return { reason: 'not_indexed', detail: '404' };
     return null;
   }
   if (status === 429) return { reason: 'rate_limited', detail: '429' };

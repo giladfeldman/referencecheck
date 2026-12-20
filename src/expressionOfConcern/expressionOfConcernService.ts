@@ -30,7 +30,7 @@ import axios, { AxiosError } from 'axios';
 import { crossrefGet } from '../http/crossref.js';
 import { cleanDoiInput, compareNoticeDays, doiIdentityKey, noticeDay } from '../util/normalize.js';
 import { sameDoi } from '../abstract/index.js';
-import { codeFault, europePmcDoiQuery, europePmcUnreadHits, expect200, isJsonObject, readRecords } from '../util/unavailable.js';
+import { codeFault, europePmcDoiQuery, isCrossrefOwnMiss, europePmcUnreadHits, expect200, isJsonObject, readRecords } from '../util/unavailable.js';
 import { log } from '../util/log.js';
 import { isWorkStamp, workDays } from '../util/workStamp.js';
 
@@ -110,9 +110,10 @@ function classifyEocError(error: unknown, on404: 'not_indexed' | 'http_error' = 
     const err = error as AxiosError;
     const status = err.response?.status;
     if (status === 404) {
-      return on404 === 'not_indexed'
+      // Only Crossref's own "Resource not found." is not_indexed; a route miss is no answer (d-7f4447).
+      return on404 === 'not_indexed' && isCrossrefOwnMiss(err.response?.data)
         ? { status: 'unavailable', reason: 'not_indexed', detail: '404' }
-        : { status: 'unavailable', reason: 'http_error', detail: '404 from a search route' };
+        : { status: 'unavailable', reason: 'http_error', detail: on404 === 'not_indexed' ? '404 that is not Crossref answering' : '404 from a search route' };
     }
     if (status === 429) return { status: 'unavailable', reason: 'rate_limited', detail: '429' };
     if (status !== undefined && status >= 500) {

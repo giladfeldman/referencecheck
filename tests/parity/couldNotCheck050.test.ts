@@ -99,7 +99,8 @@ describe('preprint', () => {
     // are not, so they show the same could-not-check path without waiting.
     ['a 500', () => { throw httpError(500); }, 'server_error'],
     ['a 403', () => { throw httpError(403); }, 'http_error'],
-    ['a 404 (not a Crossref DOI)', () => { throw httpError(404); }, 'not_indexed'],
+    ['a 404 (not a Crossref DOI: its own "Resource not found.")', () => { throw httpError(404, 'Resource not found.'); }, 'not_indexed'],
+    ['a gateway route miss (JSON 404, measured live)', () => { throw httpError(404, { 'message-type': 'route-not-found', message: 'Route not found' }); }, 'http_error'],
     ['a 200 HTML page', () => ok(HTML), 'malformed_response'],
     ['a record of another DOI', () => ok({ message: { DOI: '10.9999/other', type: 'journal-article' } }), 'malformed_response'],
   ])('%s: complete false, never "not a preprint"', async (_n, answer, reason) => {
@@ -253,7 +254,7 @@ describe('validateDOI', () => {
     ['a 404', { status: 404, headers: {} }, false],
     ['a redirect to the publisher', { status: 302, headers: { location: 'https://journal.example.org/article/1' } }, true],
   ])('resolver fallback, %s', async (_n, head, valid) => {
-    route([]);
+    route([['api.crossref.org', () => { throw httpError(404, 'Resource not found.'); }]]); // Crossref's own miss (d-7f4447)
     axiosHeadMock.mockResolvedValue(head);
     const r = await lib.validateDOI(`10.1234/resolver-${head.status}-${String(valid)}-${Math.random()}`);
     expect(r.valid).toBe(valid);

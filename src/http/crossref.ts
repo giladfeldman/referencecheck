@@ -11,7 +11,7 @@ import { cleanDoiInput, DOI_SHAPE, doiIdentityKey, foldForMatch, formatDateParts
 import { log } from '../util/log.js';
 import { closestYearGap, crossrefYears, referenceYears, YEAR_SRC } from '../util/years.js';
 import { noticeMismatch, recordIsNotice } from '../util/notices.js';
-import { classifyRequestError, expect200, type Unavailable } from '../util/unavailable.js';
+import { classifyRequestError, expect200, isCrossrefOwnMiss, type Unavailable } from '../util/unavailable.js';
 import { NO_DOI_READ } from '../doi/shortDoi.js';
 import { expandShortDoi, isRegistered } from '../doi/shortDoi.js';
 import { isShortFormDoi } from '../doi/doiShape.js';
@@ -227,7 +227,9 @@ export async function validateDOI(doi: string, creds?: MetadataCredentials): Pro
 
     try {
       // If Crossref returns 404, try DOI resolver as fallback
-      if (crossrefError?.response?.status === 404) {
+      // Only Crossref's own "Resource not found." sends the DOI to doi.org; a route miss is no
+      // answer and falls through to the error below (d-7f4447).
+      if (crossrefError?.response?.status === 404 && isCrossrefOwnMiss(crossrefError.response.data)) {
         log.debug(`DOI ${cleanDOI} not found in Crossref, checking DOI resolver...`);
 
         // Fallback: does doi.org REDIRECT the DOI somewhere else? Only a 3xx whose Location
@@ -272,7 +274,7 @@ export async function validateDOI(doi: string, creds?: MetadataCredentials): Pro
 
       // For other Crossref errors (including 503 after retries), return the error
       log.error('DOI validation error:', crossrefError?.message ?? crossrefError);
-      return { valid: false, error: formatError(crossrefError, 'Crossref API'), unavailable: classifyRequestError(crossrefError, 'not_indexed') ?? undefined };
+      return { valid: false, error: formatError(crossrefError, 'Crossref API'), unavailable: classifyRequestError(crossrefError, 'not_indexed', isCrossrefOwnMiss) ?? undefined };
     } catch (_) {
       throw crossrefError;
     }

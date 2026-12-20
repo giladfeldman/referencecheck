@@ -8,7 +8,7 @@ import { doiRegistrant, OSF_PREPRINT_SLUGS } from '../doi/registrants.js';
 import { crossrefGet } from '../http/crossref.js';
 import { cleanDoiInput, DOI_SHAPE, formatDateParts, parseDoi, SHORT_DOI } from '../util/normalize.js';
 import { sameDoi } from '../abstract/index.js';
-import { classifyRequestError, isJsonObject, isWebAddress, readRecords, relationDoi, type Unavailable } from '../util/unavailable.js';
+import { classifyRequestError, isCrossrefOwnMiss, isJsonObject, isWebAddress, readRecords, relationDoi, type Unavailable } from '../util/unavailable.js';
 import { log } from '../util/log.js';
 import { doiResolverLink, NO_DOI_READ, referenceForLookup } from '../doi/shortDoi.js';
 import { referenceDoiCandidates, referenceDoiRejected } from '../doi/doiShape.js';
@@ -241,7 +241,7 @@ async function namesBack(target: string, source: string): Promise<boolean | Unav
     if (back.records.some((r: any) => sameDoi(relationDoi([r]), source))) return true;
     return back.unreadable ? { reason: 'malformed_response', detail: `Crossref has-preprint of ${target} has an unreadable entry` } : false;
   } catch (error) {
-    const u = classifyRequestError(error, 'not_indexed') as Unavailable;
+    const u = classifyRequestError(error, 'not_indexed', isCrossrefOwnMiss) as Unavailable;
     if (u.reason === 'not_indexed') return false;
     return { reason: u.reason, detail: `published version ${target} could not be read${u.detail ? `: ${u.detail}` : ''}` };
   }
@@ -263,7 +263,7 @@ async function publishedVersionOf(doi: string): Promise<{ published?: string; un
     }
     return { published: otherRelationDoi(readRecords((data.relation ?? {})['is-preprint-of'], 'id').records, doi) };
   } catch (error) {
-    const u = classifyRequestError(error, 'not_indexed') as Unavailable;
+    const u = classifyRequestError(error, 'not_indexed', isCrossrefOwnMiss) as Unavailable;
     if (u.reason === 'not_indexed') return {};
     return { unavailable: { reason: u.reason, detail: `its published version was not read${u.detail ? `: ${u.detail}` : ''}` } };
   }
@@ -402,7 +402,7 @@ async function checkPreprintStatus(doi: string): Promise<StatusAnswer> {
     if (anyUnreadable) return notAnswered('malformed_response', 'Crossref relation has an unreadable entry');
     return { answered: true, issue: null };
   } catch (error) {
-    const u = classifyRequestError(error, 'not_indexed') as Unavailable;
+    const u = classifyRequestError(error, 'not_indexed', isCrossrefOwnMiss) as Unavailable;
     if (u.reason !== 'not_indexed') log.warn(`Error checking preprint status for ${doi}:`, u.reason, u.detail ?? '');
     return notAnswered(u.reason, u.detail);
   }

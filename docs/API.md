@@ -123,7 +123,7 @@ From 0.7.0:
 ### `validateDOI(doi, creds?)`
 
 Returns `Promise<{ valid; data?: CrossrefResult; error?; source?: 'crossref' | 'resolver'; unavailable?: Unavailable }>`.
-Reads the DOI through `cleanDoiInput` (resolver URL, `doi:` label, whitespace and percent-encoding removed, like every other DOI reader here), asks Crossref, and on a Crossref 404 asks doi.org
+Reads the DOI through `cleanDoiInput` (resolver URL, `doi:` label, whitespace and percent-encoding removed, like every other DOI reader here), asks Crossref, and on Crossref's own 404 (the text `Resource not found.`) asks doi.org
 whether the DOI resolves (`source: 'resolver'`, `score: 50`, no metadata). A shortDOI
 (`10/abc`) is expanded through doi.org first and its full DOI validated; one that does not
 expand is `valid: false` (an error starting `[DOI resolver]` when doi.org gave no answer). A Crossref 200
@@ -131,7 +131,8 @@ without a work record is `valid: false` with the error `[Crossref API] 200 witho
 record` (the source could not answer), never a crash. Results are cached in memory for 30 minutes.
 `unavailable` (0.7.0) is set when `valid` is false because no source answered: a 200 without a
 record or a record of another DOI (`malformed_response`), a 429 (`rate_limited`), a 5xx, a
-timeout, doi.org giving no answer, or a link that gives no DOI. A definitive "not registered"
+timeout, doi.org giving no answer, a Crossref 404 that is not Crossref's own miss (a gateway's
+route miss, a bodiless or HTML 404: `http_error`, 0.12.0), or a link that gives no DOI. A definitive "not registered"
 (Crossref 404 and doi.org 404) carries none, so `valid: false` without `unavailable` is the only
 answer that says the DOI does not exist.
 The DOI is validated as written: a copied page ending is not dropped (`10.3389/x.01234/full` is
@@ -612,8 +613,8 @@ interface RetractionSourceUnavailable {
   "Retracted: <original title>"). A notice that is itself retracted is still flagged by its own
   `updated-by`.
 - `RetractionUnavailableReason`: `rate_limited`, `timeout`, `server_error` (a 5xx), `network`,
-  `internal_error`, `not_indexed` (a Crossref 404: the DOI is not a Crossref work, which says
-  nothing about retraction), `http_error` and `malformed_response`. From 0.7.0 these name a
+  `internal_error`, `not_indexed` (Crossref's own 404, `Resource not found.`: the DOI is not a Crossref work, which says
+  nothing about retraction; any other 404 is `http_error`, 0.12.0), `http_error` and `malformed_response`. From 0.7.0 these name a
   non-answer as every other check does (before, all were `server_error`): a 200 that is not the
   source's answer is `malformed_response` (a Crossref 200 without a work record, `200 without
   a work record`; a record of another DOI; an OpenRetractions 200 without a JSON boolean
@@ -747,7 +748,8 @@ Sources: Crossref `updated-by` entries of type `expression_of_concern`, and Euro
 `commentCorrectionList` (entries of type "Expression of concern in") for the record whose DOI
 matches, from a `DOI:"..."` search with `resultType=core` (reported as `PubMed`). A 200 that
 carries no work record (Crossref) or no result list (Europe PMC) is `malformed_response`, not
-`clean`. A Crossref 404 (the DOI is not registered at Crossref) is `not_indexed`; a Europe PMC
+`clean`. A Crossref 404 (the DOI is not registered at Crossref) is `not_indexed` only when it is Crossref's own
+`Resource not found.`; a gateway's route miss is `http_error` (0.12.0); a Europe PMC
 search with no hit is `clean`. One concern found by both sources gives one issue per source. Before 0.3.0 neither
 source could fire (see the CHANGELOG). A Crossref record of another DOI, or an `updated-by` that is not
 a list, is `malformed_response`. The Europe PMC query escapes `"` and `\` in the DOI. (A third source,
@@ -802,7 +804,7 @@ Prefer `checkReferenceForRepliesDetailed` wherever the result is shown to a user
 
 `Promise<RepliesReferenceResult>`: `{ issues: CitationRepliesIssue[]; complete: boolean; unavailable?: { reason: RepliesUnavailableReason; detail? } }`.
 `complete: false` means Crossref was not read, so empty `issues` is not an all-clear;
-`unavailable.reason` is one of `not_indexed` (Crossref 404), `rate_limited`, `server_error`,
+`unavailable.reason` is one of `not_indexed` (Crossref's own 404, `Resource not found.`; any other 404 is `http_error`), `rate_limited`, `server_error`,
 `http_error` (any other status, such as 400 or 403), `timeout`, `network`, `malformed_response`, `internal_error` (a fault in this library, 0.7.0). No DOI gives `{ issues: [], complete: true }`.
 The DOI checked is `referenceDoi(reference)` (above). `creds` (0.7.0) as for the
 expression-of-concern check.
@@ -835,8 +837,8 @@ a list, or a `relation` (or one of its lists) of the wrong shape is `malformed_r
 ### `checkReferenceForPreprintDetailed(reference)` — preferred
 
 `Promise<PreprintReferenceResult>`: `{ issues, complete, unavailable? }`. `complete: false` when
-Crossref gave no answer (429, 5xx, timeout, a 404 for a DOI Crossref does not hold, a 200 that is
-not a record of this DOI) and no preprint link decided instead, or when the only DOI is an
+Crossref gave no answer (429, 5xx, timeout, a 404 for a DOI Crossref does not hold (`not_indexed`; a 404 that is
+not Crossref's own `Resource not found.` is `http_error`), a 200 that is not a record of this DOI) and no preprint link decided instead, or when the only DOI is an
 unexpanded shortDOI (`10/abc`, `detail: 'shortDOI not expanded'`). A reference with nothing to
 look up is `complete: true`.
 
@@ -982,7 +984,7 @@ if (isValidReference(reference)) {
 | `checkBeallsList(publisher)` | `true` when the publisher name matches a listed publisher (word-sequence match, not raw substring; a single generic word does not match) |
 | `isKnownLegitimate(publisher)` | `true` for a publisher on the bundled legitimate list |
 | `checkDOAJ(issn, creds?)` | `Promise<DOAJResult>` from the DOAJ journal search by the hyphenated ISSN (`normalizeIssn`; before 0.3.0 the hyphen was stripped and DOAJ found nothing). `{ found: false }` for no hit; `{ found: false, unavailable: true, reason: 'no_issn' }` for an empty ISSN (0.7.0: DOAJ not asked, so the verdict says it could not be checked); `{ found: false, unavailable: true, reason: 'invalid_issn' }` for a non-ISSN (DOAJ not asked); `{ found: false, unavailable: true, reason }` when DOAJ failed or sent no result list, which means "could not check", not "not listed" |
-| `searchOpenAlexByJournalName(journalName, creds?, issns?)` | best OpenAlex journal source by name (names under 3 characters are not searched). With `issns`, the journal among the results listing one of them, whatever its name, else `{ found: false }`. Without, a hit with the very same name (case, accents, punctuation, an opening or closing "The", a closing "USA" and "&amp;" aside) before one a looser key equates, and `{ found: false, ambiguous: true }` when two journals of that name share no ISSN. `{ found: false, unavailable: true, reason }` when OpenAlex failed or sent no result list: "could not check", not "not in OpenAlex" |
+| `searchOpenAlexByJournalName(journalName, creds?, issns?)` | best OpenAlex journal source by name (names under 3 characters are not searched). With `issns`, the journal among the results listing one of them, whatever its name, else `{ found: false }`. Without, a hit with the very same name (case, accents, punctuation, an opening or closing "The", a closing "USA" and "&amp;" aside) before one a looser key equates, and `{ found: false, ambiguous: true }` when two journals of that name share no ISSN. `{ found: false, unavailable: true, reason }` when OpenAlex failed or sent no result list: "could not check", not "not in OpenAlex"; a 404 from the search route is `http_error`, never `not_indexed` (0.12.0) |
 | `resolveOpenAlexByDOI(doi, creds?)` | the OpenAlex venue of the work with this DOI: the primary location's source, else the first location's source that is a venue (type `journal`, `conference`, `book series` or none, with a name, ISSN, id or host to read, so an empty source does not hide a later one; 0.7.0: a repository or ebook platform is where a copy sits, not the journal); `issns` lists every valid ISSN of it. A 404, or no venue among the locations, is `{ found: false }`; a failure or a record of another DOI is `{ found: false, unavailable: true, reason }` |
 | `checkHeuristics(journalName, config)` | name keyword indicators from the bundled list, in 5 categories |
 | `determineVerdict(beallsResult, doajResult, heuristicsResult, publisher?)` | the combined `VerificationResult` |
