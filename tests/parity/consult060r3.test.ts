@@ -50,7 +50,9 @@ describe('retraction: OpenRetractions is not asked about a DOI doi.org could not
     const r = await lib.checkRetractionDetailed('10.3389/fpsyg.2017.01234/full', { sources: ['openretractions'] });
     expect(r.complete).toBe(false);
     expect(r.sourcesUnavailable.map((s: any) => [s.source, s.reason])).toEqual([['openretractions', 'network']]);
-    expect(axiosGetMock.mock.calls.some((c: any[]) => String(c[0]).includes('openretractions'))).toBe(false);
+    // Since 0.12.0 (d-74617e, Sol round 4) it IS asked about the exact spelling, and only a
+    // "retracted" naming it is kept; its "not retracted" is dropped, as asserted above.
+    expect(r.retraction.sourcesChecked).toEqual([]);
   });
   it('the DOI doi.org knows as written: OpenRetractions is asked (control)', async () => {
     route({ '10.3389/fpsyg.2017.01234/full': 'yes' }, [['openretractions', () => ok({ retracted: false })]]);

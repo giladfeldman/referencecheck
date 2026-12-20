@@ -331,6 +331,8 @@ export type DoiForLookup =
       /** The full DOI a shortDOI expands to; otherwise the DOI as given. */
       doi: string;
       unexpanded?: undefined;
+      /** `false` when doi.org's handle API said neither the DOI as written nor it without its page ending or fragment is registered (0.12.0, d-74617e): a source's "no record" is then no clean answer. */
+      registered?: false;
     }
   | {
       doi?: undefined;
@@ -438,7 +440,7 @@ export async function doiForLookup(doi: string, creds?: MetadataCredentials): Pr
     // review: before, the DOI as written was looked up, and every source's "no record" for it
     // read as clean).
     if (noAnswer) return { written: doi, unexpanded: { reason: 'network', detail: `doi.org handle API gave no answer about ${written}` } };
-    return { doi };
+    return { doi, registered: false };
   }
   const e = await expandShortDoi(doi, { creds });
   return e.expanded && e.doi ? { doi: e.doi } : { written: doi, unexpanded: unexpandedAnswer(e) };

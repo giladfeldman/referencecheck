@@ -1886,17 +1886,6 @@ async function lookupRetraction(
       },
     };
   }
-  // The DOI to look up is not known (a shortDOI doi.org did not expand, or a DOI doi.org gave no
-  // answer about): no source is asked, each says why (0.6.0). Decided here, once, so a source
-  // added below cannot ask about the DOI as written (0.12.0, d-9fb101).
-  if (looked.unexpanded) {
-    for (const source of ['openretractions', 'crossref'] as const) {
-      if (sources.includes(source)) sourcesUnavailable.push({ source, ...looked.unexpanded });
-    }
-    return { info: { isRetracted: false, checked: false, sourcesChecked, sourcesUnavailable, originalPaperDOI: written, source: undefined } };
-  }
-  const cleanDOI = looked.doi;
-
   /**
    * A result is `checked` only when something actually answered AND nothing
    * failed. The `sourcesChecked.length > 0` half matters: `sources: []`
@@ -1906,82 +1895,119 @@ async function lookupRetraction(
   /** OpenRetractions' positive answer, when it gave one (see below). */
   let orPositive: RawRetractionInfo | undefined;
 
+  /** Asks OpenRetractions about `target`: records its answer, and a positive one in `orPositive`. */
+  const askOpenRetractions = async (target: string): Promise<void> => {
+      try {
+        const response = await axios.get(
+          `${OPEN_RETRACTIONS_API}/${encodeURIComponent(target)}`,
+          {
+            headers: {
+              Accept: 'application/json',
+              // Names the library and the caller, never a browser (0.12.0, d-1724d0).
+              'User-Agent': `referencecheck (mailto:${creds?.crossrefEmail || DEFAULT_POLITE_EMAIL})`,
+            },
+            timeout: 5000,
+          }
+        );
+
+        // Only a JSON answer is an answer: a parked domain serves HTML with a 200
+        // (measured 2026-11-22), which would otherwise read as "checked, not retracted".
+        const body = response.data;
+        // A record naming another DOI is another work's answer (review round 2).
+        const aboutAnother = !!body && typeof body === 'object' && body.doi != null
+          && (typeof body.doi !== 'string' || !sameDoiLoose(body.doi, target));
+        if (response.status === 200 && body && typeof body === 'object' && typeof body.retracted === 'boolean' && !aboutAnother) {
+          const data = response.data;
+          sourcesChecked.push('openretractions');
+
+          if (data.retracted === true) {
+            // A dedicated retraction index saying "yes" decides the verdict. Before 0.11.0 the
+            // cascade stopped here and reported `checked: true` with Crossref, though asked, never
+            // consulted (Sol r3 19); Crossref is now still asked (below), for coverage and for the
+            // record the replacement lookup starts from. Its fields do not replace these.
+            // A notice link naming the work itself is none (d-42399a), and only strings are bound.
+            const url = typeof data.retraction_notice_url === 'string' ? data.retraction_notice_url.trim() : '';
+            const urlDoi = url ? cleanDoiInput(url) : '';
+            const selfLink = !!urlDoi && DOI_SHAPE.test(urlDoi) && sameDoiLoose(urlDoi, target);
+            orPositive = {
+              isRetracted: true,
+              retractionType: 'retraction',
+              checked: true,
+              sourcesChecked,
+              sourcesUnavailable,
+              retractionDate: sameFormatDate(data.retraction_date),
+              retractionReason: typeof data.reason === 'string' ? data.reason : undefined,
+              retractionNoticeUrl: url && !selfLink ? url : undefined,
+              originalPaperDOI: target,
+              source: 'openretractions',
+            };
+          }
+        } else {
+          sourcesUnavailable.push({
+            source: 'openretractions',
+            reason: response.status !== 200 ? 'http_error' : 'malformed_response',
+            detail: response.status !== 200 ? String(response.status)
+              : aboutAnother ? `200 about another DOI (${String(body.doi).slice(0, 80)})` : '200 without a JSON retraction answer',
+          });
+        }
+      } catch (error: any) {
+        // A 404 here is an ANSWER (this DOI is not in the OpenRetractions index);
+        // a 429, timeout, 5xx or socket error is not, and must not be allowed to
+        // read as one further down.
+        const unavailable = classifyRequestFailure('openretractions', error, target);
+        if (unavailable) sourcesUnavailable.push(unavailable);
+        else sourcesChecked.push('openretractions');
+
+        // Silently fall back to Crossref (don't log routine network errors).
+        if (
+          error.code !== 'ECONNABORTED' &&
+          error.code !== 'EAI_AGAIN' &&
+          error.response?.status !== 404
+        ) {
+          log.warn('OpenRetractions check failed:', error.message);
+        }
+      }
+  };
+
+  // The DOI to look up is not known (a shortDOI doi.org did not expand, or a DOI doi.org gave no
+  // answer about): no source is asked, each says why (0.6.0). Decided here, once, so a source
+  // added below cannot ask about the DOI as written (0.12.0, d-9fb101).
+  if (looked.unexpanded) {
+    // One exception (0.12.0, d-74617e): OpenRetractions is asked about the spelling as written when
+    // doi.org only gave no answer (not for a shortDOI, which no record names). Its "retracted" for
+    // a record naming that very DOI is a finding about it; its "not retracted" is no answer about
+    // the DOI meant, so it is dropped (0.6.0 review round 3) and the result stays could-not-check.
+    const unexpanded = looked.unexpanded;
+    if (sources.includes('openretractions') && unexpanded.reason !== 'not_indexed' && !isShortFormDoi(written)) {
+      await askOpenRetractions(written);
+      if (orPositive) {
+        if (sources.includes('crossref')) sourcesUnavailable.push({ source: 'crossref', ...unexpanded });
+        return { info: { ...orPositive, checked: isChecked(), sourcesChecked, sourcesUnavailable } };
+      }
+      sourcesChecked.length = 0;
+      sourcesUnavailable.length = 0;
+    }
+    for (const source of ['openretractions', 'crossref'] as const) {
+      if (sources.includes(source)) sourcesUnavailable.push({ source, ...unexpanded });
+    }
+    return { info: { isRetracted: false, checked: false, sourcesChecked, sourcesUnavailable, originalPaperDOI: written, source: undefined } };
+  }
+  const cleanDOI = looked.doi;
+
   // OpenRetractions — only when the caller asked for it (see the file header). A shortDOI's
   // answer cannot be bound to a work (the record would name the full DOI, or none): no answer
-  // until it is expanded, as for every other source (review round 3). Nor a DOI doi.org gave no
-  // answer about (0.6.0 review round 3: OpenRetractions was asked about the spelling as written).
+  // until it is expanded, as for every other source (review round 3). A DOI doi.org gave no answer
+  // about is handled above.
   if (sources.includes('openretractions') && isShortFormDoi(cleanDOI)) {
     sourcesUnavailable.push({ source: 'openretractions', ...shortUnavailable });
   } else if (sources.includes('openretractions')) {
-    try {
-      const response = await axios.get(
-        `${OPEN_RETRACTIONS_API}/${encodeURIComponent(cleanDOI)}`,
-        {
-          headers: {
-            Accept: 'application/json',
-            // Names the library and the caller, never a browser (0.12.0, d-1724d0).
-            'User-Agent': `referencecheck (mailto:${creds?.crossrefEmail || DEFAULT_POLITE_EMAIL})`,
-          },
-          timeout: 5000,
-        }
-      );
-
-      // Only a JSON answer is an answer: a parked domain serves HTML with a 200
-      // (measured 2026-11-22), which would otherwise read as "checked, not retracted".
-      const body = response.data;
-      // A record naming another DOI is another work's answer (review round 2).
-      const aboutAnother = !!body && typeof body === 'object' && body.doi != null
-        && (typeof body.doi !== 'string' || !sameDoiLoose(body.doi, cleanDOI));
-      if (response.status === 200 && body && typeof body === 'object' && typeof body.retracted === 'boolean' && !aboutAnother) {
-        const data = response.data;
-        sourcesChecked.push('openretractions');
-
-        if (data.retracted === true) {
-          // A dedicated retraction index saying "yes" decides the verdict. Before 0.11.0 the
-          // cascade stopped here and reported `checked: true` with Crossref, though asked, never
-          // consulted (Sol r3 19); Crossref is now still asked (below), for coverage and for the
-          // record the replacement lookup starts from. Its fields do not replace these.
-          // A notice link naming the work itself is none (d-42399a), and only strings are bound.
-          const url = typeof data.retraction_notice_url === 'string' ? data.retraction_notice_url.trim() : '';
-          const urlDoi = url ? cleanDoiInput(url) : '';
-          const selfLink = !!urlDoi && DOI_SHAPE.test(urlDoi) && sameDoiLoose(urlDoi, cleanDOI);
-          orPositive = {
-            isRetracted: true,
-            retractionType: 'retraction',
-            checked: true,
-            sourcesChecked,
-            sourcesUnavailable,
-            retractionDate: sameFormatDate(data.retraction_date),
-            retractionReason: typeof data.reason === 'string' ? data.reason : undefined,
-            retractionNoticeUrl: url && !selfLink ? url : undefined,
-            originalPaperDOI: cleanDOI,
-            source: 'openretractions',
-          };
-        }
-      } else {
-        sourcesUnavailable.push({
-          source: 'openretractions',
-          reason: response.status !== 200 ? 'http_error' : 'malformed_response',
-          detail: response.status !== 200 ? String(response.status)
-            : aboutAnother ? `200 about another DOI (${String(body.doi).slice(0, 80)})` : '200 without a JSON retraction answer',
-        });
-      }
-    } catch (error: any) {
-      // A 404 here is an ANSWER (this DOI is not in the OpenRetractions index);
-      // a 429, timeout, 5xx or socket error is not, and must not be allowed to
-      // read as one further down.
-      const unavailable = classifyRequestFailure('openretractions', error, cleanDOI);
-      if (unavailable) sourcesUnavailable.push(unavailable);
-      else sourcesChecked.push('openretractions');
-
-      // Silently fall back to Crossref (don't log routine network errors).
-      if (
-        error.code !== 'ECONNABORTED' &&
-        error.code !== 'EAI_AGAIN' &&
-        error.response?.status !== 404
-      ) {
-        log.warn('OpenRetractions check failed:', error.message);
-      }
+    await askOpenRetractions(cleanDOI);
+    // doi.org says this DOI is not registered, nor without its ending: "not in this index" is
+    // then no clean answer about it (0.12.0, d-74617e). A "retracted" for it still stands.
+    const at = sourcesChecked.indexOf('openretractions');
+    if (looked.registered === false && !orPositive && at >= 0) {
+      sourcesChecked.splice(at, 1);
+      sourcesUnavailable.push({ source: 'openretractions', reason: 'not_indexed', detail: 'doi.org: not registered, as written or without its page ending' });
     }
   }
 
