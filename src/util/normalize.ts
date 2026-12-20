@@ -599,7 +599,23 @@ function groupRuns(text: string): Array<{ text: string; group: boolean }> | null
   return runs;
 }
 
+/**
+ * Organisations whose own name holds "and" or "&" after a first word that could be an author of
+ * its own ("Food and Drug Administration", "Food and Agriculture Organization of the United
+ * Nations", "Bill and Melinda Gates Foundation"), a closed list like the acronyms: the general
+ * rule cannot tell them from two bodies ("Gallup and Lumina Foundation"; d-d4489f).
+ */
+const AND_ORGANISATIONS = /\b(?:Food (?:and|&) (?:Drug Administration|Agriculture Organi[sz]ation)|National Oceanic (?:and|&) Atmospheric Administration|National Aeronautics (?:and|&) Space Administration|Substance Abuse (?:and|&) Mental Health Services Administration|Bill (?:and|&) Melinda Gates Foundation|Procter (?:and|&) Gamble)\b/gu;
+const KEPT_AND = '\uE000';
+const KEPT_AMP = '\uE001';
+
 function splitOne(text: string): string[] {
+  const kept = text.replace(AND_ORGANISATIONS, (m) => m.replace(/ and /u, ` ${KEPT_AND} `).replace(/ & /u, ` ${KEPT_AMP} `));
+  if (kept === text) return splitOneRaw(text);
+  return splitOneRaw(kept).map((a) => a.replace(new RegExp(KEPT_AND, 'gu'), 'and').replace(new RegExp(KEPT_AMP, 'gu'), '&'));
+}
+
+function splitOneRaw(text: string): string[] {
   const trimmed = text.trim();
   if (!trimmed) return [];
   const runs = groupRuns(trimmed);

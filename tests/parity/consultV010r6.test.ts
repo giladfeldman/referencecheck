@@ -45,4 +45,5 @@ describe('splitAuthorList: a run of organisation acronyms after commas', () => {
 // Round-6 findings withdrawn in round 7, each because the fix broke another real case (logged as debt):
 // "Gioia SMCL" vs "Gioia, Simone M.C.L." in deduplication (fix misread "Walter van BEEK"; from 0.12.0 a
 // further reading, tests/dedup/fourInitialsDedup.test.ts) and
-// "Food and Agriculture Organization of the United Nations" (fix joined "Gallup and Lumina Foundation").
+// "Food and Agriculture Organization of the United Nations" (fix joined "Gallup and Lumina Foundation"; from
+// 0.12.0 a closed list, tests/parity/andOrganisations.test.ts).
