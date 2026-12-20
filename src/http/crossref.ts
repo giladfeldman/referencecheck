@@ -851,6 +851,8 @@ interface TitleEvidence {
    * so the short-title allowance does not soften it (0.9.0, d-db9033).
    */
   back?: boolean;
+  /** The reference's own title could not be read, so the short-title allowance does not apply (d-c5133a). */
+  unread?: boolean;
 }
 
 /** Share of `words` whose stem occurs among the reference's word stems. */
@@ -1176,6 +1178,11 @@ function checkTitleOnce(referenceText: string, item: any, authors: readonly stri
   // not one word changed ("Neural nets" for "Neural networks" keeps the short-title allowance;
   // "Migrant labour in rural Kenya" for "Migrant wage dynamics" does not; 0.9.0, d-d1aed6).
   if (best && own && own.words.filter((w) => !fullStems.has(titleStem(w))).length >= 2) best.back = true;
+  // The reference's own title could not be read (no punctuation to bound it): a word it shares
+  // with a short record title may sit anywhere in the reference, so the short-title allowance
+  // has nothing to rest on (d-c5133a: 'Mathematics: The Tao of Data Science' passed for
+  // 'Okafor H 2019 Mathematics education after the pandemic Harvard Data Science Review 1 2').
+  if (best && !own) best.unread = true;
   return best ?? { check: 'not_comparable', words: 0, share: 0 };
 }
 
@@ -1898,7 +1905,7 @@ function validateDOIMatch(rawReferenceText: string, crossrefResult: any): MatchV
   // a candidate whose author AND year matched: the title cannot decide (one changed word is
   // a third or half of it), so it is `not_comparable`, not a rejection (round 11). A short
   // title sharing no word still rejects.
-  if (titleCheck === 'mismatched' && !notNotice && !title.back && title.words <= 3 && title.share > 0 && surnamesAgree && yearCheck === 'matched') {
+  if (titleCheck === 'mismatched' && !notNotice && !title.back && !title.unread && title.words <= 3 && title.share > 0 && surnamesAgree && yearCheck === 'matched') {
     titleCheck = 'not_comparable';
   }
   // A reference written without a title (physics, chemistry: "Perdew JP, Burke K, Ernzerhof M

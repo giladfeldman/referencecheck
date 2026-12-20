@@ -40,6 +40,12 @@ describe('journal-name words are not title evidence', () => {
   it('rejects a record whose title words the reference writes only in the journal name (no punctuation)', async () => {
     expect(await found(`Okafor H 2019 Mathematics education after the pandemic ${HDSR} 1 2`, 'The Data Science Revolution', HDSR)).toBeNull();
   });
+  it('rejects a 3-word record title whose one shared word may sit in the journal name (no punctuation, d-c5133a)', async () => {
+    expect(await found(`Okafor H 2019 Mathematics education after the pandemic ${HDSR} 1 2`, TAO, HDSR)).toBeNull();
+  });
+  it('control: a no-punctuation reference to the record itself is still accepted', async () => {
+    expect(await found(`Okafor H 2019 Mathematics The Tao of data science ${HDSR} 1 2`, TAO, HDSR)).toBe('10.1000/tj');
+  });
   it('control: accepts the record for its own title', async () => {
     expect(await found(`Okafor, H. (2019). Mathematics: The Tao of data science. ${HDSR}, 1(2).`, TAO, HDSR)).toBe('10.1000/tj');
   });
