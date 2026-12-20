@@ -217,7 +217,8 @@ rejected if any check is `mismatched`, in this order:
   word of a double surname can agree with a cited initial (`Ruiz, J.` against `Jiménez Ruiz`,
   Ismael). A romanised Cyrillic `Ya`, `Ia` or `Ja` (`Yu`, `Iu`, `Ju`, ...) abbreviated to two letters is one
   initial: `Sinai, Y.G.` agrees with `Ia.G.` (a written-out `Ian` is no `J`). The initials are read only where the entry's order is not ambiguous: family first with
-  initials after (`Smith, J. A.`, `Smith JA`, not `Smith J Sleep ...`) or, in a list opening with
+  initials after (`Smith, J. A.`, `Smith JA`, not `Smith J Sleep ...`; from 0.12.0 also four capitals after
+  the comma, `Kerr, AAFS`, unless they spell the record's journal, `Bibbins-Domingo, NEJM 2010`) or, in a list opening with
   an initial, initials before the surname (`J. A. Smith, K. Jones`). A record person with no given
   name, or one in a script that cannot be compared, decides nothing; a surname that is a name
   particle alone (`Le`, `De`, `Al`) is checked when the record's family name is exactly that word; written-out given names

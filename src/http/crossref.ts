@@ -1430,7 +1430,26 @@ function initialAgrees(initial: string, givenWord: string): boolean {
  * name (a misfiled deposit: family "Leslie Dutton", given "P."). A record person with no given
  * name, or one in a script that cannot be compared, decides nothing. Written-out given names ("Smith, John", "John Smith") are not read here.
  */
-function initialConflicts(words: readonly SectionWord[], titleAt: number, people: ReadonlyArray<{ family: string; given: string | null }>, unread: { order: number; noInitials: number; recordGiven: number }): InitialConflict[] {
+/**
+ * The record's journal as an acronym ("New England Journal of Medicine" NEJM, "Proceedings of the
+ * National Academy of Sciences" PNAS, a title in capitals such as "JAMA" itself): four capitals
+ * after a cited surname's comma that spell it are the journal, not initials (d-1f0c75).
+ */
+const ACRONYM_SKIP = new Set(['of', 'the', 'and', 'for', 'in', 'on', 'de', 'la', 'und', 'et']);
+function journalAcronyms(item: any): Set<string> {
+  const out = new Set<string>();
+  for (const key of ['container-title', 'short-container-title']) {
+    for (const name of Array.isArray(item?.[key]) ? item[key] : []) {
+      if (typeof name !== 'string') continue;
+      const words = name.split(/[^\p{L}]+/u).filter(Boolean);
+      out.add(words.filter((w) => !ACRONYM_SKIP.has(w.toLowerCase())).map((w) => w[0]).join('').toUpperCase());
+      for (const w of words) if (/^\p{Lu}{2,}$/u.test(w)) out.add(w);
+    }
+  }
+  return out;
+}
+
+function initialConflicts(words: readonly SectionWord[], titleAt: number, people: ReadonlyArray<{ family: string; given: string | null }>, unread: { order: number; noInitials: number; recordGiven: number }, journals: ReadonlySet<string> = new Set()): InitialConflict[] {
   const out: InitialConflict[] = [];
   // Each stop after a record surname was found is counted (v0.10.0 review, R2): the initials of
   // that person were not compared, and the outcome says how often and why.
@@ -1472,8 +1491,13 @@ function initialConflicts(words: readonly SectionWord[], titleAt: number, people
       } else {
         if (at > 0 && sameEntry(words, at - 1)) { unread.order += 1; break; }
         let k = j;
-        // Four capitals after the surname's comma are not read: "Kerr, AAFS" are initials but
-        // "Bibbins-Domingo, NEJM 2010" is a journal (v0.10.0 consult rounds 8-9).
+        // Four capitals after the surname's comma are initials ("Kerr, AAFS"), unless they spell
+        // the record's journal ("Bibbins-Domingo, NEJM 2010"; v0.10.0 consult rounds 8-9, d-1f0c75).
+        const four = words[k + 1]?.word;
+        if (k < words.length - 1 && words[k].after.trim() === ',' && four !== undefined && IS_INITIAL4.test(four) && !IS_INITIAL.test(four) && !journals.has(four.replace(/-/gu, ''))) {
+          initials.push(four);
+          k += 1;
+        }
         for (; k < words.length - 1 && sameEntry(words, k) && IS_INITIAL4.test(words[k + 1].word); k++) initials.push(words[k + 1].word);
         if (k < words.length - 1 && words[k].after.trim() === '' && runsOn(words[k + 1].word)) { unread.order += 1; break; }
       }
@@ -1865,7 +1889,7 @@ function validateDOIMatch(rawReferenceText: string, crossrefResult: any): MatchV
     // rejects (owner decision 2026-12-18, d-84296a: "reject any conflict"; 0.10.0 and earlier
     // accepted "Smith, J. A." for a record by Karen Smith).
     if (authorCheck === 'matched') {
-      conflicts = initialConflicts(words, titleAt, crossrefPeople, initialsNotRead);
+      conflicts = initialConflicts(words, titleAt, crossrefPeople, initialsNotRead, journalAcronyms(crossrefResult));
       if (conflicts.length > 0) authorCheck = 'mismatched';
     }
   }

@@ -19,8 +19,8 @@ const look = async (ref: string, item: any) => {
 
 describe('a four-capital word after a comma is not read as initials (round 9 withdrew the round-8 rule)', () => {
   // Real: "Bibbins-Domingo, NEJM 2010;362:590" (slide citation) for 10.1056/NEJMoa0907355. The round-8
-  // rule read NEJM as initials and rejected the right paper. "Kerr, AAFS" (EPA HERO 1712150) is left
-  // unread again: a known limit, logged as debt.
+  // rule read NEJM as initials and rejected the right paper. From 0.12.0 (d-1f0c75) "Kerr, AAFS"
+  // is read again, except where the four capitals spell the record's journal: fourInitialsComma.test.ts.
   const nejm = { score: 90, type: 'journal-article', DOI: '10.1056/NEJMoa0907355', title: ['Projected Effect of Dietary Salt Reductions on Future Cardiovascular Disease'], 'container-title': ['New England Journal of Medicine'], 'short-container-title': ['N Engl J Med'], volume: '362', issue: '7', page: '590-599', issued: date(2010, 2, 18), published: date(2010, 2, 18), author: [{ family: 'Bibbins-Domingo', given: 'Kirsten' }, { family: 'Chertow', given: 'Glenn M.' }] };
   it('real: "Bibbins-Domingo, NEJM 2010;362:590" has no initial conflict', async () => {
     axiosGetMock.mockResolvedValue({ status: 200, data: { message: { items: [nejm] } } });
