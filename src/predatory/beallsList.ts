@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { BeallsList } from './types.js';
+import { decodeEntities } from '../util/entities.js';
 
 // Lazy __dirname resolution to avoid import.meta.url at module level
 // (matches the worker's pattern; keeps Jest happy).
@@ -40,7 +41,9 @@ export function loadBeallsList(): BeallsList {
  * being collapsed to empty (D4). Punctuation and whitespace are separators.
  */
 function publisherTokens(name: string): string[] {
-  return name.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  // Decoded first: "Scientific &amp; Academic Publishing" is the listed "Scientific & Academic
+  // Publishing", not a name with the word "amp" in it (0.12.0).
+  return decodeEntities(name).toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 }
 
 /**

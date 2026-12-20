@@ -22,6 +22,7 @@ import {
 } from '../util/surnames.js';
 import { IS_INITIAL, IS_INITIAL4 } from '../util/initials.js';
 import { PART_WORD, ROMAN, partNumber, differentParts, recordParts, recordNamedPart } from '../util/parts.js';
+import { decodeEntities } from '../util/entities.js';
 
 export interface CrossrefResult {
   found: boolean;
@@ -2023,12 +2024,13 @@ function toCrossrefResult(message: any, score: number): CrossrefResult {
     found: true,
     // Cleaned: a record may hold its DOI padded or as a link (0.6.0).
     doi: cleanDoiInput(String(message.DOI ?? '')),
-    title: message.title?.[0] || message['short-title']?.[0],
+    // Decoded: Crossref serves some names escaped ("Oral Health &amp; Cosmesis"; 0.12.0).
+    title: decodeEntities(message.title?.[0] || message['short-title']?.[0]),
     authors: (Array.isArray(message.author) ? message.author : undefined)?.map((a: any) =>
       a.family ? `${a.family}${a.given ? `, ${a.given}` : ''}` : ''
     ).filter(Boolean) || [],
     publishedDate: workPublicationDate(message),
-    journal: message['container-title']?.[0] || message['short-container-title']?.[0],
+    journal: decodeEntities(message['container-title']?.[0] || message['short-container-title']?.[0]),
     score,
     rawData: message,
   };

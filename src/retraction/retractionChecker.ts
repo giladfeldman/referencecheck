@@ -125,6 +125,7 @@ import { doiForLookup, doiResolverLink } from '../doi/shortDoi.js';
 import { DEFAULT_POLITE_EMAIL } from '../http/credentials.js';
 import { log } from '../util/log.js';
 import { codeFault, isCrossrefOwnMiss, isJsonObject } from '../util/unavailable.js';
+import { decodeEntities } from '../util/entities.js';
 
 export type RetractionUnavailableReason =
   | 'rate_limited'
@@ -1398,16 +1399,9 @@ function isSameTitleLaterWork(cand: any, original: any, exclude: string[]): bool
   return !!dc && !!dor && comparePartialDates(dc, dor) === 1;
 }
 
-/** Undo the five XML entities (PubMed writes a SICI DOI's "<" as "&lt;"). */
+/** Undo the XML character references (PubMed writes a SICI DOI's "<" as "&lt;"). */
 function xmlText(s: string): string {
-  return s
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&apos;/g, "'")
-    .replace(/&#x([0-9a-f]+);/gi, (_m, h) => String.fromCodePoint(parseInt(h, 16)))
-    .replace(/&#(\d+);/g, (_m, d) => String.fromCodePoint(Number(d)))
-    .replace(/&amp;/g, '&');
+  return decodeEntities(s);
 }
 
 interface PubmedRecord {

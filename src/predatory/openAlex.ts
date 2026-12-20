@@ -7,6 +7,7 @@ import { sameDoi } from '../abstract/index.js';
 import { classifyRequestError, expect200, isJsonObject, type Unavailable } from '../util/unavailable.js';
 import { log } from '../util/log.js';
 import { doiForLookup, NO_DOI_READ } from '../doi/shortDoi.js';
+import { decodeEntities } from '../util/entities.js';
 
 /** OpenAlex could not answer: `found: false` then means "unknown", never "not in OpenAlex". */
 function unavailableResult(u: Unavailable): OpenAlexResult {
@@ -18,12 +19,12 @@ function unavailableResult(u: Unavailable): OpenAlexResult {
  * every word counts ("Law and Medicine" is not "Law Medicine"), except a "The" that opens or
  * closes the name: citations drop it ("Review of Economics and Statistics" for "The Review of
  * ...", "Lancet, The"; consult round 9), nor a closing "USA" after three or more words
- * ("Proceedings of the National Academy of Sciences, USA", round 10). An HTML-escaped "&amp;"
- * (Crossref titles carry some) reads as "&". The one definition used both to pick a name-search
+ * ("Proceedings of the National Academy of Sciences, USA", round 10). A character reference
+ * ("&amp;": Crossref titles carry some) reads as its character (decodeEntities). The one definition used both to pick a name-search
  * hit and to accept it in extractJournalMetadata.
  */
 export function journalNameKey(name: string): string {
-  return name.replace(/&amp;/gi, '&').normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
+  return decodeEntities(name).normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
     .replace(/&/g, ' and ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
     .replace(/^the (?=\S)/, '').replace(/(?<=\S) the$/, '')
     .replace(/^((?:\S+ ){2,}\S+) (?:usa|u s a)$/, '$1');
@@ -31,7 +32,7 @@ export function journalNameKey(name: string): string {
 
 /** Comparison key for a journal name: folded, with the connector words "and"/"the" dropped. */
 export function journalKey(name: string): string {
-  return foldForMatch(name.replace(/&amp;/gi, '&')).replace(/\b(?:and|the)\b/g, ' ').replace(/\s+/g, ' ').trim()
+  return foldForMatch(decodeEntities(name)).replace(/\b(?:and|the)\b/g, ' ').replace(/\s+/g, ' ').trim()
     .replace(/^((?:\S+ ){2,}\S+) (?:usa|u s a)$/, '$1');
 }
 

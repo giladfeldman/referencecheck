@@ -7,6 +7,7 @@ import { doiIdentityKey, normalizeIssn, PAGE_ENDING, parseDoi } from '../util/no
 import { doiSkippedNote, referenceDoi, referenceDoiRejected } from '../doi/doiShape.js';
 import { doiForLookup } from '../doi/shortDoi.js';
 import { YEAR_SRC } from '../util/years.js';
+import { decodeEntities } from '../util/entities.js';
 
 /** The Vancouver year slot ("Lancet. 2019;393:1", "2019 Mar 3;12(1)") and a closing IEEE year
  * (", 2015."), over the one year range the year readers use (0.9.0, d-9876b7). */
@@ -611,5 +612,9 @@ async function journalMetadataFor(reference: ReferenceInput, useOpenAlex: boolea
     if (n && out.issns.includes(n)) unreject(x);
   }
 
+  // The names as a reader prints them: Crossref serves some escaped ("Dentistry: Oral Health &amp;
+  // Cosmesis", 10.24966/dohc-6783/100009; 0.12.0).
+  if (metadata.journal) metadata.journal = decodeEntities(metadata.journal);
+  if (metadata.publisher) metadata.publisher = decodeEntities(metadata.publisher);
   return metadata;
 }

@@ -22,6 +22,7 @@ import { DEFAULT_POLITE_EMAIL } from '../http/credentials.js';
 import { DOI_SHAPE, doiIdentityKey } from '../util/normalize.js';
 import { workPublicationDate } from '../util/workStamp.js';
 import { europePmcDoiQuery, europePmcUnreadHits, expect200, isCrossrefOwnMiss } from '../util/unavailable.js';
+import { decodeEntities } from '../util/entities.js';
 
 /** Shortest text accepted as an abstract; shorter is usually a title echo or a stub. */
 export const MIN_ABSTRACT_CHARS = 200;
@@ -162,14 +163,6 @@ export function sameDoi(a: string | null | undefined, b: string | null | undefin
   return ka !== null && ka === key(b);
 }
 
-const ENTITIES: Record<string, string> = {
-  amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ',
-  ndash: '–', mdash: '—', minus: '−', le: '≤', ge: '≥', ne: '≠', plusmn: '±',
-  times: '×', deg: '°', lsquo: '‘', rsquo: '’', ldquo: '“', rdquo: '”', hellip: '…',
-  alpha: 'α', beta: 'β', gamma: 'γ', delta: 'δ', epsilon: 'ε', eta: 'η', theta: 'θ',
-  kappa: 'κ', lambda: 'λ', mu: 'μ', pi: 'π', rho: 'ρ', sigma: 'σ', tau: 'τ',
-  phi: 'φ', chi: 'χ', psi: 'ψ', omega: 'ω', Delta: 'Δ', Sigma: 'Σ', Omega: 'Ω',
-};
 
 /**
  * One abstract out of a JATS/HTML field. When the field holds several
@@ -188,16 +181,11 @@ export function cleanAbstractMarkup(raw: string): string {
   }
   s = s.replace(/<(?:jats:)?title\b[^>]*>[\s\S]*?<\/(?:jats:)?title>/gi, ' ');
   s = s.replace(/<\/?[A-Za-z][A-Za-z0-9:_-]*(?:\s[^<>]*)?\/?>/g, ' ');
-  s = s.replace(/&#x([0-9a-f]+);/gi, (m, h) => safeCodePoint(parseInt(h, 16)) ?? m);
-  s = s.replace(/&#(\d+);/g, (m, d) => safeCodePoint(parseInt(d, 10)) ?? m);
-  s = s.replace(/&([A-Za-z]+);/g, (m, n) => ENTITIES[n] ?? ENTITIES[n.toLowerCase()] ?? m);
+  s = decodeEntities(s);
   s = s.replace(/\s+/g, ' ').trim();
   return s.replace(/^(abstract|summary)\s*[:.]\s*/i, '').replace(/^(?:Abstract|ABSTRACT|abstract|Summary|SUMMARY|summary)\s+(?=[A-Z])/, '');
 }
 
-function safeCodePoint(cp: number): string | null {
-  return Number.isInteger(cp) && cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : null;
-}
 
 /**
  * Rebuild text from an OpenAlex abstract_inverted_index. Positions must be exactly
