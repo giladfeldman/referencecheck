@@ -59,7 +59,9 @@ export type EocUnavailableReason =
   /** Any other HTTP status, a search route's 404 included (a search answers "none" with an empty list). */
   | 'http_error'
   /** Crossref has no record of this DOI (a DataCite or Zenodo DOI, or a typo): no answer about the paper. */
-  | 'not_indexed';
+  | 'not_indexed'
+  /** No DOI was read from the reference: nothing was asked (0.12.0, d-7b5636). */
+  | 'invalid_doi';
 
 /**
  * One source's verdict for one DOI.

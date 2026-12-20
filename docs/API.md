@@ -86,7 +86,8 @@ interface ReferencecheckLogger {
 
 ```ts
 type UnavailableReason = 'not_indexed' | 'rate_limited' | 'server_error' | 'timeout'
-  | 'http_error' | 'network' | 'malformed_response' | 'internal_error';
+  | 'http_error' | 'network' | 'malformed_response' | 'internal_error'
+  | 'invalid_doi';  // no DOI read from the input: nothing asked (0.12.0; was not_indexed)
 interface Unavailable { reason: UnavailableReason; detail?: string }
 ```
 
@@ -439,7 +440,7 @@ patterns); it is not exported (`tests/parity/yearSets.test.ts`, `yearRules02.tes
 | `clearShortDoiCache()` | empties the expansion cache |
 | `doiForLookup(doi, creds?)` | `Promise<DoiForLookup>`: the DOI every lookup asks about. A shortDOI is expanded through `expandShortDoi`. A full DOI ending in a `PAGE_ENDING` or a `#...` fragment (`10.3389/x.01234/full`, copied from a journal page) comes back without it when doi.org's handle API says the DOI as written is not registered and the DOI without it is (two requests, cached; 0.6.0); a page ending before a fragment is dropped too (`/full#sec2`); a registered DOI such as `10.58079/pdf` is kept. When doi.org gave no answer about the DOI as written or without its ending, `unexpanded` is `{ reason: 'network' }` and no source is asked. Any other input comes back unchanged, with no request. doi.org is asked once per DOI: concurrent calls share the request, a "no answer" is kept for a minute |
 | `parseDoi(input)` | `ParsedDoi`: one reading of a DOI that `isMalformedDoi`, `isShortFormDoi`, deduplication and `doiForLookup` all share (0.6.0): `doi` (`cleanDoiInput`'s reading), `base` (`doi` without its fragment), `fragment` (a `#...` written bare, or `''`), `link` (written as a doi.org link, also inside a `doi:` label), `elsewhere` (a doi.org link that gives no DOI: it leads to another page than the DOI read from it, `resolverLinkLeadsElsewhere`, or to a resolver page such as `/help`; `doi` is then `''` and `shape` `malformed`) and `shape`: `full` (`DOI_SHAPE`), `short` (a shortDOI), `malformed` (anything else written) or `empty` |
-| `NO_DOI_READ` | The `Unavailable` (`not_indexed`, "no DOI read from the input") that `getCitationCountDetailed`, `getCitingWorksDetailed` and `resolveOpenAlexByDOI` report, with no request, when no DOI can be read from the input: a doi.org link that gives no DOI (0.6.0 review rounds 5-6); the per-reference checks report it for `referenceDoiRejected` |
+| `NO_DOI_READ` | The `Unavailable` (`invalid_doi`, "no DOI read from the input"; `not_indexed` before 0.12.0) that `getCitationCountDetailed`, `getCitingWorksDetailed` and `resolveOpenAlexByDOI` report, with no request, when no DOI can be read from the input: a doi.org link that gives no DOI (0.6.0 review rounds 5-6); the per-reference checks report it for `referenceDoiRejected` |
 | `resolverLinkLeadsElsewhere(raw)` | `true` when a doi.org link does not lead to the DOI read from it: a `.` or `..` path segment (also `%2e`) in the link or in the DOI it decodes to, or a raw backslash (an encoded `%5C` is part of the handle). `cleanDoiInput` gives `''` for such a link, so no check asks about it (0.6.0 review round 5) |
 | `resolverLinkWritesDoiGivingNone(raw)` | `true` when a doi.org link's path is written as a DOI (`10.` or `10/`) but the link leads elsewhere (`resolverLinkLeadsElsewhere`). In a reference's `url` only this is a DOI written that gives none; a doi.org web page there (`/help`, `/./`) is no DOI written (0.6.0 review round 8) |
 | `RESOLVER_HOST_SRC` | Regular-expression source (a string) for the DOI resolver's host as a link writes it: `doi.org`, `dx.`/`www.`, a trailing root dot. Whether a written value is a doi.org link is decided by the WHATWG URL parser after any `doi:` label is removed (`parseDoi(v).link`): an empty port, the scheme's default port (zero-padded too) and a percent-encoded host are the resolver; a link on any other port gives no DOI (`parseDoi(v).elsewhere`) (0.6.0 review rounds 8-10) |
@@ -721,7 +722,7 @@ interface EocReferenceResult {
 
 interface EocSourceReport { source: string; reason: EocUnavailableReason; detail?: string }
 type EocUnavailableReason = 'rate_limited' | 'timeout' | 'server_error' | 'network' | 'malformed_response' | 'not_indexed'
-  | 'http_error' | 'internal_error';
+  | 'http_error' | 'internal_error' | 'invalid_doi';
 type EocSourceOutcome =
   | { status: 'clean' }
   | { status: 'issue'; issue: ExpressionOfConcernIssue }

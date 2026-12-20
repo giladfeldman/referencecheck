@@ -19,7 +19,9 @@ export type UnavailableReason =
   /** A 200 whose body is not the source's answer (HTML, an empty body, a record of another work). */
   | 'malformed_response'
   /** A fault in this library or its setup (a TypeError while building or reading the request), never the network. */
-  | 'internal_error';
+  | 'internal_error'
+  /** No DOI was read from the input (empty, or a doi.org link that leads to no DOI): nothing was asked (0.12.0, d-7b5636). */
+  | 'invalid_doi';
 
 export interface Unavailable {
   reason: UnavailableReason;
