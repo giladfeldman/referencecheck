@@ -5,6 +5,9 @@
  * false merges and missed merges (deduplication at the README configuration), wrong
  * accepts and right rejects (the DOI matcher, with Crossref mocked to return the row's
  * candidate record). No network: the Crossref requests are answered in-process.
+ * Then the journal-metadata rows (0.12.0): per class, a journal name missing or wrong, a wrong
+ * ISSN or publisher, a value taken from another work's record (`extractJournalMetadata`, OpenAlex
+ * off); `--compare` also fails on a journal class worse than the given counts' `journal` block.
  *
  *     npm run build && node scripts/labelled-report.mjs
  *     node scripts/labelled-report.mjs --lib <dir>/dist/index.js   # another build, e.g. 0.2.x
@@ -18,7 +21,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { ROWS, MEASURES, scoreRows, tally } from '../tests/labelled/rows.mjs';
+import { ROWS, MEASURES, scoreRows, tally, JOURNAL_ROWS, JOURNAL_MEASURES, scoreJournalRows, tallyJournal } from '../tests/labelled/rows.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -49,6 +52,8 @@ const warn = console.warn;
 console.log = () => {};
 console.warn = () => {};
 const results = await scoreRows(lib, (next) => { items = next; });
+// The journal-metadata rows (0.12.0): a build without extractJournalMetadata has none.
+const journalResults = typeof lib.extractJournalMetadata === 'function' ? await scoreJournalRows(lib) : null;
 console.log = log;
 console.warn = warn;
 
@@ -79,7 +84,14 @@ if (args.includes('--halves')) {
   }
 }
 
-const out = { library: opt('--label') ?? path.relative(ROOT, libPath), classes: byClass, total };
+const journalByClass = journalResults ? tallyJournal(journalResults) : null;
+if (journalByClass) {
+  log(`journal rows: ${JOURNAL_ROWS.length}`);
+  log(`${pad('class', 56)}${pad('rows', 6)}${JOURNAL_MEASURES.map((m) => pad(m, 16)).join('')}`);
+  for (const [cls, t] of Object.entries(journalByClass).sort()) log(`${pad(cls, 56)}${pad(t.rows, 6)}${JOURNAL_MEASURES.map((m) => pad(t[m], 16)).join('')}`);
+} else log('journal rows: not scored (this build has no extractJournalMetadata)');
+
+const out = { library: opt('--label') ?? path.relative(ROOT, libPath), classes: byClass, total, ...(journalByClass ? { journal: journalByClass } : {}) };
 if (opt('--json')) fs.writeFileSync(opt('--json'), `${JSON.stringify(out, null, 2)}\n`);
 
 if (opt('--compare')) {
@@ -92,6 +104,14 @@ if (opt('--compare')) {
   }
   const errors = (x) => MEASURES.reduce((n, m) => n + x[m], 0);
   log(`errors: baseline ${errors(base.total)}, this build ${errors(total)}`);
+  // Journal rows: no class worse than the baseline's, when both were scored.
+  if (base.journal && journalByClass) {
+    for (const [cls, t] of Object.entries(journalByClass)) {
+      const b = base.journal[cls];
+      if (!b) continue;
+      for (const m of JOURNAL_MEASURES) if (t[m] > b[m]) worse.push(`${cls} ${m}: ${b[m]} -> ${t[m]}`);
+    }
+  }
   for (const w of worse) log(`WORSE ${w}`);
   if (worse.length > 0 || errors(total) >= errors(base.total)) process.exit(1);
 }

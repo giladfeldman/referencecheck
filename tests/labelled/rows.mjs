@@ -1133,3 +1133,88 @@ function addRound29Rows(addDoi) {
     addDoi('wrong:list-number', 'reject', text, rec(`n${k}w`, [['Mensah', 'Kofi']]), text.slice(0, 16));
   });
 }
+
+// ------------------------------------------------------------------ journal metadata rows (0.12.0)
+// The journal-metadata reader (`extractJournalMetadata`, OpenAlex off) on the frozen records in the
+// six reference shapes, labelled by construction from the record itself (d-9bf300). Kept apart
+// from ROWS, whose counts are frozen. Expected values are the record's, with character references
+// decoded ("&amp;" is "&"; a real record in the set carries one).
+//  - right:<shape>          the record attached and the text's venue given: its journal, its
+//                           first ISSN, its publisher
+//  - other-record:<shape>   another work's record attached: none of its journal, ISSNs or publisher
+//  - text-issn:<shape>      no record, the record's first ISSN written with its label: that ISSN
+//  - page-range:<shape>     no record, a page range that passes the ISSN check digit: no ISSN
+//  - foreign-issn:<shape>   the record attached and another journal's ISSN written: the record's
+//                           ISSN, the written one listed as not taken
+const decodeRefs = (s) => (typeof s === 'string' ? s.replace(/&amp;/g, '&') : s);
+const PAGE_RANGE = '1004-1028'; // passes the ISSN check digit
+const JOURNAL_WORKS = WORKS.filter(({ w }) => typeof w.record['container-title']?.[0] === 'string');
+
+function buildJournalRows() {
+  const rows = [];
+  JOURNAL_WORKS.forEach(({ file, w }, k) => {
+    const issns = (Array.isArray(w.record.ISSN) ? w.record.ISSN : []).map((x) => x.toUpperCase());
+    const journal = decodeRefs(cleanTitle(w.record['container-title'][0]));
+    const publisher = decodeRefs(w.record.publisher);
+    // The next work in another journal, with ISSNs of its own.
+    const other = JOURNAL_WORKS.map((_, j) => JOURNAL_WORKS[(k + 1 + j) % JOURNAL_WORKS.length].w)
+      .find((o) => o.record['container-title'][0] !== w.record['container-title'][0] && Array.isArray(o.record.ISSN) && o.record.ISSN.length > 0 && !o.record.ISSN.some((x) => issns.includes(x.toUpperCase())));
+    for (const [shape, render] of Object.entries(TEXT_SHAPES)) {
+      const text = render(w);
+      const add = (cls, reference, expect) => rows.push({ kind: 'journal', cls: `${cls}:${shape}`, note: file, reference, expect });
+      add('right', { raw_text: text, doi: w.doi, doi_crossref_data: w.record, parsed_data: { source: w.journal } }, { journal, issn: issns[0] ?? null, publisher });
+      if (other) {
+        add('other-record', { raw_text: text, doi: w.doi, doi_crossref_data: other.record, parsed_data: { source: w.journal } },
+          { journal: decodeRefs(w.journal), issn: null, publisher: null, notFrom: other.record });
+        if (issns.length > 0) {
+          add('foreign-issn', { raw_text: `${text} ISSN ${other.record.ISSN[0]}.`, doi: w.doi, doi_crossref_data: w.record, parsed_data: { source: w.journal } },
+            { journal, issn: issns[0], publisher, notTaken: other.record.ISSN[0].toUpperCase() });
+        }
+      }
+      // No record: the journal is read from the text, compared case and punctuation aside.
+      if (issns.length > 0) add('text-issn', { raw_text: `${text} ISSN ${issns[0]}.` }, { journal, issn: issns[0], publisher: null, loose: true });
+      add('page-range', { raw_text: `${text.replace(/\.$/, '')}, pp. ${PAGE_RANGE}.` }, { journal, issn: null, publisher: null, loose: true });
+    }
+  });
+  return rows;
+}
+
+export const JOURNAL_ROWS = buildJournalRows();
+
+/** The error counts of a journal row: a wrong or missing journal, ISSN or publisher, or a value taken from another work's record. */
+export const JOURNAL_MEASURES = ['journalMissing', 'journalWrong', 'issnWrong', 'publisherWrong', 'takenFromOther'];
+
+/** A journal name, case, accents and punctuation aside (for a name read from the text). */
+const nameKey = (s) => (typeof s === 'string' ? s.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim() : null);
+
+/** Score the journal rows against one build (`lib.extractJournalMetadata`; OpenAlex off, no network). */
+export async function scoreJournalRows(lib) {
+  const results = [];
+  for (const row of JOURNAL_ROWS) {
+    const m = await lib.extractJournalMetadata(row.reference, false);
+    const e = row.expect;
+    const errors = {
+      journalMissing: e.journal !== null && !m.journal,
+      journalWrong: !!m.journal && (e.loose ? nameKey(m.journal) !== nameKey(e.journal) : m.journal !== e.journal),
+      issnWrong: (m.issn ?? null) !== e.issn || (e.notTaken !== undefined && !(m.issnTextRejected ?? []).includes(e.notTaken)),
+      publisherWrong: (m.publisher ?? null) !== e.publisher,
+      takenFromOther: e.notFrom !== undefined && (
+        (m.journal ?? null) === decodeRefs(e.notFrom['container-title'][0]) && e.notFrom['container-title'][0] !== row.reference.parsed_data?.source
+        || (e.notFrom.ISSN ?? []).map((x) => x.toUpperCase()).includes(m.issn ?? '')
+        || (m.publisher ?? null) === decodeRefs(e.notFrom.publisher)),
+    };
+    results.push({ row, metadata: m, errors, ok: !Object.values(errors).some(Boolean) });
+  }
+  return results;
+}
+
+/** Per class: rows and each journal error count. */
+export function tallyJournal(results) {
+  const byClass = {};
+  for (const { row, errors } of results) {
+    const t = (byClass[`${row.kind}/${row.cls}`] ??= { rows: 0, ...Object.fromEntries(JOURNAL_MEASURES.map((k) => [k, 0])) });
+    t.rows += 1;
+    for (const k of JOURNAL_MEASURES) if (errors[k]) t[k] += 1;
+  }
+  return byClass;
+}
