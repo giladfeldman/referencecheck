@@ -63,3 +63,30 @@ describe('AgriXiv and IndiaRxiv preprints registered off OSF (consult 2026-12-20
     expect(detectKnownPreprintFromText('https://ops.iihr.res.in/index.php/OtherJournal/article/view/5')).toBeNull();
   });
 });
+
+describe('SportRxiv and AgriXiv homes off OSF (consult 2026-12-20 round 5)', () => {
+  // Real, read 2026-12-20: 10.51224 is shared (a 60-record sample: 50 SportRxiv preprints
+  // srxiv.<n> / sportrxiv.<n> on sportrxiv.org, 10 STORK journal and book records).
+  it.each([
+    ['10.51224/SRXIV.141', 'SportRxiv'],
+    ['10.51224/sportrxiv.12', 'SportRxiv'],
+  ])('%s -> %s', (doi, server) => {
+    expect(detectKnownPreprintFromDoi(doi)).toBe(server);
+  });
+  it.each(['10.51224/cik.2026.5', '10.51224/b1003'])('control: STORK record %s is no preprint', (doi) => {
+    expect(detectKnownPreprintFromDoi(doi)).toBeNull();
+  });
+  it.each([
+    // Reference 27 of 10.3389/fspor.2025.1710224; Crossref's resource URL of 10.51224/SRXIV.141.
+    ['https://sportrxiv.org/index.php/server/preprint/view/141', 'SportRxiv'],
+    // Reference 65 of 10.3390/ani13020234 (agriRxiv's earlier CABI address), and the current
+    // mirror of 10.31220/agriRxiv.2021.00090.
+    ['https://agrirxiv.org/search-details/?pan=20210434722', 'AgriXiv'],
+    ['https://agrixiv.agrijournal.com.cn/en/article/doi/10.31220/agriRxiv.2021.00090', 'AgriXiv'],
+  ])('%s -> %s', (text, server) => {
+    expect(detectKnownPreprintFromText(text)).toBe(server);
+  });
+  it('control: a STORK journal page is no preprint address', () => {
+    expect(detectKnownPreprintFromText('https://storkjournals.org/index.php/cik/article/view/12')).toBeNull();
+  });
+});

@@ -150,6 +150,11 @@ export const KNOWN_PREPRINT_URL_PATTERNS: ReadonlyArray<{ pattern: RegExp; serve
   // earlier OJS repository (10.35543/indiarxiv.50) and AgriXiv's CABI pages (10.31220/agriRxiv.2020.00019).
   { pattern: host(String.raw`ops\.iihr\.res\.in\/index\.php\/indiarxiv`), server: 'IndiaRxiv' },
   { pattern: host(String.raw`cabidigitallibrary\.org\/doi\/(?:abs\/|full\/|pdf\/|epdf\/)?10\.31220\/agrirxiv\.\d{4}\.\d+`), server: 'AgriXiv' },
+  // agriRxiv's earlier CABI search page (reference 65 of 10.3390/ani13020234; the domain has since
+  // changed hands, so only this path), its mirror, and SportRxiv's own server (round 5).
+  { pattern: host(String.raw`agrirxiv\.org\/search-details`), server: 'AgriXiv' },
+  { pattern: host(String.raw`agrixiv\.agrijournal\.com\.cn`), server: 'AgriXiv' },
+  { pattern: host(String.raw`sportrxiv\.org`), server: 'SportRxiv' },
   { pattern: host(String.raw`ecsarxiv\.org`), server: 'ECSarXiv' },
   { pattern: host(String.raw`frenxiv\.org`), server: 'Frenxiv' },
   { pattern: host(String.raw`marxiv\.org`), server: 'MarXiv' },

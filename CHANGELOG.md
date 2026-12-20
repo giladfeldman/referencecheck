@@ -29,7 +29,10 @@ original, and notice dates that are the paper's own date stamp are no longer rep
   indiarxiv.org (Crossref's IndiaRxiv records point there, e.g. 10.35543/indiarxiv14). AgriXiv and
   IndiaRxiv preprints registered off OSF are named too: DOIs 10.31220/agriRxiv.<year>.<n> and
   10.35543/indiarxiv.<n> (half of a 100-record AgriXiv sample; no other OSF prefix had such DOIs) and
-  their addresses on cabidigitallibrary.org and ops.iihr.res.in/index.php/IndiaRxiv. Not
+  their addresses on cabidigitallibrary.org and ops.iihr.res.in/index.php/IndiaRxiv; agriRxiv's earlier
+  agrirxiv.org/search-details page and its agrixiv.agrijournal.com.cn mirror; SportRxiv's own DOIs
+  (10.51224/srxiv.<n>, 10.51224/sportrxiv.<n>; STORK journals share the prefix and stay unnamed) and
+  sportrxiv.org. Not
   read, though OSF still lists them: agrixiv.org and mediarxiv.org (now unrelated sites), lawarxiv.org
   (no answer), mindrxiv.org (404).
 
