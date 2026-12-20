@@ -32,7 +32,9 @@ original, and notice dates that are the paper's own date stamp are no longer rep
   their addresses on cabidigitallibrary.org and ops.iihr.res.in/index.php/IndiaRxiv; agriRxiv's earlier
   agrirxiv.org/search-details page and its agrixiv.agrijournal.com.cn mirror; SportRxiv's own DOIs
   (10.51224/srxiv.<n>, 10.51224/sportrxiv.<n>; STORK journals share the prefix and stay unnamed) and
-  sportrxiv.org. Not
+  sportrxiv.org. A reference with a 10.31219 DOI and a link naming an OSF server that carries that
+  prefix (Law Archive, Accounting Research & Thought, CoP, NewAddictionsX) names that server, not OSF
+  Preprints (10.31219/osf.io/4r3nf_v1). Not
   read, though OSF still lists them: agrixiv.org and mediarxiv.org (now unrelated sites), lawarxiv.org
   (no answer), mindrxiv.org (404).
 
@@ -101,7 +103,9 @@ original, and notice dates that are the paper's own date stamp are no longer rep
   and now carries this flag, naming the DOI. Over 4,027 real reference/record pairs it fires on 3, each
   a real preprint-only citation (e.g. SciBERT, cited as an arXiv preprint, matched to its EMNLP paper
   10.18653/v1/D19-1371); the 61 physics references that cite the journal and add the arXiv number are
-  not flagged. Consumer action: show the flag to the author as "you cite the preprint; this DOI is the
+  not flagged. A journal named in the title's own sentence counts as the venue
+  ("Higher spin black holes, JHEP 05 (2011) 022 [arXiv:1103.4304]", references 4-5 of
+  10.1007/JHEP12(2013)027, were flagged); the 4,027 pairs still give exactly the 3. Consumer action: show the flag to the author as "you cite the preprint; this DOI is the
   published version". `status` and `result` are unchanged.
 
 - **A title that is only "Retracted" or "Withdrawn" is a marker** (owner decision 2026-12-19). Real

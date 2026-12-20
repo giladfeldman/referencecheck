@@ -90,3 +90,22 @@ describe('SportRxiv and AgriXiv homes off OSF (consult 2026-12-20 round 5)', () 
     expect(detectKnownPreprintFromText('https://storkjournals.org/index.php/cik/article/view/12')).toBeNull();
   });
 });
+
+describe('a link naming an OSF server that shares the OSF Preprints DOI (consult 2026-12-20 round 6)', () => {
+  // Real: Law Archive's 10.31219/osf.io/4r3nf_v1 carries the shared 10.31219 prefix.
+  it('real 10.31219/osf.io/4r3nf_v1 with its Law Archive link: named Law Archive (was: OSF Preprints)', async () => {
+    const { checkReferenceForPreprintDetailed } = await import('../../src/index.js');
+    const r = await checkReferenceForPreprintDetailed({ doi: '10.31219/osf.io/4r3nf_v1', url: 'https://osf.io/preprints/lawarchive/4r3nf' } as any);
+    expect(r.issues[0]?.description).toMatch(/a Law Archive preprint/);
+  });
+  it('control: the DOI alone stays OSF Preprints', async () => {
+    const { checkReferenceForPreprintDetailed } = await import('../../src/index.js');
+    const r = await checkReferenceForPreprintDetailed({ doi: '10.31219/osf.io/4r3nf_v1' } as any);
+    expect(r.issues[0]?.description).toMatch(/an? OSF Preprints preprint/);
+  });
+  it('constructed control: a PsyArXiv link next to an OSF Preprints DOI does not rename it', async () => {
+    const { checkReferenceForPreprintDetailed } = await import('../../src/index.js');
+    const r = await checkReferenceForPreprintDetailed({ doi: '10.31219/osf.io/4r3nf_v1', url: 'https://osf.io/preprints/psyarxiv/abcde' } as any);
+    expect(r.issues[0]?.description).toMatch(/OSF Preprints preprint/);
+  });
+});

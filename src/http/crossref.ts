@@ -852,8 +852,10 @@ function endsSentence(token: string): boolean {
   return !(/^\p{Lu}$/u.test(bare) || /^(?:I{1,3}|IV|VI{0,3}|IX|X)$/u.test(bare));
 }
 
-/** `rest`: the reference's sentences after its title sentence (the venue, volume, year ...). */
-interface OwnTitle { words: string[]; part: boolean; rest: string }
+/** `rest`: the reference's sentences after its title sentence (the venue, volume, year ...);
+ *  `after`: the words of the title sentence after the title's last word that are not the record's
+ *  title words ("Higher spin black holes, JHEP 05 (2011) 022": "jhep 05 022"). */
+interface OwnTitle { words: string[]; part: boolean; rest: string; after: string }
 
 /** A token that is an author's initials ("J.", "SJ,", "M.-L."). */
 const INITIALS_TOKEN = /^\p{Lu}(?:[.-]{0,2}\p{Lu}){0,2}[.,;]*$/u;
@@ -894,7 +896,7 @@ function ownTitle(referenceText: string, item: any, titleStems: ReadonlySet<stri
   const names = new Set(authors.flatMap((n) => foldForMatch(n).split(' ')));
   const main = typeof item?.title?.[0] === 'string' ? item.title[0] : '';
   const hasSubtitle = typeof item?.subtitle?.[0] === 'string' || /\S\s*(?:[:?]|\s[-–—]\s)\s*\S/u.test(main);
-  let best: { words: string[]; part: boolean; hits: number; rest: string } | null = null;
+  let best: { words: string[]; part: boolean; hits: number; rest: string; after: string } | null = null;
   for (const [si, tokens] of sentences.entries()) {
     const seq: Array<{ w: string; counts: boolean; hit: boolean; tok: string; initials: boolean }> = [];
     for (const tok of tokens) {
@@ -950,9 +952,10 @@ function ownTitle(referenceText: string, item: any, titleStems: ReadonlySet<stri
     const recordSet = new Set(recordWords);
     const letterAt = seq.findIndex((x, i) => i >= last && /^\p{L}\.$/u.test(x.tok) && recordSet.has(x.w) && x.w === recordWords.at(-1));
     const runOn = letterAt >= 0 ? seq.slice(letterAt + 1).map((x) => x.w) : [];
-    best = { words, part, hits: hitAt.length, rest: [...runOn, ...sentences.slice(si + 1).map((s) => s.join(' '))].join(' ') };
+    const afterTitle = seq.slice(last + 1).filter((x) => !recordSet.has(x.w) && !titleStems.has(titleStem(x.w))).map((x) => x.w).join(' ');
+    best = { words, part, hits: hitAt.length, rest: [...runOn, ...sentences.slice(si + 1).map((s) => s.join(' '))].join(' '), after: afterTitle };
   }
-  return best && { words: best.words, part: best.part, rest: best.rest };
+  return best && { words: best.words, part: best.part, rest: best.rest, after: best.after };
 }
 
 /** A preprint server, a preprint, or a manuscript not (yet) in a journal, named in a reference. */
@@ -1021,7 +1024,9 @@ function citedPreprintFor(referenceText: string, item: any, authors: readonly st
   const fullStems = new Set(distinctive(titleSequence(crossrefTitle(item))).map(titleStem));
   const own = ownTitle(referenceText, item, fullStems, authors);
   if (!own) return null;
-  const rest = own.rest.replace(/https?:\/\/\S+|\b10\.\d{4,9}\/\S+|\barxiv:\s*\S+/giu, ' ');
+  // The venue may follow the title in its own sentence ("Higher spin black holes, JHEP 05 (2011)
+  // 022 [arXiv:1103.4304]", references 4-5 of 10.1007/JHEP12(2013)027; consult 2026-12-20).
+  const rest = `${own.after} ${own.rest}`.replace(/https?:\/\/\S+|\b10\.\d{4,9}\/\S+|\barxiv:\s*\S+/giu, ' ');
   const venue = foldForMatch(rest).split(' ').filter((w) => /^\p{L}{3,}$/u.test(w) && !NOT_VENUE_PREPRINT.has(w) && !CITED_PREPRINT.test(w));
   return venue.length === 0 ? mark[0] : null;
 }

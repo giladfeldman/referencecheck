@@ -57,4 +57,18 @@ describe('controls: no flag', () => {
     expect(r.doi?.toLowerCase()).toBe("10.2139/ssrn.3477551");
     expect(r.flags).toEqual([]);
   });
+  // Consult 2026-12-20 round 6 (Sol): the venue follows the title in its own sentence, after a
+  // comma (JHEP/INSPIRE style). References 4 and 5 of 10.1007/JHEP12(2013)027, as Crossref holds them.
+  it.each([
+    ["M. Gutperle and P. Kraus, Higher spin black holes, JHEP 05 (2011) 022 [\narXiv:1103.4304\n\n] [\nINSPIRE\n\n].", {"DOI": "10.1007/jhep05(2011)022", "type": "journal-article", "title": ["Higher spin black holes"], "author": [{"family": "Gutperle", "given": "Michael"}, {"family": "Kraus", "given": "Per"}], "published": {"date-parts": [[2011, 5]]}, "container-title": ["Journal of High Energy Physics"], "score": 90}],
+    ["P. Kraus and E. Perlmutter, Partition functions of higher spin black holes and their CFT duals, JHEP 11 (2011) 061 [\narXiv:1108.2567\n\n] [\nINSPIRE\n\n].", {"DOI": "10.1007/jhep11(2011)061", "type": "journal-article", "title": ["Partition functions of higher spin black holes and their CFT duals"], "author": [{"family": "Kraus", "given": "Per"}, {"family": "Perlmutter", "given": "Eric"}], "published": {"date-parts": [[2011, 11]]}, "container-title": ["Journal of High Energy Physics"], "score": 90}],
+  ])("real (cited in 10.1007/JHEP12(2013)027): %s names JHEP in the title sentence", async (text, record) => {
+    const r = await look(text as string, record);
+    expect(r.doi?.toLowerCase()).toBe((record as any).DOI);
+    expect(r.flags).toEqual([]);
+  });
+  it("constructed: the same style citing only arXiv is still flagged", async () => {
+    const r = await look("M. Gutperle and P. Kraus, Higher spin black holes, arXiv:1103.4304 [INSPIRE].", {"DOI": "10.1007/jhep05(2011)022", "type": "journal-article", "title": ["Higher spin black holes"], "author": [{"family": "Gutperle", "given": "Michael"}, {"family": "Kraus", "given": "Per"}], "published": {"date-parts": [[2011, 5]]}, "container-title": ["Journal of High Energy Physics"], "score": 90});
+    expect(r.flags).toHaveLength(1);
+  });
 });

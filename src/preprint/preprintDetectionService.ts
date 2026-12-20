@@ -124,6 +124,9 @@ function host(address: string): RegExp {
   );
 }
 
+/** OSF servers whose preprints carry the OSF Preprints DOI prefix 10.31219 (registrants.ts). */
+const OSF_PREPRINTS_DOI_SERVERS: ReadonlySet<string> = new Set(['Law Archive', 'Accounting Research & Thought', 'CoP', 'NewAddictionsX']);
+
 export const KNOWN_PREPRINT_URL_PATTERNS: ReadonlyArray<{ pattern: RegExp; server: string }> = [
   { pattern: host(String.raw`psyarxiv\.com`), server: 'PsyArXiv' },
   { pattern: host(String.raw`arxiv\.org`), server: 'arXiv' },
@@ -393,7 +396,14 @@ export async function checkReferenceForPreprintDetailed(written: ReferenceInput)
       const found = server ? heuristic(server, authorDoi, authorDoi) : fromText(false) ?? [];
       return { issues: found, complete: false, unavailable: authorUnresolved };
     }
-    if (server) return done(heuristic(server, authorDoi, authorDoi));
+    if (server) {
+      // 10.31219 is shared by OSF Preprints and the OSF servers that carry its DOI: a link naming
+      // one of those servers names the preprint more precisely (real 10.31219/osf.io/4r3nf_v1 with
+      // osf.io/preprints/lawarchive/4r3nf is Law Archive; consult 2026-12-20 round 6).
+      const linkServer = server === 'OSF Preprints' ? fromText(true)?.[0]?.metadata?.preprintServer : undefined;
+      const named = linkServer && OSF_PREPRINTS_DOI_SERVERS.has(linkServer) ? linkServer : server;
+      return done(heuristic(named, authorDoi, authorDoi));
+    }
     const status = await checkPreprintStatus(authorDoi);
     if (status.answered) return fromStatus(status);
     const link = fromText(false);
