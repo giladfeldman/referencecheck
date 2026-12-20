@@ -871,6 +871,23 @@ function endsSentence(token: string): boolean {
  *  title words ("Higher spin black holes, JHEP 05 (2011) 022": "jhep 05 022"). */
 interface OwnTitle { words: string[]; part: boolean; rest: string; after: string }
 
+/** Letters of the scripts written without spaces between words. */
+const UNSPACED_SCRIPT = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
+
+/**
+ * A Chinese, Japanese or Korean reference with its fields separated as words are: full-width
+ * punctuation read as its ASCII form ("。" as "."), and a space after a field's punctuation that
+ * runs straight into the next field ("探究[J].现代语言学,2026"), so the title sentence ends where
+ * the reference ends it (d-084afc). Any other reference is returned unchanged.
+ */
+function cjkSpaced(referenceText: string): string {
+  if (!UNSPACED_SCRIPT.test(referenceText)) return referenceText;
+  return referenceText
+    .normalize('NFKC')
+    .replace(/[。｡]/gu, '.')
+    .replace(/([.,;:?!\]])(?=[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}‘“"])/gu, '$1 ');
+}
+
 /** A token that is an author's initials ("J.", "SJ,", "M.-L."). */
 const INITIALS_TOKEN = /^\p{Lu}(?:[.-]{0,2}\p{Lu}){0,2}[.,;]*$/u;
 
@@ -891,7 +908,7 @@ function ownTitle(referenceText: string, item: any, titleStems: ReadonlySet<stri
   const sentences: string[][] = [];
   let cur: string[] = [];
   let depth = 0;
-  for (const token of referenceText.split(/\s+/u).filter(Boolean)) {
+  for (const token of cjkSpaced(referenceText).split(/\s+/u).filter(Boolean)) {
     if (/^[‘“"]/u.test(token) && cur.length) { sentences.push(cur); cur = []; }
     const opens = (token.match(/[([]/gu) ?? []).length;
     const closes = (token.match(/[)\]]/gu) ?? []).length;
@@ -902,7 +919,9 @@ function ownTitle(referenceText: string, item: any, titleStems: ReadonlySet<stri
     // Conference ...', IEEE style): the words after it are the venue, not the title (0.8.0,
     // consult round 1: a real publication-list entry was rejected for its own record).
     // An opening quote alone does not end the sentence it opens.
-    const opensOnly = /^[‘“"]/u.test(token) && !/.[’”"][,.;:]?$/u.test(token);
+    // A token holding its own closing quote ('“经”的语法化路径探究[J].', a quoted word inside a
+    // Chinese title written without spaces) is not an opening quote alone (d-084afc).
+    const opensOnly = /^[‘“"]/u.test(token) && !/[’”"]/u.test(token.slice(1));
     const closesQuote = /^[‘“"]/u.test(cur[0] ?? '') && /[’”"][,.;:]$/u.test(token);
     if ((endsSentence(token) && !opensOnly) || closesQuote) { sentences.push(cur); cur = []; depth = 0; }
   }
