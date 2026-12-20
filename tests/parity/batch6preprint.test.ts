@@ -38,6 +38,10 @@ describe('preprint addresses are read as the link host', () => {
     ['https://example.org/go/https://arxiv.org/abs/1'],
     ['https://example.org/?u=www.arxiv.org'],
     ['https://notwww.arxiv.org.example.org/abs/1'],
+    // d-d7adb1's three examples (consult 0.6.0 rounds 9, 14, 17), kept by the v0.11.0 host rule.
+    ['https://example.com/arxiv.org/x'],
+    ['https://example.org/?next=https://arxiv.org/abs/1'],
+    ['https://doi.org/10.1126/science.1256151?from=arxiv.org'],
   ])('constructed: %s is no preprint link', (text) => {
     expect(detectKnownPreprintFromText(text)).toBeNull();
   });
