@@ -1887,8 +1887,8 @@ async function lookupRetraction(
         {
           headers: {
             Accept: 'application/json',
-            'User-Agent':
-              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+            // Names the library and the caller, never a browser (0.12.0, d-1724d0).
+            'User-Agent': `referencecheck (mailto:${creds?.crossrefEmail || DEFAULT_POLITE_EMAIL})`,
           },
           timeout: 5000,
         }

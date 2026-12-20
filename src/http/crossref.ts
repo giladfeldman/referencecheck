@@ -61,7 +61,8 @@ function getCrossrefEmail(creds?: MetadataCredentials): string {
  * against api.crossref.org directly).
  */
 export function getCrossrefUserAgent(creds?: MetadataCredentials): string {
-  return `Scimeto/1.0 (mailto:${getCrossrefEmail(creds)})`;
+  // The library's name, never one consumer's (0.12.0, d-1724d0: it said Scimeto/1.0 for every caller).
+  return `referencecheck (mailto:${getCrossrefEmail(creds)})`;
 }
 
 /**
