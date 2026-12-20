@@ -787,6 +787,30 @@ describe('retracted-and-replaced is told apart only on recorded evidence', () =>
     });
   });
 
+  // d-825ee9, CONSTRUCTED from labs-jama.json: two Retract-and-Replace entries, each naming a
+  // replacement whose lookup fails. The order of Labs entries carries no meaning, so `detail`
+  // must read the same either way.
+  it('the failed note lookups read the same whatever the order of the Labs entries', async () => {
+    const details: string[] = [];
+    for (const order of [[0, 1], [1, 0]]) {
+      const labs = clone(fixture('retraction/labs-jama.json'));
+      const base = labs.data.message['cr-labs-updates'][0];
+      const entries = ['10.1001/jama.2099.00001', '10.1001/jama.2099.00002'].map((d) => ({ ...base, reasons: ['Retract and Replace'], notes: `Replaced by ${d}` }));
+      labs.data.message['cr-labs-updates'] = order.map((i) => entries[i]);
+      serve({
+        [JAMA]: fixture('retraction/retracted-rw-jama.json'),
+        [JAMA_NOTICE]: fixture('retraction/jama-notice.json'),
+        ['labs:' + JAMA]: labs,
+        '10.1001/jama.2099.00001': httpError(429),
+        '10.1001/jama.2099.00002': httpError(503),
+      });
+      details.push(String((await checkRetraction(JAMA)).replacement.detail));
+    }
+    expect(details[0]).toContain('jama.2099.00001');
+    expect(details[0]).toContain('jama.2099.00002');
+    expect(details[1]).toBe(details[0]);
+  });
+
   it.each([['etract and Replace'], ['+Retract and Replace'], ['Retract and Replace'], ['retract and replace'], ['  Retract  and  Replace  ']])(
     'the reason %j is recognised (Labs cuts the first character; the CSV prefixes "+")',
     async (reason) => {

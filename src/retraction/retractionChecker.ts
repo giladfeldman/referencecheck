@@ -1702,7 +1702,10 @@ async function findReplacement(
         // replacement DOI is reported; the status stays `replaced`. No registration-agency call.
         const confirmed = new Map<string, string>();
         let unresolvedCued = 0;
-        const groups = rr.flatMap((u) => doiCandidatesFromNotes(u.notes));
+        // In a fixed order (by DOI): the order of Labs entries carries no meaning, and it set the
+        // order of the failed lookups in `detail` (d-825ee9).
+        const groups = rr.flatMap((u) => doiCandidatesFromNotes(u.notes))
+          .sort((x, y) => (x.forms[x.forms.length - 1] ?? '').localeCompare(y.forms[y.forms.length - 1] ?? ''));
         for (const group of groups) {
           if (!group.cued) continue;
           const forms = group.forms.filter((c) => !exclude.some((x) => sameDoiLoose(c, x)));

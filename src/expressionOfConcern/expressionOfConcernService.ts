@@ -184,8 +184,10 @@ async function checkCrossrefForEOC(doi: string, creds?: MetadataCredentials): Pr
       const d = typeof u.DOI === 'string' ? cleanDoiInput(u.DOI) : '';
       if (d && !sameDoi(d, doi) && !noticeByKey.has(doiIdentityKey(d))) noticeByKey.set(doiIdentityKey(d), d);
     }
-    const notices = [...noticeByKey.values()];
-    const recordedBy = [...new Set(eocs.map((u) => u.source).filter((x) => typeof x === 'string'))];
+    // Sorted: the order of a record's entries carries no meaning, so it must not change the
+    // text (d-825ee9: eoc-two-sources.json read "retraction-watch, publisher" or the reverse).
+    const notices = [...noticeByKey.values()].sort();
+    const recordedBy = [...new Set(eocs.map((u) => u.source).filter((x): x is string => typeof x === 'string'))].sort();
     return {
       status: 'issue',
       issue: {
@@ -228,6 +230,12 @@ async function checkCrossrefForEOC(doi: string, creds?: MetadataCredentials): Pr
  * `commentsCorrectionsList`, so the check never fired. An empty result list is a
  * definitive "no record"; a 200 without a result list is `malformed_response`.
  */
+/** A sort key for a Europe PMC hit: its PubMed id, zero-padded so it orders as a number, then its record id. */
+function hitKey(article: any): string {
+  const pmid = typeof article?.pmid === 'string' && /^\d{1,12}$/.test(article.pmid) ? article.pmid.padStart(12, '0') : '~';
+  return `${pmid} ${String(article?.id ?? '')}`;
+}
+
 async function checkPubmedForEOC(doi: string): Promise<EocSourceOutcome> {
   try {
     const response = await axios.get('https://www.ebi.ac.uk/europepmc/webservices/rest/search', {
@@ -271,7 +279,9 @@ async function checkPubmedForEOC(doi: string): Promise<EocSourceOutcome> {
       const links = readRecords(raw == null ? undefined : Array.isArray(raw) ? raw : [raw], 'type');
       if (links.unreadable) unreadable = true;
       const found = links.records.filter((c) => /^expression of concern in$/i.test(c.type.trim()));
-      if (found.length > 0 && !eocArticle) eocArticle = article;
+      // The hit named is the one with the lowest PubMed id, not the first returned: hit order
+      // carries no meaning (d-825ee9).
+      if (found.length > 0 && (!eocArticle || hitKey(article) < hitKey(eocArticle))) eocArticle = article;
       eoc.push(...found);
     }
     if (eoc.length === 0) {
@@ -292,7 +302,8 @@ async function checkPubmedForEOC(doi: string): Promise<EocSourceOutcome> {
           doi,
           journalName: article.journalInfo?.journal?.title ?? article.journalTitle,
           // One notice carried by two hits is named once (round 4).
-          details: [...new Set(eoc.map((c) => (c.id ? `notice: ${c.source ?? 'MED'} ${c.id}` : '')).filter(Boolean))].join('; ') || undefined,
+          // Sorted, like the Crossref reader: entry order carries no meaning (d-825ee9).
+          details: [...new Set(eoc.map((c) => (c.id ? `notice: ${c.source ?? 'MED'} ${c.id}` : '')).filter(Boolean))].sort().join('; ') || undefined,
           source: 'PubMed',
         },
       },
