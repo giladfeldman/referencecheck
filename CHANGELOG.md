@@ -135,8 +135,8 @@ original, and notice dates that are the paper's own date stamp are no longer rep
   month, 1 January of its year, its cover day, or its publication day). Retraction, withdrawal, removal,
   OpenRetractions, correction (`replyDate`) and expression-of-concern (`dateIssued`) dates now skip
   them and take the real notice's date, or are left out. Real: 10.1016/j.jobcr.2020.10.013 was dated
-  2020-10-01, now 2021-09-20 (PubMed); 10.3390/cells11111822 correction 2022-06-02, now the notice's
-  2024-04-19; 10.2166/ws.2023.293 concern 2023-11-03, now 2026-06-20. Measured on 240 sampled stamps:
+  2020-10-01, now 2021-09-20 (PubMed); 10.3390/cells11111822 correction 2022-06-02, now no date (the notice
+  10.3390/cells13080714 is still named); 10.2166/ws.2023.293 concern 2023-11-03, now 2026-06-20. Measured on 240 sampled stamps:
   wrong in every checkable retraction (102/102); 2 of 15 withdrawal/removal stamps were within 5 days.
   Consumer action: a missing date means "not known", not "same day".
 

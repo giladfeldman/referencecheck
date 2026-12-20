@@ -836,9 +836,10 @@ full DOI, the one the decision was made on, and absent when a link or the text d
 servers (`DOI_REGISTRANTS` rows with a `server`: SSRN, PsyArXiv and the other Center for Open
 Science servers (OSF Preprints, SocArXiv, MetaArXiv, EdArXiv, …), bioRxiv/medRxiv, arXiv,
 Preprints.org, Research Square, ChemRxiv, Cambridge Open Engage, Authorea, TechRxiv, engrXiv,
-EarthArXiv, EcoEvoRxiv), which needs no request; otherwise Crossref: `posted-content` or
-subtype `preprint` gives `IS_PREPRINT` (with the published version from `is-preprint-of` when
-deposited), and a non-empty `has-preprint` relation gives `HAS_PREPRINT_VERSION`.
+EarthArXiv, EcoEvoRxiv), which needs no request; otherwise Crossref: subtype `preprint`, or
+`posted-content` with no subtype, gives `IS_PREPRINT`, with the published version from
+`is-preprint-of` when deposited (other `posted-content` subtypes hold supplementary tables, blog
+posts and conference abstracts, and are not preprints); and a non-empty `has-preprint` relation gives `HAS_PREPRINT_VERSION`.
 
 | Export | Returns |
 |---|---|
@@ -1155,7 +1156,7 @@ under its original text with status `invalid_doi` (never dropped).
 
 | Code | Severity | From | Meaning |
 |---|---|---|---|
-| `IS_PREPRINT` | warning | `checkReferenceForPreprint` | the cited work is a preprint (known server, or Crossref `posted-content`) |
+| `IS_PREPRINT` | warning | `checkReferenceForPreprint` | the cited work is a preprint (known server, or a Crossref record of subtype `preprint`, or `posted-content` with no subtype) |
 | `HAS_PREPRINT_VERSION` | info | `checkReferenceForPreprint` | the cited work has a preprint version |
 | `OA_AVAILABLE` | info | `checkReferenceForOpenAccess` | Unpaywall lists an open-access copy |
 | `EOC_DETECTED` | warning | expression-of-concern checks | Crossref records an expression of concern |
