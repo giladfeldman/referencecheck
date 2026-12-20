@@ -395,7 +395,8 @@ typo in the reference, a name the author also goes by (Kristóf J. C. Nyíri cit
 for 10.1023/A:1014438529050), a garbled reference, or a wrong Crossref deposit; the flag says the
 two differ, not which is right. One flag per
 conflicting author per candidate; the candidate is in `rejected` with a reason starting
-`Initial mismatch:`. `ambiguous_author_list`: the reference's author section is a comma-only list
+`Initial mismatch:`; the flag is dropped when a later candidate is accepted, since that record's
+authors agree with the reference (the rejection stays). `ambiguous_author_list`: the reference's author section is a comma-only list
 of three or more single words with no initials, so the authors were not compared and
 title and year decided; set even when the search finds no candidate, but not when the record
 found opens the reference with its title (a title-first reference whose title is a comma list:

@@ -1998,7 +1998,8 @@ export interface DoiSearchOutcome {
  *   ("Smith, J. A." against Karen Smith): a likely typo in the initial, or a name the author also goes by. `doi`
  *   is the candidate, `author` names the surname, the reference's initial and the record's given
  *   name. One flag per conflicting author per candidate; the candidate is in `rejected` with a
- *   reason starting "Initial mismatch: ".
+ *   reason starting "Initial mismatch: ". Dropped when a later candidate is accepted (its authors
+ *   agree with the reference); the rejection stays in `rejected`.
  * - `ambiguous_author_list` (d-8b663f): the author section is a comma-only list of three or more
  *   single capitalised words with no initial ("Smith, John, Jones, Kate", "Smith, Jones, Brown,
  *   Lee"), which cannot be read one way; the author check of every candidate is
@@ -2176,6 +2177,13 @@ async function findDOIFromSearchAPI(
       log.debug(`DOI ${item.DOI} accepted (score: ${item.score})`);
       outcome.result = { ...toCrossrefResult(item, item.score), ...checksOf(matchValidation) };
       outcome.status = 'found';
+      // A rejected candidate's initial conflict no longer describes the result: the accepted
+      // record's authors agree with the reference (d-125539, consult v0.10.0 round 2). The
+      // rejection and its reason stay in `rejected`.
+      if (outcome.flags) {
+        outcome.flags = outcome.flags.filter((f) => f.code !== 'author_initial_conflict');
+        if (outcome.flags.length === 0) delete outcome.flags;
+      }
       const read = citedPreprintFor(referenceText, item, extractAuthorsFromReference(referenceText).names);
       if (read && 'skipped' in read) {
         const n = (outcome.citedPreprintNotFlagged ??= { recordIsPreprint: 0, recordOnPreprintPrefix: 0, titleNotRead: 0, venueNamed: 0 });
