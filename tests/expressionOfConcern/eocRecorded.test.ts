@@ -66,13 +66,13 @@ describe('Crossref: the concern is read from updated-by', () => {
   it('a healthy paper is clean (control)', async () => {
     serve(fixture('crossref/not-retracted.json'), fixture('europepmc/no-eoc.json'));
     const r = await checkReferenceForEOCDetailed(ref('10.1038/nature12373'));
-    expect(r).toEqual({ issues: [], sourcesChecked: ['CrossRef', 'PubMed'], sourcesNotCovering: [], sourcesUnavailable: [], complete: true });
+    expect(r).toEqual({ issues: [], sourcesChecked: ['CrossRef', 'PubMed'], sourcesNotCovering: [], sourcesUnavailable: [], complete: true, doiRead: { doi: '10.1038/nature12373', field: 'doi', written: '10.1038/nature12373' } });
   });
 
   it('a paper Europe PMC holds no record of was not checked there, and that is no failure (0.12.0, d-1c3e17)', async () => {
     serve(fixture('crossref/not-retracted.json'), fixture('europepmc/not-found.json'));
     const r = await checkReferenceForEOCDetailed(ref('10.1038/nature12373'));
-    expect(r).toEqual({ issues: [], sourcesChecked: ['CrossRef'], sourcesNotCovering: ['PubMed'], sourcesUnavailable: [], complete: true });
+    expect(r).toEqual({ issues: [], sourcesChecked: ['CrossRef'], sourcesNotCovering: ['PubMed'], sourcesUnavailable: [], complete: true, doiRead: { doi: '10.1038/nature12373', field: 'doi', written: '10.1038/nature12373' } });
   });
 
   it('a retraction or new version is not an expression of concern (control)', async () => {

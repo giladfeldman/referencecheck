@@ -24,8 +24,8 @@
 
 import type { ReferenceInput } from '../types.js';
 import type { MetadataCredentials } from '../http/credentials.js';
-import { doiSkippedNote, referenceDoi, referenceDoiRejected, type SkippedDoiField } from '../doi/doiShape.js';
-import { doiForLookup, NO_DOI_READ } from '../doi/shortDoi.js';
+import { referenceDoi, referenceDoiRejected, type SkippedDoiField } from '../doi/doiShape.js';
+import { NO_DOI_READ, resolveReferenceDoi, type ReferenceDoiRead } from '../doi/shortDoi.js';
 import axios, { AxiosError } from 'axios';
 import { crossrefGet } from '../http/crossref.js';
 import { cleanDoiInput, compareNoticeDays, doiIdentityKey, noticeDay } from '../util/normalize.js';
@@ -91,6 +91,8 @@ export interface EocSourceReport {
 export interface EocReferenceResult {
   /** The DOI fields written before the one checked and not read as its DOI (0.12.0, d-d13463; `skippedDoiFields`). */
   doiSkipped?: SkippedDoiField[];
+  /** The DOI checked and how it was read from the reference (0.12.0, d-7a322a). */
+  doiRead?: ReferenceDoiRead;
   issues: ExpressionOfConcernIssue[];
   /** Sources that actually answered — the only basis for a "no concerns" claim. */
   sourcesChecked: string[];
@@ -376,14 +378,6 @@ export async function checkReferenceForEOCDetailed(
   reference: ReferenceInput,
   creds?: MetadataCredentials,
 ): Promise<EocReferenceResult> {
-  return { ...(await eocForReference(reference, creds)), ...doiSkippedNote(reference) };
-}
-
-async function eocForReference(
-  reference: ReferenceInput,
-  creds?: MetadataCredentials,
-): Promise<EocReferenceResult> {
-  const written = referenceDoi(reference);
 
   // No DOI is not a failure to check — there is nothing to look up. `complete`
   // stays true so a bibliography of DOI-less references is not reported as
@@ -392,16 +386,16 @@ async function eocForReference(
   if (referenceDoiRejected(reference)) {
     return { issues: [], sourcesChecked: [], sourcesNotCovering: [], complete: false, sourcesUnavailable: SOURCES.map((s) => ({ source: s.name, ...NO_DOI_READ })) };
   }
-  if (!written) {
+  if (!referenceDoi(reference)) {
     return { issues: [], sourcesChecked: [], sourcesNotCovering: [], sourcesUnavailable: [], complete: true };
   }
   // A shortDOI (`10/abc`) is expanded through doi.org first (0.6.0): a source's record could
   // otherwise be another work's. One that cannot be expanded gets no answer from any source.
-  const { doi, unexpanded } = await doiForLookup(written, creds);
+  const { doi = '', unexpanded, notes } = await resolveReferenceDoi(reference, creds);
   if (unexpanded) {
     return {
       issues: [], sourcesChecked: [], sourcesNotCovering: [], complete: false,
-      sourcesUnavailable: SOURCES.map((s) => ({ source: s.name, ...unexpanded })),
+      sourcesUnavailable: SOURCES.map((s) => ({ source: s.name, ...unexpanded })), ...notes,
     };
   }
 
@@ -439,6 +433,7 @@ async function eocForReference(
     sourcesNotCovering,
     sourcesUnavailable,
     complete: sourcesUnavailable.length === 0,
+    ...notes,
   };
 }
 

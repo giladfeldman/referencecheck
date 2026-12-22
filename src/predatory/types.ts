@@ -1,4 +1,5 @@
 import type { SkippedDoiField } from '../doi/doiShape.js';
+import type { ReferenceDoiRead } from '../doi/shortDoi.js';
 export interface BeallsList {
   lastUpdated: string;
   source: string;
@@ -93,6 +94,8 @@ export interface JournalMetadata {
   venueConflicts?: VenueConflict[];
   /** The DOI fields written before the one checked and not read as its DOI (0.12.0, d-d13463; `skippedDoiFields`). */
   doiSkipped?: SkippedDoiField[];
+  /** The DOI read (a full one; a shortDOI is not expanded here) and how it was read from the reference (0.12.0, d-7a322a). */
+  doiRead?: ReferenceDoiRead;
   journal?: string;
   issn?: string;
   /** ISSNs Crossref listed that fail the ISSN check digit (not used for any lookup). */

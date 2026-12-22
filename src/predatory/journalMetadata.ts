@@ -4,8 +4,8 @@ import type { MetadataCredentials } from '../http/credentials.js';
 import { log } from '../util/log.js';
 import { searchOpenAlexByJournalName, resolveOpenAlexByDOI, journalNameKey } from './openAlex.js';
 import { doiIdentityKey, normalizeIssn, PAGE_ENDING, parseDoi } from '../util/normalize.js';
-import { doiSkippedNote, referenceDoi, referenceDoiRejected } from '../doi/doiShape.js';
-import { doiForLookup } from '../doi/shortDoi.js';
+import { doiSkippedNote, referenceDoi, referenceDoiCandidates, referenceDoiRejected } from '../doi/doiShape.js';
+import { doiForLookup, doiNotes, type ReferenceDoiNotes } from '../doi/shortDoi.js';
 import { YEAR_SRC } from '../util/years.js';
 import { decodeEntities } from '../util/entities.js';
 import { journalFromLocator, namesBookOrProceedings, PUBLISHER } from './journalFromLocator.js';
@@ -273,7 +273,16 @@ function mayShorten(written: string, full: string): boolean {
 }
 
 export async function extractJournalMetadata(reference: ReferenceInput, useOpenAlex: boolean = true, creds?: MetadataCredentials): Promise<JournalMetadata> {
-  return { ...(await journalMetadataFor(reference, useOpenAlex, creds)), ...doiSkippedNote(reference) };
+  return { ...(await journalMetadataFor(reference, useOpenAlex, creds)), ...journalDoiNotes(reference) };
+}
+
+/** Which DOI was read, without a request: a shortDOI or a page ending is left to the checks that resolve it. */
+function journalDoiNotes(reference: ReferenceInput): ReferenceDoiNotes {
+  const doi = referenceDoi(reference);
+  const field = referenceDoiCandidates(reference).find((c) => c.doi === doi)?.field;
+  const read = parseDoi(doi);
+  if (!field || read.shape !== 'full' || read.fragment || PAGE_ENDING.test(doi)) return doiSkippedNote(reference);
+  return doiNotes(reference, field, doi);
 }
 
 async function journalMetadataFor(reference: ReferenceInput, useOpenAlex: boolean, creds?: MetadataCredentials): Promise<JournalMetadata> {

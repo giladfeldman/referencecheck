@@ -5,8 +5,8 @@
 
 import type { ReferenceInput } from '../types.js';
 import type { MetadataCredentials } from '../http/credentials.js';
-import { doiSkippedNote, referenceDoi, referenceDoiRejected, type SkippedDoiField } from '../doi/doiShape.js';
-import { doiForLookup, NO_DOI_READ } from '../doi/shortDoi.js';
+import { referenceDoi, referenceDoiRejected, type SkippedDoiField } from '../doi/doiShape.js';
+import { NO_DOI_READ, resolveReferenceDoi, type ReferenceDoiRead } from '../doi/shortDoi.js';
 import { shortDoiRelation } from '../doi/relationShortDoi.js';
 import { crossrefGet } from '../http/crossref.js';
 import { cleanDoiInput, compareNoticeDays, DOI_SHAPE, doiIdentityKey, noticeDay } from '../util/normalize.js';
@@ -42,6 +42,8 @@ export type RepliesUnavailableReason = UnavailableReason;
 export interface RepliesReferenceResult {
   /** The DOI fields written before the one checked and not read as its DOI (0.12.0, d-d13463; `skippedDoiFields`). */
   doiSkipped?: SkippedDoiField[];
+  /** The DOI checked and how it was read from the reference (0.12.0, d-7a322a). */
+  doiRead?: ReferenceDoiRead;
   issues: CitationRepliesIssue[];
   complete: boolean;
   unavailable?: { reason: RepliesUnavailableReason; detail?: string };
@@ -245,17 +247,13 @@ export async function checkReferenceForReplies(reference: ReferenceInput, creds?
  * signature can tell them apart. No DOI is not a failure to check: `complete` stays true.
  */
 export async function checkReferenceForRepliesDetailed(reference: ReferenceInput, creds?: MetadataCredentials): Promise<RepliesReferenceResult> {
-  return { ...(await repliesForReference(reference, creds)), ...doiSkippedNote(reference) };
-}
-
-async function repliesForReference(reference: ReferenceInput, creds?: MetadataCredentials): Promise<RepliesReferenceResult> {
   // A DOI written as a doi.org link that gives none was not checked (0.6.0 review round 6).
   if (referenceDoiRejected(reference)) return { issues: [], complete: false, unavailable: NO_DOI_READ };
   if (!referenceDoi(reference)) return { issues: [], complete: true };
   // A shortDOI is expanded through doi.org (0.6.0); one that cannot be gets no answer.
-  const { doi, unexpanded } = await doiForLookup(referenceDoi(reference), creds);
-  if (unexpanded) return { issues: [], complete: false, unavailable: unexpanded };
-  return checkForReplies(doi, creds);
+  const { doi = '', unexpanded, notes } = await resolveReferenceDoi(reference, creds);
+  if (unexpanded) return { issues: [], complete: false, unavailable: unexpanded, ...notes };
+  return { ...(await checkForReplies(doi, creds)), ...notes };
 }
 
 /**

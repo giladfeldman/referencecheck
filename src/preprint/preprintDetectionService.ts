@@ -10,7 +10,7 @@ import { cleanDoiInput, DOI_SHAPE, formatDateParts, parseDoi, SHORT_DOI } from '
 import { sameDoi } from '../abstract/index.js';
 import { classifyRequestError, isCrossrefOwnMiss, isJsonObject, isWebAddress, readRecords, relationDoi, type Unavailable } from '../util/unavailable.js';
 import { log } from '../util/log.js';
-import { doiResolverLink, NO_DOI_READ, referenceForLookup } from '../doi/shortDoi.js';
+import { doiNotes, doiResolverLink, NO_DOI_READ, referenceForLookup, type ReferenceDoiRead } from '../doi/shortDoi.js';
 import { shortDoiRelation } from '../doi/relationShortDoi.js';
 import { doiSkippedNote, referenceDoiCandidates, referenceDoiRejected, type SkippedDoiField } from '../doi/doiShape.js';
 
@@ -224,6 +224,8 @@ export function detectKnownPreprintFromText(text: string | null | undefined): st
 export interface PreprintReferenceResult {
   /** The DOI fields written before the one checked and not read as its DOI (0.12.0, d-d13463; `skippedDoiFields`). */
   doiSkipped?: SkippedDoiField[];
+  /** The DOI checked and how it was read from the reference (0.12.0, d-7a322a). */
+  doiRead?: ReferenceDoiRead;
   issues: PreprintIssue[];
   complete: boolean;
   unavailable?: Unavailable;
@@ -454,13 +456,21 @@ export async function checkReferenceForPreprint(reference: ReferenceInput): Prom
  * (`10/abc`) is `complete: false`.
  */
 export async function checkReferenceForPreprintDetailed(written: ReferenceInput): Promise<PreprintReferenceResult> {
-  return { ...(await preprintForReference(written)), ...doiSkippedNote(written) };
+  const looked = await referenceForLookup(written);
+  const result = await preprintForReference(looked);
+  const { authorDoi, suggestedDoi } = preprintDois(looked.reference);
+  const doi = authorDoi || suggestedDoi;
+  const field = referenceDoiCandidates(looked.reference).find((c) => c.doi === doi && (c.field === 'suggested_doi') === !authorDoi)?.field;
+  // Decided on a link or the citation text, not on the suggested DOI: no DOI was checked.
+  const fromText = !authorDoi && result.issues.length > 0 && !result.issues[0].metadata?.doi;
+  if (!doi || !field || fromText || looked.unexpandedReasons[field]) return { ...result, ...doiSkippedNote(written, field) };
+  return { ...result, ...doiNotes(written, field, doi) };
 }
 
-async function preprintForReference(written: ReferenceInput): Promise<PreprintReferenceResult> {
+async function preprintForReference(looked: Awaited<ReturnType<typeof referenceForLookup<ReferenceInput>>>): Promise<PreprintReferenceResult> {
   // Every shortDOI the reference holds (doi, suggested_doi, a doi.org url) is expanded through
   // doi.org first (0.6.0); before, a shortDOI was never looked up.
-  const { reference, unexpanded, unexpandedReasons } = await referenceForLookup(written);
+  const { reference, unexpanded, unexpandedReasons } = looked;
   // reason: raw_text and url are optional fields some callers add beyond the declared input type.
   const rawText = (reference as any).raw_text as string | undefined;
   const url = (reference as any).url as string | undefined;

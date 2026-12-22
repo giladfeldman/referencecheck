@@ -4,8 +4,8 @@
  */
 
 import type { ReferenceInput } from '../types.js';
-import { doiSkippedNote, referenceDoi, referenceDoiRejected, type SkippedDoiField } from '../doi/doiShape.js';
-import { doiForLookup, NO_DOI_READ } from '../doi/shortDoi.js';
+import { referenceDoi, referenceDoiRejected, type SkippedDoiField } from '../doi/doiShape.js';
+import { NO_DOI_READ, resolveReferenceDoi, type ReferenceDoiRead } from '../doi/shortDoi.js';
 import axios from 'axios';
 import { sameDoi } from '../abstract/index.js';
 import { DEFAULT_POLITE_EMAIL, type MetadataCredentials } from '../http/credentials.js';
@@ -37,6 +37,8 @@ export interface OpenAccessIssue {
 export interface OpenAccessReferenceResult {
   /** The DOI fields written before the one checked and not read as its DOI (0.12.0, d-d13463; `skippedDoiFields`). */
   doiSkipped?: SkippedDoiField[];
+  /** The DOI checked and how it was read from the reference (0.12.0, d-7a322a). */
+  doiRead?: ReferenceDoiRead;
   issues: OpenAccessIssue[];
   complete: boolean;
   unavailable?: Unavailable;
@@ -151,22 +153,15 @@ export async function checkReferenceForOpenAccessDetailed(
   reference: ReferenceInput,
   creds?: MetadataCredentials,
 ): Promise<OpenAccessReferenceResult> {
-  return { ...(await openAccessForReference(reference, creds)), ...doiSkippedNote(reference) };
-}
-
-async function openAccessForReference(
-  reference: ReferenceInput,
-  creds?: MetadataCredentials,
-): Promise<OpenAccessReferenceResult> {
   // A DOI written as a doi.org link that gives none was not checked (0.6.0 review round 6).
   if (referenceDoiRejected(reference)) return { issues: [], complete: false, unavailable: NO_DOI_READ };
   if (!referenceDoi(reference)) return { issues: [], complete: true };
   // A shortDOI is expanded through doi.org (0.6.0); one that cannot be gets no answer.
-  const { doi, unexpanded } = await doiForLookup(referenceDoi(reference), creds);
-  if (unexpanded) return { issues: [], complete: false, unavailable: unexpanded };
+  const { doi = '', unexpanded, notes } = await resolveReferenceDoi(reference, creds);
+  if (unexpanded) return { issues: [], complete: false, unavailable: unexpanded, ...notes };
   const answer = await checkOpenAccessStatus(doi, creds);
-  if ('unavailable' in answer) return { issues: [], complete: false, unavailable: answer.unavailable };
-  return { issues: answer.issue ? [answer.issue] : [], complete: true };
+  if ('unavailable' in answer) return { issues: [], complete: false, unavailable: answer.unavailable, ...notes };
+  return { issues: answer.issue ? [answer.issue] : [], complete: true, ...notes };
 }
 
 /**

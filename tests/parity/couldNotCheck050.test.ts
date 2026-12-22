@@ -91,7 +91,7 @@ describe('replies', () => {
   });
   it('control: the record of this DOI with no replies is complete', async () => {
     route([['api.crossref.org', () => ok({ message: { DOI: DOI.toUpperCase(), relation: {} } })]]);
-    expect(await lib.checkReferenceForRepliesDetailed(ref())).toEqual({ issues: [], complete: true });
+    expect(await lib.checkReferenceForRepliesDetailed(ref())).toEqual({ issues: [], complete: true, doiRead: { doi: DOI, field: 'doi', written: DOI } });
   });
 });
 
@@ -125,7 +125,7 @@ describe('preprint', () => {
   });
   it('control: a journal-article record of this DOI is complete and clean', async () => {
     route([['api.crossref.org', () => ok({ message: { DOI, type: 'journal-article' } })]]);
-    expect(await lib.checkReferenceForPreprintDetailed(ref())).toEqual({ issues: [], complete: true });
+    expect(await lib.checkReferenceForPreprintDetailed(ref())).toEqual({ issues: [], complete: true, doiRead: { doi: DOI, field: 'doi', written: DOI } });
   });
   it('control: no DOI, link or preprint text is complete (nothing to look up)', async () => {
     expect(await lib.checkReferenceForPreprintDetailed({ id: 'r', raw_text: 'Smith (2020). A book.' })).toEqual({ issues: [], complete: true });
@@ -146,7 +146,7 @@ describe('open access (Unpaywall)', () => {
   });
   it('control: is_oa false for this DOI is complete and empty', async () => {
     route([['api.unpaywall.org', () => ok({ doi: DOI, is_oa: false })]]);
-    expect(await lib.checkReferenceForOpenAccessDetailed(ref())).toEqual({ issues: [], complete: true });
+    expect(await lib.checkReferenceForOpenAccessDetailed(ref())).toEqual({ issues: [], complete: true, doiRead: { doi: DOI, field: 'doi', written: DOI } });
   });
   it('sends the caller\'s contact email, not a fixed address', async () => {
     route([['api.unpaywall.org', () => ok({ doi: DOI, is_oa: false })]]);

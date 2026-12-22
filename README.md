@@ -180,7 +180,7 @@ are in **[docs/API.md](./docs/API.md)**.
 | Area | Functions |
 |---|---|
 | DOI validation and lookup | `validateDOI(doi, creds?)`, `validateMultipleDOIs(dois, creds?)`, `findDOIFromReference(referenceText, creds?)` |
-| DOI shape and shortDOIs | `isMalformedDoi(doi)`, `isShortFormDoi(doi)`, `expandShortDoi(doi, options?)`, `readExpansionTarget(location)`, `clearShortDoiCache()`, `doiForLookup(doi, creds?)`, `referenceForLookup(reference, creds?)` |
+| DOI shape and shortDOIs | `isMalformedDoi(doi)`, `isShortFormDoi(doi)`, `expandShortDoi(doi, options?)`, `readExpansionTarget(location)`, `clearShortDoiCache()`, `doiForLookup(doi, creds?)`, `referenceForLookup(reference, creds?)`, `resolveReferenceDoi(reference, creds?)` |
 | Retraction | `checkRetractionDetailed(doi, options?)` (preferred), `checkRetraction(doi, options?)`, `checkMultipleRetractions(dois, options?)`, `DEFAULT_RETRACTION_SOURCES`, `resolveCitingPublicationDate(citingDOI, creds?)`, `compareRetractionTiming(retractionDate, citing)`, `describeRetractionTiming(timing, retractionType?)` |
 | Expression of concern | `checkReferenceForEOCDetailed(reference, creds?)` (preferred), `checkReferenceForEOC(reference, creds?)`, `getEocSeverityCounts(issues)` |
 | Replies and errata | `checkReferenceForRepliesDetailed(reference, creds?)` (preferred), `checkReferenceForReplies(reference, creds?)`, `getRepliesSummary(issues)` |
@@ -227,6 +227,9 @@ checks.
   "we did not find out". `sourcesNotCovering` names a source that holds no record of the DOI
   (Europe PMC, for most work outside biomedicine), and a citation count of 0 carries
   `unconfirmed: true`: OpenCitations also answers 0 for a DOI it does not hold.
+- **Which DOI was checked:** every per-reference check returns `doiRead`: the DOI it asked about, the
+  field it came from, how it was derived (a shortDOI expanded, a page ending dropped) and
+  `conflicts`, the other fields that hold another DOI.
 - **DOI search flags:** `findDOIFromReferenceDetailed` returns `flags` when the reference itself
   may have an issue to report: `author_initial_conflict` (a candidate that failed no other check but a
   cited first initial: a likely typo in the reference, a name the author also goes by, or a wrong record; with the candidate `doi` and `author`

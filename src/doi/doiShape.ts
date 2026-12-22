@@ -95,10 +95,10 @@ export interface SkippedDoiField {
  * answer about a DOI the author did not write there is not silent (consult 2026-12-10 v0.6.0
  * round 6, Sonnet 1).
  */
-export function skippedDoiFields(reference: Pick<ReferenceInput, 'doi' | 'suggested_doi' | 'url'>): SkippedDoiField[] {
-  const used = referenceDoi(reference);
-  if (!used) return [];
-  const usedField = referenceDoiCandidates(reference).find((c) => c.doi === used)?.field;
+export function skippedDoiFields(
+  reference: Pick<ReferenceInput, 'doi' | 'suggested_doi' | 'url'>,
+  usedField: 'doi' | 'url' | 'suggested_doi' | undefined = referenceDoiCandidates(reference).find((c) => c.doi === referenceDoi(reference))?.field,
+): SkippedDoiField[] {
   const before = usedField === 'url' ? ['doi'] as const : usedField === 'suggested_doi' ? ['doi', 'url'] as const : [];
   const out: SkippedDoiField[] = [];
   for (const field of before) {
@@ -111,8 +111,8 @@ export function skippedDoiFields(reference: Pick<ReferenceInput, 'doi' | 'sugges
 }
 
 /** `{ doiSkipped }` when a check read a later DOI field than one written, else `{}`. */
-export function doiSkippedNote(reference: Pick<ReferenceInput, 'doi' | 'suggested_doi' | 'url'>): { doiSkipped?: SkippedDoiField[] } {
-  const skipped = skippedDoiFields(reference);
+export function doiSkippedNote(reference: Pick<ReferenceInput, 'doi' | 'suggested_doi' | 'url'>, usedField?: 'doi' | 'url' | 'suggested_doi'): { doiSkipped?: SkippedDoiField[] } {
+  const skipped = skippedDoiFields(reference, usedField);
   return skipped.length ? { doiSkipped: skipped } : {};
 }
 

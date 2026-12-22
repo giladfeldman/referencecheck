@@ -35,8 +35,8 @@ import axios from 'axios';
 import { formatError } from '../util/formatError.js';
 import type { MetadataCredentials } from '../http/credentials.js';
 import { DEFAULT_POLITE_EMAIL } from '../http/credentials.js';
-import { isShortFormDoi, referenceDoiCandidates } from './doiShape.js';
-import { cleanDoiInput, DOI_SHAPE, PAGE_ENDING, parseDoi } from '../util/normalize.js';
+import { doiSkippedNote, isShortFormDoi, referenceDoi, referenceDoiCandidates, type SkippedDoiField } from './doiShape.js';
+import { cleanDoiInput, DOI_SHAPE, doiIdentityKey, PAGE_ENDING, parseDoi } from '../util/normalize.js';
 import { classifyRequestError, type Unavailable } from '../util/unavailable.js';
 
 /** The resolver, and the only host an expansion is accepted from. */
@@ -488,4 +488,73 @@ export async function referenceForLookup<T extends DoiFields>(
     else if (looked.doi !== value) out[field] = field === 'url' ? doiResolverLink(looked.doi) : looked.doi;
   }
   return { reference: out as T, unexpanded, unexpandedFields, unexpandedReasons };
+}
+
+/**
+ * The DOI a per-reference check asked its sources about, and how it was read from the reference
+ * (0.12.0, d-7a322a). Before, a DOI whose page ending was dropped, a shortDOI expanded, or a `url`
+ * naming another work left no trace in the result.
+ */
+export interface ReferenceDoiRead {
+  /** The DOI the sources were asked about. */
+  doi: string;
+  /** The field it was read from. */
+  field: 'doi' | 'url' | 'suggested_doi';
+  /** What that field holds, as written (up to 200 characters). */
+  written: string;
+  /** How `doi` differs from the DOI written, when it does: a shortDOI doi.org expanded, or a page ending or fragment doi.org does not know dropped. */
+  derived?: 'short_doi_expanded' | 'page_ending_removed';
+  /** The other fields that hold a different full DOI. A shortDOI there is not expanded, so not compared. */
+  conflicts?: Array<{ field: 'doi' | 'url' | 'suggested_doi'; doi: string }>;
+}
+
+/** What each per-reference check adds to its result about the DOI it checked. */
+export interface ReferenceDoiNotes { doiRead?: ReferenceDoiRead; doiSkipped?: SkippedDoiField[] }
+
+type DoiReference = Parameters<typeof referenceDoiCandidates>[0];
+
+/** The notes for a DOI read from `field`: which it was, how derived, and what the other fields say. */
+export function doiNotes(reference: DoiReference, field: ReferenceDoiRead['field'], doi: string): ReferenceDoiNotes {
+  const key = (d: string) => doiIdentityKey(d.replace(PAGE_ENDING, ''));
+  const all = referenceDoiCandidates(reference);
+  const own = all.find((c) => c.field === field)?.doi ?? doi;
+  const conflicts = all.filter((c) => c.field !== field && DOI_SHAPE.test(c.doi) && key(c.doi) !== key(doi));
+  const derived = isShortFormDoi(own) ? 'short_doi_expanded' as const : doiIdentityKey(own) !== doiIdentityKey(doi) ? 'page_ending_removed' as const : undefined;
+  return {
+    doiRead: {
+      doi, field, written: String(reference?.[field] ?? '').trim().slice(0, 200),
+      ...(derived ? { derived } : {}),
+      ...(conflicts.length > 0 ? { conflicts } : {}),
+    },
+    ...doiSkippedNote(reference, field),
+  };
+}
+
+/**
+ * The DOI a reference is checked under, resolved once for every check: the first of its fields
+ * (`doi`, a doi.org `url`, `suggested_doi`) that holds a full DOI or a shortDOI doi.org expands to
+ * one. Before 0.12.0 a shortDOI in `doi` was passed over for a full `suggested_doi` in every check
+ * but the preprint one, so two checks of one reference could be about two works. Undefined `doi`
+ * with `unexpanded`: a DOI is written and which one is meant is not known.
+ */
+export async function resolveReferenceDoi(
+  reference: DoiReference,
+  creds?: MetadataCredentials,
+): Promise<{ doi?: string; unexpanded?: UnexpandedShortDoi; notes: ReferenceDoiNotes }> {
+  let looked: DoiForLookup | undefined;
+  let field: ReferenceDoiRead['field'] | undefined;
+  for (const c of referenceDoiCandidates(reference)) {
+    if (!DOI_SHAPE.test(c.doi) && !isShortFormDoi(c.doi)) continue;
+    const l = await doiForLookup(c.doi, creds);
+    if (DOI_SHAPE.test(c.doi) || (l.doi && DOI_SHAPE.test(l.doi))) { looked = l; field = c.field; break; }
+  }
+  if (!looked || !field) {
+    // No full DOI: the shortDOI that did not expand, or the DOI as written, malformed as it is.
+    const written = referenceDoi(reference);
+    if (!written) return { notes: {} };
+    looked = await doiForLookup(written, creds);
+    field = referenceDoiCandidates(reference).find((c) => c.doi === written)?.field ?? 'doi';
+  }
+  if (looked.unexpanded) return { unexpanded: looked.unexpanded, notes: doiSkippedNote(reference, field) };
+  return { doi: looked.doi, notes: doiNotes(reference, field, looked.doi) };
 }
