@@ -63,6 +63,24 @@ describe('the journal before the volume and page', () => {
     expect(await journal('K. He, X. Zhang, S. Ren, and J. Sun, “Deep residual learning for image recognition,” in Proc. IEEE Conf. Comput. Vis. Pattern Recognit., 2016, pp. 770–778.')).toBeUndefined();
   });
 
+  // v0.12.0 review, round 1. Real works; the citation strings are CONSTRUCTED in Harvard and IEEE form.
+  it.each([
+    ['Fehr, E. and Schmidt, K.M. (1999) ‘A Theory of Fairness, Competition, and Cooperation’, The Quarterly Journal of Economics, 114(3), pp. 817–868.', 'The Quarterly Journal of Economics'],
+    ["Fehr, E. and Schmidt, K.M. (1999) 'A Theory of Fairness, Competition, and Cooperation', The Quarterly Journal of Economics, 114(3), pp. 817-868.", 'The Quarterly Journal of Economics'],
+    ["Smith, J. and Jones, K. (2019) 'Stress and sleep in adults', Brain, Behavior, and Immunity, 12(3), pp. 45–67.", 'Brain, Behavior, and Immunity'],
+    ["Smith, J. and Jones, K. (2019) 'Does it last?', Journal of Experimental Psychology: Learning, Memory, and Cognition, 12(3), pp. 45–67.", 'Journal of Experimental Psychology: Learning, Memory, and Cognition'],
+    ["Smith, J. (2019) 'Nurses' views of teachers' work', Science, Technology, & Human Values, 12(3), pp. 45–67.", 'Science, Technology, & Human Values'],
+    ['J. Smith, K. Jones, Stress and sleep in adults, Brain, Behavior, and Immunity 12 (2019) 45-67.', 'Brain, Behavior, and Immunity'],
+  ])('a single-quoted title ends before the journal, and a name with commas stays whole: %s', async (text, want) => {
+    expect(await journal(text)).toBe(want);
+  });
+  it.each([
+    'K. He, X. Zhang, S. Ren, and J. Sun, "Deep residual learning for image recognition," in 2016 IEEE Conference on Computer Vision and Pattern Recognition (CVPR), 2016, pp. 770-778.',
+    'K. He, X. Zhang, S. Ren, and J. Sun, “Deep residual learning for image recognition,” in 29th Annual IEEE Conference on Computer Vision, 2016, pp. 770–778.',
+  ])('a conference named by its year or number is no journal: %s', async (text) => {
+    expect(await journal(text)).toBeUndefined();
+  });
+
   it('a long input is read in bounded time (CONSTRUCTED)', async () => {
     const t0 = Date.now();
     for (const s of ['Smith, J. (2020). A title. ' + 'A. '.repeat(5000), 'Smith, J. (2020). ' + 'Journal 12 '.repeat(5000), 'Smith, J. (2020). x' + ' '.repeat(20000) + 'y']) await journal(s);

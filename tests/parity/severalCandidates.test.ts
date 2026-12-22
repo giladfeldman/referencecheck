@@ -43,6 +43,55 @@ describe('several candidates pass', () => {
     expect(others(r)).toEqual([]);
   });
 
+  // Real reference and Crossref's own order and scores (read 2026-12-22): the article ranks under
+  // a letter and an image challenge that repeat its title and list no authors.
+  const HEV = 'Long-Term Efficacy of a Hepatitis E Vaccine';
+  const N = 'New England Journal of Medicine';
+  const LETTER = rec('10.1056/nejmc1504302', HEV, N, '372', '23', '2265-2266', [2015, 6, 4], [], { score: 56.998802, author: undefined });
+  const IMAGE = rec('10.1056/nejmx150008', HEV, N, '372', '15', '1478-1478', [2015, 4, 9], [], { score: 56.91775, author: undefined });
+  const TRIAL = rec('10.1056/nejmoa1406011', HEV, N, '372', '10', '914-922', [2015, 3, 5], [['Jun', 'Zhang'], ['Xue-Feng', 'Zhang'], ['Shou-Jie', 'Huang']], { score: 44.949512 });
+  it('an article under the score threshold is taken when it is at the cited volume and page', async () => {
+    const r = await find('Zhang, J. et al. Long-term efficacy of a hepatitis E vaccine. N. Engl. J. Med. 372, 914–922 (2015).', [LETTER, IMAGE, TRIAL]);
+    expect(r.result?.doi).toBe(TRIAL.DOI);
+    expect(others(r)).toEqual([]);
+    expect(r.belowScoreThreshold).toBe(0);
+  });
+  it('one under the threshold and not at the cited place, or failing a check, is still dropped', async () => {
+    const away = await find('Zhang, J. et al. Long-term efficacy of a hepatitis E vaccine. N. Engl. J. Med. (2015).', [TRIAL]);
+    expect([away.result, away.belowScoreThreshold]).toEqual([null, 1]);
+    const other = await find('Miller, K. et al. Long-term efficacy of a hepatitis E vaccine. N. Engl. J. Med. 372, 914–922 (2015).', [TRIAL]);
+    expect([other.result, other.belowScoreThreshold]).toEqual([null, 1]);
+  });
+
+  // Real reference and record (trimmed): the structure's data bank entry repeats the article's title and authors.
+  const DDB1 = 'Structure of the DDB1-CRBN E3 ubiquitin ligase in complex with thalidomide';
+  const PDB = rec('10.2210/pdb4ci1/pdb', DDB1, 'Worldwide Protein Data Bank', undefined, undefined, undefined, [2014, 7, 16], [['E.S.', 'Fischer']], { type: 'dataset' });
+  it('a data bank entry about the article is not the article', async () => {
+    const r = await find('Fischer, E. S. et al. Structure of the DDB1–CRBN E3 ubiquitin ligase in complex with thalidomide. Nature 512, 49–53 (2014).', [PDB]);
+    expect(r.result).toBeNull();
+    expect(r.rejected).toEqual([{ doi: PDB.DOI, stage: 'search', reason: expect.stringContaining('dataset') }]);
+  });
+  it('CONSTRUCTED: a reference to the entry itself still finds it', async () => {
+    const r = await find('Fischer, E. S. (2014). Structure of the DDB1-CRBN E3 ubiquitin ligase in complex with thalidomide [Data set]. Worldwide Protein Data Bank.', [PDB]);
+    expect(r.result?.doi).toBe(PDB.DOI);
+  });
+
+  // Real reference and records (trimmed): studies of one programme share most of their titles.
+  it('with no author to compare, a record with other title words is another study', async () => {
+    const text = 'GBD 2016 Neurology Collaborators (2019) Global, regional, and national burden of neurological disorders, 1990–2016: a systematic analysis for the Global Burden of Disease Study 2016. Lancet Neurol 18:459–480.';
+    const suicide = rec('10.1136/bmj.l94', 'Global, regional, and national burden of suicide mortality 1990 to 2016: systematic analysis for the Global Burden of Disease Study 2016', 'BMJ', undefined, undefined, 'l94', [2019, 2, 6], [['Mohsen', 'Naghavi']], { score: 84.71215 });
+    const own = rec('10.1016/s1474-4422(18)30499-x', 'Global, regional, and national burden of neurological disorders, 1990–2016: a systematic analysis for the Global Burden of Disease Study 2016', 'The Lancet Neurology', '18', '5', '459-480', [2019, 5], [['Valery L', 'Feigin']]);
+    expect((await find(text, [suicide])).result).toBeNull();
+    expect((await find(text, [suicide, own])).result?.doi).toBe(own.DOI);
+  });
+
+  it('CONSTRUCTED: a year is no volume and page run together', async () => {
+    // Volume 19, page 48 in "(1948)": the erratum-like second record is not "at the cited place".
+    const year = rec('10.1234/year', SHANNON, 'Another Journal', '19', undefined, '48-50', [1948], [['C. E.', 'Shannon']]);
+    const r = await find('Shannon, C. E. (1948). A mathematical theory of communication.', [I, year]);
+    expect(r.result?.doi).toBe(I.DOI);
+  });
+
   it('no volume and page to decide by: the first, and the other is named', async () => {
     const r = await find('Shannon, C. E. (1948). A mathematical theory of communication. Bell System Technical Journal.', [I, II]);
     expect(r.result?.doi).toBe(I.DOI);

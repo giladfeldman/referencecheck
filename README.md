@@ -272,9 +272,7 @@ await extractJournalMetadata(reference, true, creds);
 ```
 
 Without them the requests use the library's default contact address, `DEFAULT_POLITE_EMAIL`.
-Not every check takes credentials: the preprint, expression-of-concern and replies checks use
-the default Crossref identity, and the open-access check uses a fixed Unpaywall contact
-address. The library needs no API keys; `fetchAbstract` sends an optional
+Every check takes them but the preprint check, which uses the default Crossref identity. The library needs no API keys; `fetchAbstract` sends an optional
 `semanticScholarApiKey` from the credentials when you pass one.
 
 **Environment variables.** The library itself reads one: `NODE_ENV`. When it is

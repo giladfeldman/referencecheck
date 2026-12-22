@@ -37,8 +37,9 @@ const LOCATOR = new RegExp(
   ].map((s) => `(?:${s})`).join('|'),
   'gu',
 );
-/** Where a title ends: a sentence end or a closing quotation mark, before a name's capital. */
-const BREAK = /[.?!…]["”’»]?\s+|[”»]\s*,?\s*|,(?:["”]|’’|'')\s*|(?:["”]|’’|'')\s+/gu;
+/** Where a title ends: a sentence end or a closing quotation mark, before a name's capital. Harvard's
+ * single quote closes one before a comma: "... and Cooperation', The Quarterly Journal of Economics, 114(3)". */
+const BREAK = /[.?!…]["”’'»]?\s+|(?<=[\p{L}\p{N})?!.…])[’'],\s+(?=\p{Lu})|[”»]\s*,?\s*|,(?:["”]|’’|'')\s*|(?:["”]|’’|'')\s+/gu;
 const SMALL = /^(?:of|the|and|for|in|on|to|de|la|le|les|des|du|der|die|das|für|und|et|y|e|del|di|&|-|–)$/u;
 const nameWord = (w: string): boolean => SMALL.test(w) || /^[(["“‘]?(?:\p{Lu}|\d|(?:e|m|i|npj|bio|med)\p{Lu}|npj$)/u.test(w);
 
@@ -114,8 +115,13 @@ function nameBefore(text: string, end: number): string | undefined {
   let name = head.slice(start).trim();
   // A title run on to the name with a comma ("One loop divergencies, Annals of Physics").
   if (!name.split(/\s+/u).every(nameWord) && name.includes(', ')) {
-    const last = name.slice(name.lastIndexOf(', ') + 2);
-    if (last.split(/\s+/u).every(nameWord)) name = last;
+    const parts = name.split(', ');
+    let last = parts.pop() ?? '';
+    // "Brain, Behavior, and Immunity": a part that opens with "and" is the end of a list.
+    if (/^(?:and|&)\s/u.test(last)) {
+      while (parts.length > 0 && parts[parts.length - 1].split(/\s+/u).every(nameWord)) last = `${parts.pop()}, ${last}`;
+    }
+    if (last.split(/\s+/u).every(nameWord) && !/^(?:and|&)\s/u.test(last)) name = last;
   }
   // A name in sentence case ("Psychological bulletin") is read only right after the title.
   const title = head.slice(cuts.length > 1 && cuts[cuts.length - 1].to === start ? cuts[cuts.length - 2].to : 0, Math.max(0, start)).trim();
@@ -131,12 +137,12 @@ export const PUBLISHER = /\b(?:Press|Publish(?:ers?|ing)|Verlag|Books|Wiley|Spri
 
 /**
  * Whether the reference says its source is a book or proceedings ("In A. Editor (Ed.), Title",
- * "In: Proceedings of", IEEE's '," in Proc. IEEE Conf.'): it names no journal.
+ * "In: Proceedings of", IEEE's '," in Proc. IEEE Conf.', '," in 2016 IEEE Conference on'): it names no journal.
  */
 export function namesBookOrProceedings(raw: string): boolean {
   const text = raw.slice(0, 3000).replace(/\s+/gu, ' ');
   return /(?:^|[.?!”"]\s+)In:?\s+[^.]{0,200}\((?:Eds?|Hrsg)\.?\)/u.test(text) || /[.?!”"]\s+In:\s/u.test(text)
-    || /(?:[”"]|’’|'')\s+in:?\s+(?:Proc\b|\p{Lu})/u.test(text);
+    || /(?:[”"]|’’|'')\s+in:?\s+(?:Proc\b|\p{Lu}|\d{1,4}(?:st|nd|rd|th)?\s+(?:[Aa]nnual\s+)?\p{Lu})/u.test(text);
 }
 
 /** The journal name right before the reference's volume and page, or undefined when none is read. */

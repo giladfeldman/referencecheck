@@ -81,4 +81,21 @@ describe('journal metadata', () => {
     expect(getMock).not.toHaveBeenCalled();
     expect(headMock).not.toHaveBeenCalled();
   });
+  // v0.12.0 review, round 1: OpenAlex was asked about a DOI the answer did not name, or about the suggestion.
+  it('names the DOI OpenAlex was asked about: a page ending dropped', async () => {
+    const r = await lib.extractJournalMetadata({ ...base, doi: '10.3389/fpsyg.2017.01234/full' });
+    expect(asked().some((u) => u.includes('openalex') && u.endsWith('10.3389/fpsyg.2017.01234'))).toBe(true);
+    expect(r.doiRead).toEqual({ doi: '10.3389/fpsyg.2017.01234', field: 'doi', written: '10.3389/fpsyg.2017.01234/full', derived: 'page_ending_removed' });
+  });
+  it('a shortDOI in doi is asked about, not the suggestion beside it, and its record is used', async () => {
+    const ref = { ...base, doi: '10/gt3vmw', suggested_doi: '10.1234/rc-suggested' };
+    const r = await lib.extractJournalMetadata(ref);
+    expect(r.doiRead).toMatchObject({ field: 'doi', derived: 'short_doi_expanded' });
+    expect(asked().filter((u) => u.includes('rc-suggested'))).toEqual([]);
+    const own = await lib.extractJournalMetadata({ ...ref, doi_crossref_data: { DOI: '10.1111/ecin.13244', 'container-title': ['Economic Inquiry'] } }, false);
+    expect(own.journal).toBe('Economic Inquiry');
+    const other = await lib.extractJournalMetadata({ ...ref, doi_crossref_data: { DOI: '10.1234/rc-suggested', 'container-title': ['Another Journal'] } }, false);
+    expect(other.journal).not.toBe('Another Journal');
+    expect((await lib.extractJournalMetadata(ref, false)).doiRead).toBeUndefined();
+  });
 });

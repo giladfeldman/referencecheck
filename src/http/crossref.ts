@@ -23,6 +23,7 @@ import {
 import { IS_INITIAL, IS_INITIAL4, OTHER_CONNECTOR_SRC, VANCOUVER_INITIALS_SRC } from '../util/initials.js';
 import { PART_WORD, ROMAN, partNumber, differentParts, recordParts, recordNamedPart } from '../util/parts.js';
 import { decodeEntities } from '../util/entities.js';
+import { journalFromLocator } from '../predatory/journalFromLocator.js';
 
 export interface CrossrefResult {
   found: boolean;
@@ -1757,7 +1758,21 @@ function locatorMatches(referenceText: string, record: any, authorNames: readonl
   return own.length < 2;
 }
 
-/** Where the reference writes the record's volume and first page (and issue, when both give one) together, or -1. */
+/**
+ * Whether the record is a data set, a review, a figure or a grant with no volume of its own, while the
+ * reference cites a journal's volume and page. Such a record repeats the title and authors of the
+ * article it is about: the Protein Data Bank entry 10.2210/pdb4ci1/pdb was returned for Nature 512,
+ * 49-53, and a Faculty Opinions recommendation, 10.3410/f.735346535.793561284, for a Lancet Neurology
+ * article (0.12.0).
+ */
+function recordAboutAnArticle(referenceText: string, record: any): boolean {
+  return ['dataset', 'peer-review', 'component', 'grant'].includes(record?.type) && !record.volume && journalFromLocator(referenceText) !== undefined;
+}
+
+/**
+ * Where the reference writes the record's volume and first page (and issue, when both give one)
+ * together, or -1. Two numbers, not one cut in two: "(2019)" is no volume 20, page 19.
+ */
 function locatorAt(referenceText: string, record: any): number {
   const volume = typeof record?.volume === 'string' || typeof record?.volume === 'number' ? String(record.volume).trim() : '';
   const pageField = typeof record?.page === 'string' ? record.page : typeof record?.['article-number'] === 'string' ? record['article-number'] : '';
@@ -1766,7 +1781,7 @@ function locatorAt(referenceText: string, record: any): number {
   const recordIssue = typeof record?.issue === 'string' || typeof record?.issue === 'number' ? String(record.issue).trim() : '';
   const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const page = String.raw`(?:pp?\.?\s*)?0*${esc(first)}(?![\p{L}\p{N}])`;
-  const volumeFirst = new RegExp(String.raw`(?<!\p{N})(?<!\p{L}\p{L})${esc(volume)}(?:\s*\(\s*([\p{L}\p{N}–-]{1,12})\s*\))?\s*[,:;]?\s*(?:no\.?\s*([\p{N}–-]{1,8})\s*[,:;]?\s*)?${page}`, 'iu');
+  const volumeFirst = new RegExp(String.raw`(?<!\p{N})(?<!\p{L}\p{L})${esc(volume)}(?!\p{N})(?:\s*\(\s*([\p{L}\p{N}–-]{1,12})\s*\))?\s*[,:;]?\s*(?:no\.?\s*([\p{N}–-]{1,8})\s*[,:;]?\s*)?${page}`, 'iu');
   let at = -1;
   // Volume, then the record's own issue and a colon: "PLoS. Negl. Trop. Dis. 17, 5:e0011287" (0.12.0, d-b2deae).
   if (/^\d{1,3}$/u.test(recordIssue)) {
@@ -1963,6 +1978,12 @@ function validateDOIMatch(rawReferenceText: string, crossrefResult: any): MatchV
   // the ApJ 2019 article and its 2025 erratum, each passed for the other's reference).
   const notNotice = noticeMismatch(referenceText, crossrefResult);
   if (notNotice) titleCheck = 'mismatched';
+  // With no author to compare, the title alone says which work it is: every word of the record's
+  // must be there, unless the record is at the cited volume and page. "Global, regional, and
+  // national burden of suicide mortality 1990 to 2016: ..." (10.1136/bmj.l94) passed for the
+  // study of neurological disorders. On real references 6 wrong records lacked a word and none of
+  // 50 right ones did (0.12.0).
+  if (titleCheck === 'matched' && authorCheck === 'not_comparable' && title.share < 1 && locatorAt(referenceText, crossrefResult) < 0) titleCheck = 'mismatched';
   // A short title (two or three distinctive words) that shares some but too few words, for
   // a candidate whose author AND year matched: the title cannot decide (one changed word is
   // a third or half of it), so it is `not_comparable`, not a rejection (round 11). A short
@@ -2251,13 +2272,30 @@ async function findDOIFromSearchAPI(
       // Under the score threshold a candidate could never be accepted, readable or not: it is
       // below threshold, not unreadable (round 4: a nameless score-49 row made the search fail).
       // Only a numeric score is under it; a row with no score is unreadable (round 5).
+      // One at the cited volume and page that passes every check is taken all the same: the score
+      // ranks title words, and a letter or an editorial repeating the title outranks the article
+      // (10.1056/nejmoa1406011, score 45, under 10.1056/nejmc1504302, 57). On 471 real searches 6
+      // such candidates, all the work cited; away from the cited place 1 of 19 was (0.12.0).
       if (typeof item?.score === 'number' && !(item.score >= 50)) {
-        outcome.belowScoreThreshold += 1;
+        const placedBelow = item.score > 0 && typeof item.DOI === 'string' && DOI_SHAPE.test(cleanDoiInput(item.DOI))
+          && (item.author == null || Array.isArray(item.author)) && !recordAboutAnArticle(referenceText, item) && locatorAt(referenceText, item) >= 0;
+        const validation = placedBelow ? validateDOIMatch(referenceText, item) : undefined;
+        if (validation?.isValid) {
+          countNotComparable(outcome, validation);
+          passed.push({ item, validation, unreadableBefore: unreadable });
+        } else {
+          outcome.belowScoreThreshold += 1;
+        }
         continue;
       }
       // An `author` present but not a list makes the candidate unreadable too (review round 3).
       if (!item || typeof item !== 'object' || typeof item.score !== 'number' || (item.author != null && !Array.isArray(item.author)) || typeof item.DOI !== 'string' || !DOI_SHAPE.test(cleanDoiInput(item.DOI))) {
         unreadable += 1;
+        continue;
+      }
+
+      if (recordAboutAnArticle(referenceText, item)) {
+        outcome.rejected.push({ doi: cleanDoiInput(item.DOI), stage: 'search', reason: `Record type: a ${String(item.type)} record, and the reference cites a journal's volume and page` });
         continue;
       }
 

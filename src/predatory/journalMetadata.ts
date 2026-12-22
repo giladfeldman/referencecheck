@@ -3,9 +3,9 @@ import type { JournalMetadata, VenueSource } from './types.js';
 import type { MetadataCredentials } from '../http/credentials.js';
 import { log } from '../util/log.js';
 import { searchOpenAlexByJournalName, resolveOpenAlexByDOI, journalNameKey } from './openAlex.js';
-import { doiIdentityKey, normalizeIssn, PAGE_ENDING, parseDoi } from '../util/normalize.js';
-import { doiSkippedNote, referenceDoi, referenceDoiCandidates, referenceDoiRejected } from '../doi/doiShape.js';
-import { doiForLookup, doiNotes, type ReferenceDoiNotes } from '../doi/shortDoi.js';
+import { DOI_SHAPE, doiIdentityKey, normalizeIssn, PAGE_ENDING, parseDoi } from '../util/normalize.js';
+import { doiSkippedNote, isShortFormDoi, referenceDoi, referenceDoiCandidates, referenceDoiRejected } from '../doi/doiShape.js';
+import { doiForLookup, doiNotes, resolveReferenceDoi, type ReferenceDoiNotes } from '../doi/shortDoi.js';
 import { YEAR_SRC } from '../util/years.js';
 import { decodeEntities } from '../util/entities.js';
 import { journalFromLocator, namesBookOrProceedings, PUBLISHER } from './journalFromLocator.js';
@@ -273,19 +273,24 @@ function mayShorten(written: string, full: string): boolean {
 }
 
 export async function extractJournalMetadata(reference: ReferenceInput, useOpenAlex: boolean = true, creds?: MetadataCredentials): Promise<JournalMetadata> {
-  return { ...(await journalMetadataFor(reference, useOpenAlex, creds)), ...journalDoiNotes(reference) };
+  const resolved: { notes?: ReferenceDoiNotes } = {};
+  const metadata = await journalMetadataFor(reference, useOpenAlex, creds, resolved);
+  return { ...metadata, ...(resolved.notes ?? journalDoiNotes(reference)) };
 }
 
-/** Which DOI was read, without a request: a shortDOI or a page ending is left to the checks that resolve it. */
+/** Whether a shortDOI stands before the first full DOI: which work is meant takes a request (`resolveReferenceDoi`). */
+const shortDoiFirst = (reference: ReferenceInput): boolean => isShortFormDoi(referenceDoiCandidates(reference).find((c) => DOI_SHAPE.test(c.doi) || isShortFormDoi(c.doi))?.doi ?? '');
+
+/** Which DOI was read, when no request was made about it: a shortDOI or a page ending is then left out. */
 function journalDoiNotes(reference: ReferenceInput): ReferenceDoiNotes {
   const doi = referenceDoi(reference);
   const field = referenceDoiCandidates(reference).find((c) => c.doi === doi)?.field;
   const read = parseDoi(doi);
-  if (!field || read.shape !== 'full' || read.fragment || PAGE_ENDING.test(doi)) return doiSkippedNote(reference);
+  if (!field || read.shape !== 'full' || shortDoiFirst(reference) || read.fragment || PAGE_ENDING.test(doi)) return doiSkippedNote(reference);
   return doiNotes(reference, field, doi);
 }
 
-async function journalMetadataFor(reference: ReferenceInput, useOpenAlex: boolean, creds?: MetadataCredentials): Promise<JournalMetadata> {
+async function journalMetadataFor(reference: ReferenceInput, useOpenAlex: boolean, creds: MetadataCredentials | undefined, resolved: { notes?: ReferenceDoiNotes }): Promise<JournalMetadata> {
   const metadata: JournalMetadata = {};
   // Every valid ISSN Crossref listed, in order, and the Crossref journal name and publisher:
   // the DOI-bound evidence of the attached record (0.7.0).
@@ -313,7 +318,12 @@ async function journalMetadataFor(reference: ReferenceInput, useOpenAlex: boolea
   // work is no evidence about this one (0.6.0 review: its journal, ISSN and publisher were
   // taken). Compared only with a full DOI: a shortDOI's record carries the expanded DOI.
   const attachedDoi = typeof reference.doi_crossref_data?.DOI === 'string' ? reference.doi_crossref_data.DOI : '';
-  const ownDoi = referenceDoi(reference);
+  let ownDoi = referenceDoi(reference);
+  // A shortDOI before a full DOI in another field: every check asks about the work it names (0.12.0).
+  if (attachedDoi && shortDoiFirst(reference)) {
+    const r = await resolveReferenceDoi(reference, creds);
+    if (r.doi) { ownDoi = r.doi; resolved.notes = r.notes; }
+  }
   // The DOI as written, or the DOI without its fragment or page ending (the one the lookup
   // uses when doi.org does not know the written one; 0.6.0 review round 2).
   const own = parseDoi(ownDoi);
@@ -605,9 +615,12 @@ async function journalMetadataFor(reference: ReferenceInput, useOpenAlex: boolea
   };
   if (attachedUnresolved) unavailableLookup(attachedUnresolved);
   let recordVenue: Venue | undefined;
-  const doi = referenceDoi(reference);
   const crossrefWhole = !!crossrefVenue.journal && crossrefVenue.issns.length > 0 && !!crossrefVenue.publisher;
-  if (useOpenAlex && doi && !crossrefWhole) {
+  if (useOpenAlex && referenceDoi(reference) && !crossrefWhole) {
+    // The DOI every other check asks about, and named in the answer (0.12.0).
+    const read = await resolveReferenceDoi(reference, creds);
+    resolved.notes = read.notes;
+    const doi = read.doi ?? referenceDoi(reference);
     try {
       const r = await resolveOpenAlexByDOI(doi, creds);
       if (r.unavailable) unavailableLookup(`doi: ${r.reason ?? 'unavailable'}`);

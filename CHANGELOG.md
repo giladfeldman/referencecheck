@@ -43,7 +43,7 @@ no real example known.
   `doiSkipped` names a field written earlier and not read as the DOI (d-d13463).
 - **One resolver for all checks** (`resolveReferenceDoi`): a shortDOI in `doi` is resolved and checked. Before, every
   check but the preprint one passed it over for a full `suggested_doi`, so two checks of one reference could be about
-  two works.
+  two works. `extractJournalMetadata` asks OpenAlex about that DOI too, and names it.
 - A doi.org 404 means "not registered" only when doi.org's handle API confirms it; one extra request, only after a
   resolver 404 (d-d882de, d-e26f15). New export `isRegistered`.
 - A Crossref relation that names a work by its shortDOI is read (d-ccd7b2). Constructed.
@@ -53,6 +53,14 @@ no real example known.
   title, 10.1093/humrep/deh480; the two parts of Shannon 1948), the one at the cited volume and page is taken, not
   Crossref's first. New flag `other_candidate_fits`. `rejected` and `notComparable` also cover candidates ranked after
   the DOI found.
+- **A candidate under the relevance threshold of 50 is taken when it is at the cited volume and page and passes every
+  check**: 10.1056/nejmoa1406011 was passed over for a letter repeating its title (10.1056/nejmc1504302).
+- **A data set, review, figure or grant record is not taken for a reference to a journal article**: Crossref's Protein
+  Data Bank entry 10.2210/pdb4ci1/pdb was returned for "Nature 512, 49-53".
+- **With no author to compare, every word of the record's title must be in the reference**, unless the record is at the
+  cited volume and page (10.1136/bmj.l94 passed for another Global Burden of Disease study).
+  The three together: right DOIs 447 -> 453 of 473 real searches, and 291 -> 299 of 326 never used to write the rules;
+  none became wrong.
 - **Real references whose own record was rejected now match** (d-b2deae): a year with a letter and no brackets ("Autophagy.
   2021a;17:2082"), a title followed by ", in Proceedings of" or ", In:", a subtitle repeating a title word, surnames with
   particles ("Mar da Costa NY") or run on to initials ("Vitre RDe"), "vol, issue:article", an article about a doctoral
@@ -74,7 +82,8 @@ no real example known.
 - **The journal is read right before the volume and page** (d-86f4ca, d-56fec6), not from a word such as "Review" or
   "Science" anywhere. On 849 real references right names 670 -> 820 and wrong 93 -> 24; on 553 never used to write the
   rules, right 187 -> 405 and wrong 190 -> 17. A name in dotted abbreviations is read whole ("Atmos. Environ").
-  A book, chapter or proceedings paper gives none.
+  A book, chapter or proceedings paper gives none, also one written "in 2016 IEEE Conference on ...". A Harvard title in
+  single quotes ends before the name, and a name with commas stays whole ("Brain, Behavior, and Immunity").
 - `venueSource` says whose venue is returned; `venueConflicts` names the sources that give another one, a short form of
   the same name not counted (d-c984f9).
 - Real names in Title Case are no longer dropped ("The Lancet"; d-dc22fd), nor names of up to 200 characters (d-9721b7); the
