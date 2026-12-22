@@ -245,7 +245,9 @@ rejected if any check is `mismatched`, in this order:
   Bank, ...`; three letters or more). Another group name (`OSC`) stays `not_comparable`;
 - **title**: of the Crossref title's words of four or more letters, stopwords removed, at least
   60% (all of them when the author check is `not_comparable` and the record is not at the cited volume and page, 0.12.0) must occur in the reference text, compared by stem (`organisation` = `organization`,
-  `behaviour` = `behavior`, `modelling` = `modeling`, plurals). The main title and the full title
+  `behaviour` = `behavior`, `modelling` = `modeling`, plurals); where all are required, two words that
+  begin alike also count as one (`competencies` = `Competences`: at least 6 letters, and all but the last
+  4 of the longer word). The main title and the full title
   (with subtitle) are each tried and either may pass, so the subtitle is never required. A
   reference that cuts the title with `...` or `…` is compared on the title words before the
   cut. Fewer than two such words, or a title in another script than the reference, is
