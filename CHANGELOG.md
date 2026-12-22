@@ -56,16 +56,17 @@ no real example known.
   the DOI found.
 - **A candidate under the relevance threshold of 50 is taken when it is at the cited volume and page and passes every
   check**: 10.1056/nejmoa1406011 was passed over for a letter repeating its title (10.1056/nejmc1504302).
-- **A data set, review, figure, grant or working-paper record with no volume is not taken for a reference that gives a
-  journal, volume and page**: the Protein Data Bank entry 10.2210/pdb4ci1/pdb was returned for "Nature 512, 49-53", the
-  NBER paper 10.3386/w4509 for "American Economic Review, 84(4), 772–793".
+- **A data set, review, figure, grant or report (working paper) record with no volume is not taken for a reference that
+  gives a journal, volume and page**, the record's own series and number aside: the Protein Data Bank entry
+  10.2210/pdb4ci1/pdb was returned for "Nature 512, 49-53", the NBER paper 10.3386/w4509 for "American Economic Review,
+  84(4), 772–793". All 98 of 111 real citations of reports that were found before still are.
 - **"(Erratum: Phys. Rev. D 11, 703 (1975))" after a reference is a note**, as "[Erratum: ...]" was; so are the same with
-  Addendum or Corrigendum, and "[Erratum ibid. ...]": the erratum
-  10.1103/physrevd.11.703.2 was returned for 10.1103/physrevd.10.275.
+  Addendum or Corrigendum, and "[Erratum ibid. ...]": the erratum 10.1103/physrevd.11.703.2 was returned for
+  10.1103/physrevd.10.275.
 - **With no author to compare, every distinctive word of the record's title must be in the reference**, unless
   the record is at the cited volume and page (10.1136/bmj.l94 passed for another Global Burden of Disease study).
   These four together: right DOIs 447 -> 453 of 473 real searches, and 291 -> 300 of 326 others read after all but the
-  working-paper and erratum-note rules were written. No right DOI was lost.
+  report and erratum-note rules were written. No right DOI was lost.
 - **Real references whose own record was rejected now match** (d-b2deae): a year with a letter and no brackets ("Autophagy.
   2021a;17:2082"), a title followed by ", in Proceedings of" or ", In:", a subtitle repeating a title word, surnames with
   particles ("Mar da Costa NY") or run on to initials ("Vitre RDe"), "vol, issue:article", an article about a doctoral

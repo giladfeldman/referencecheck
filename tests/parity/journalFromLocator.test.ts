@@ -57,6 +57,8 @@ describe('the journal before the volume and page', () => {
   });
 
   it('a book, a chapter and a proceedings paper name no journal', async () => {
+    // A real reference (to 10.1787/218525261154), as a citing article prints it.
+    expect(await journal('Anaiadou, K., & Claro, M. (2009). 21st century skills and competencies for new millennium learners in OECD countries (OECD education working papers, no. 41). OECD publishing. Downloaded on Jan 9, 2017.')).toBeUndefined();
     // Real works; the citation strings are CONSTRUCTED in MLA, IEEE and APA form.
     expect(await journal('Gleick, James. Chaos: Making a New Science. Penguin, 1987.')).toBeUndefined();
     expect(await journal('Kahneman, Daniel. Thinking, Fast and Slow. New York: Farrar, Straus and Giroux, 2011.')).toBeUndefined();

@@ -85,6 +85,20 @@ describe('several candidates pass', () => {
       expect([tail, r.result?.doi]).toEqual([tail, NBER.DOI]);
     }
   });
+  it('a report cited by its own series and number is found; a review is not taken for an article in "... Reports"', async () => {
+    // Real record (read 2026-12-22, trimmed) and the publisher's own suggested citation; the type is
+    // CONSTRUCTED (Crossref has report-component, which the rule does not read).
+    const USGS = rec('10.3133/cir1376', 'Streamflow depletion by wells--Understanding and managing the effects of groundwater pumping on streamflow', 'Circular', undefined, undefined, undefined, [2012], [['Paul M.', 'Barlow'], ['Stanley A.', 'Leake']], { type: 'report', publisher: 'US Geological Survey' });
+    const cite = 'Barlow, P.M., and Leake, S.A., 2012, Streamflow depletion by wells—Understanding and managing the effects of groundwater pumping on streamflow: U.S. Geological Survey';
+    for (const tail of ['Circular 1376, 84 p.', 'Bulletin 1376, 84 p.']) expect([tail, (await find(`${cite} ${tail}`, [USGS])).result?.doi]).toEqual([tail, USGS.DOI]);
+    // CONSTRUCTED: the review record; page 2095 looks like a year.
+    const REVIEW = rec('10.1234/review', 'Sleep and memory consolidation in older adults', '', undefined, undefined, undefined, [2012], [['Rafael', 'Lozano']], { type: 'peer-review' });
+    for (const at of ['Scientific Reports. 2012;8:1234.', 'Lancet. 2012;380:2095-128.']) {
+      const r = await find(`Lozano R. Sleep and memory consolidation in older adults. ${at}`, [REVIEW]);
+      expect([at, r.result, r.rejected[0]?.reason.slice(0, 11)]).toEqual([at, null, 'Record type']);
+    }
+  });
+
   // Real references and records, in Crossref's order: the notice first.
   it.each([
     ['Pati, J. C. & Salam, A. Lepton number as the fourth color. Phys. Rev. D 10, 275–289 (1974) (Erratum: Phys. Rev. D 11, 703–703 (1975)).',
@@ -113,6 +127,12 @@ describe('several candidates pass', () => {
     expect(r.result?.doi).toBe(PDB.DOI);
   });
 
+  // Real reference and record (trimmed), a misspelt author in it.
+  it('with no author to compare, another form of a title word is no other title', async () => {
+    const SKILLS = rec('10.1787/218525261154', '21st Century Skills and Competences for New Millennium Learners in OECD Countries', 'OECD Education Working Papers', undefined, undefined, undefined, [2009, 12, 8], [], { type: 'report', author: undefined, publisher: 'Organisation for Economic Co-Operation and Development (OECD)' });
+    const r = await find('Anaiadou, K., & Claro, M. (2009). 21st century skills and competencies for new millennium learners in OECD countries (OECD education working papers, no. 41). OECD publishing. Downloaded on Jan 9, 2017.', [SKILLS]);
+    expect(r.result?.doi).toBe(SKILLS.DOI);
+  });
   // Real reference and records (trimmed): studies of one programme share most of their titles.
   it('with no author to compare, a record with other title words is another study', async () => {
     const text = 'GBD 2016 Neurology Collaborators (2019) Global, regional, and national burden of neurological disorders, 1990–2016: a systematic analysis for the Global Burden of Disease Study 2016. Lancet Neurol 18:459–480.';

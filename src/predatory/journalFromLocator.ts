@@ -146,7 +146,7 @@ export const PUBLISHER = /\b(?:Press|Publish(?:ers?|ing)|Verlag|Books|Wiley|Spri
  * and Machine Intelligence, vol. 39, no. 6'.
  */
 const QUOTED_IN = /(?:[”"]|’’|''|[’'](?=,)|,[’'])\s*,?\s+in:?\s+(?=(?:Proc\b|\p{Lu}|\d{1,4}(?:st|nd|rd|th)?\s+(?:[Aa]nnual\s+)?\p{Lu}))/u;
-const JOURNAL_VOLUME = /^(?![^"”]{0,200}?\b(?:Proc(?:eedings(?!\s+of\s+the\s+IEEE,))?\b|Conf|Symp|Worksh|Congr|Meeting|Annual\b(?!\s+Rev)|Lecture\s+Notes|Advances\s+in\s+[Nn]eural))\p{Lu}[^"”]{2,200}?,\s+vol\.\s*\d/u;
+const JOURNAL_VOLUME = /^(?![^"”]{0,200}?\b(?:Proc(?:eedings(?!\s+of\s+the\s+\p{Lu}))?\b|Conf(?!lict)|Symp|Worksh|Congr|Meeting|Annual\b(?!\s+Rev)|Lecture\s+Notes|Advances\s+in\s+[Nn]eural))\p{Lu}[^"”]{2,200}?,\s+vol\.\s*\d/u;
 export function namesBookOrProceedings(raw: string): boolean {
   const text = raw.slice(0, 3000).replace(/\s+/gu, ' ');
   const quotedIn = QUOTED_IN.exec(text);
@@ -156,6 +156,11 @@ export function namesBookOrProceedings(raw: string): boolean {
 
 /** The journal name right before the reference's volume and page, or undefined when none is read. */
 export function journalFromLocator(raw: string): string | undefined {
+  return journalAndLocator(raw)?.name;
+}
+
+/** The same with what stands after the name, from which the volume and page were read. */
+export function journalAndLocator(raw: string): { name: string; after: string } | undefined {
   if (namesBookOrProceedings(raw)) return undefined;
   // "... Nature. 2020;584:321-329. Erratum in: Science. 2021;370:10-11.": the work's own journal.
   const text = withoutLinkedNotes(raw.slice(0, 3000)).replace(/\s+/gu, ' ').replace(/(?<=\S)\s+(?=[,.;:)])/gu, '').replace(/(?<=\()\s+/gu, '');
@@ -178,9 +183,9 @@ export function journalFromLocator(raw: string): string | undefined {
     // A bare year, a page label or an edition is no name; nor is an author list.
     if (/[)\]]$/u.test(name) && !/[(\[]/u.test(name)) continue;
     if (/^[(\[]|,\s*\d|\s\d+\s*[(,:]|\s\d{2,}$|\(\p{L}+$/u.test(name) || PUBLISHER.test(name)) continue;
-    if (/^(?:\d|pp?\b|vol\b|no\b|chapter\b|version\b|edition\b|https?\b|retrieved\b|accessed\b|et al)/iu.test(name)) continue;
+    if (/^(?:\d|pp?\b|vol\b|no\b|chapter\b|version\b|edition\b|https?\b|(?:last\s+)?(?:retrieved|accessed|downloaded|viewed|visited|consulted)\b|et al)/iu.test(name)) continue;
     if (/,\s+(?:\p{Lu}\.?){1,3}(?:,|$)|&\s+\p{Lu}[\p{L}'’-]+,?\s+\p{Lu}\.?$|\bet al\b/u.test(name)) continue;
-    return name;
+    return { name, after: body.slice(m.index ?? 0) };
   }
   return undefined;
 }

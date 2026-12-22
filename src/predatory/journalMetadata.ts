@@ -188,7 +188,7 @@ export function journalNameRejected(name: string): boolean {
     /^[Tt][Hh][Ee]\s+(?!\p{Lu})/u,  // "the value of", not "The Lancet"
     /^(study|figure|table|note|see|cf|e\.g|i\.e)/i,  // Common document elements
     /^[Ss][Tt][Uu][Dd][Ii][Ee][Ss]\b(?!\s+(?:in|on|of)\s+(?:the\s+)?\p{Lu})/u,  // "Studies show", not "Studies in (the) Romanticism"
-    /^(r package|package version|computer software|retrieved from)/i,  // Software references
+    /^(r package|package version|computer software|(?:last )?(?:retrieved|accessed|downloaded|viewed|visited|consulted) (?:on|from|at|in)\b)/i,  // Software references
     /^(?:e-?issn|p-?issn|issn|published by|available (?:at|from|online)|doi:|https?:|www\.)/i,  // A label or identifier in the source slot (d-e80e93)
     /^(registered report|stage \d+|manuscript template)/i,  // Report types
     /^(guide to|commentary on|replication of|revisiting)/i,  // Commentary/guide titles

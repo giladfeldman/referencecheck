@@ -23,7 +23,7 @@ import {
 import { IS_INITIAL, IS_INITIAL4, OTHER_CONNECTOR_SRC, VANCOUVER_INITIALS_SRC } from '../util/initials.js';
 import { PART_WORD, ROMAN, partNumber, differentParts, recordParts, recordNamedPart } from '../util/parts.js';
 import { decodeEntities } from '../util/entities.js';
-import { journalFromLocator } from '../predatory/journalFromLocator.js';
+import { journalAndLocator } from '../predatory/journalFromLocator.js';
 
 export interface CrossrefResult {
   found: boolean;
@@ -871,6 +871,17 @@ interface TitleEvidence {
 /** Share of `words` whose stem occurs among the reference's word stems. */
 function shareIn(words: readonly string[], refStems: ReadonlySet<string>): number {
   return words.length === 0 ? 0 : words.filter((w) => refStems.has(titleStem(w))).length / words.length;
+}
+
+/** Whether a distinctive word of the record's main title is not in the reference, in no form: "competencies" is "Competences". */
+function titleWordMissing(referenceText: string, item: any): boolean {
+  const words = foldForMatch(referenceText).split(' ').filter(Boolean);
+  const stems = new Set(words.map(titleStem));
+  const form = (a: string, b: string): boolean => {
+    const n = Math.max(6, Math.max(a.length, b.length) - 4);
+    return a.length >= n && b.length >= n && a.slice(0, n) === b.slice(0, n);
+  };
+  return distinctive(titleSequence(typeof item?.title?.[0] === 'string' ? item.title[0] : '')).some((w) => !stems.has(titleStem(w)) && !words.some((r) => form(r, w)));
 }
 
 /** A word ending a sentence of the reference: not an initial ("J.") or a part number ("II."). */
@@ -1768,11 +1779,16 @@ function locatorMatches(referenceText: string, record: any, authorNames: readonl
  */
 function recordAboutAnArticle(referenceText: string, record: any): boolean {
   if (!['dataset', 'peer-review', 'component', 'grant', 'report'].includes(record?.type) || record.volume) return false;
-  // "NBER Working Paper No. 4509, 1993" is the paper's own number and year, no volume and page.
-  const cited = referenceText.replace(new RegExp(String.raw`(?<!\d)(?:${YEAR_SRC})[a-z]?(?!\d)`, 'gu'), ' ');
-  const journal = journalFromLocator(referenceText);
-  return journal !== undefined && !/\b(?:papers?|reports?|memorandum|data\s?(?:sets?|bank|base)|PsycTESTS|repository)\b/iu.test(journal)
-    && /\d\s*(?:\([^()]{1,25}\)\s*)?[,:;.]\s*(?:no\.?\s*\d+\s*,?\s*)?(?:pp?\.?\s*)?[A-Za-z]?\d/u.test(cited);
+  const read = journalAndLocator(referenceText);
+  // A volume and a page right after the name: not "Version 2.0", "(1.0). (2023)" or a date.
+  if (!read || !/^[\s.,;:]*(?:(?:19|20)\d{2}[\s.,;:]+)?(?:vol\.?\s*)?[A-Za-z]?\d{1,4}\s*(?:\([^()]{1,25}\)\s*)?[,:;]?\s*(?:no\.?\s*\d+\s*[,:;]?\s*)?(?:pp?\.?\s*)?(?<!\d)[A-Za-z]?\d+(?!\.\d)/u.test(read.after)) return false;
+  const journal = read.name;
+  // The record's own series and number are no journal and volume: "NBER Working Paper No. 4509, 1993",
+  // "U.S. Geological Survey Circular 1376, 84 p." (10.3133/cir1376), "PsycTESTS Dataset. 1983".
+  if (/\b(?:paper|(?:working|discussion|occasional)\s+papers|report|memorandum|circular|fact\s+sheet|technical\s+notes?|data\s?(?:sets?|series|bank|base)|PsycTESTS|repository)\b/iu.test(journal)) return false;
+  const names = [record.publisher, ...(Array.isArray(record['container-title']) ? record['container-title'] : []), ...(Array.isArray(record.institution) ? record.institution.map((i: any) => i?.name) : [])]
+    .filter((x): x is string => typeof x === 'string').flatMap((x) => foldForMatch(x).split(/[^\p{L}]+/u)).filter((w) => matchLength(w) >= 5);
+  return !(['report', 'dataset'].includes(record.type) && foldForMatch(journal).split(/[^\p{L}]+/u).some((w) => names.includes(w)));
 }
 
 /**
@@ -1987,9 +2003,9 @@ function validateDOIMatch(rawReferenceText: string, crossrefResult: any): MatchV
   // With no author to compare, the title alone says which work it is: every word of the record's
   // must be there, unless the record is at the cited volume and page. "Global, regional, and
   // national burden of suicide mortality 1990 to 2016: ..." (10.1136/bmj.l94) passed for the
-  // study of neurological disorders. On real references 6 wrong records lacked a word and none of
-  // 50 right ones did (0.12.0).
-  if (titleCheck === 'matched' && authorCheck === 'not_comparable' && title.share < 1 && locatorAt(referenceText, crossrefResult) < 0) titleCheck = 'mismatched';
+  // study of neurological disorders. On real references 6 wrong records lacked a word and one of 111
+  // right ones did, by its form ("Competences" for "competencies"), so such a form counts (0.12.0).
+  if (titleCheck === 'matched' && authorCheck === 'not_comparable' && title.share < 1 && titleWordMissing(referenceText, crossrefResult) && locatorAt(referenceText, crossrefResult) < 0) titleCheck = 'mismatched';
   // A short title (two or three distinctive words) that shares some but too few words, for
   // a candidate whose author AND year matched: the title cannot decide (one changed word is
   // a third or half of it), so it is `not_comparable`, not a rejection (round 11). A short

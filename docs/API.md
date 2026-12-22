@@ -171,7 +171,7 @@ type DoiMatchCheck = 'matched' | 'mismatched' | 'not_comparable';
 
 Finds the DOI of a free-text reference, or `null`, with Crossref's bibliographic search (top 5; a relevance score of at least 50, or, from 0.12.0, the volume and first page the reference cites). A record of
 type `dataset`, `peer-review`, `component`, `grant` or `report` with no volume is rejected when the reference cites a
-journal's volume and page (0.12.0; not when what stands there is a working paper, report or data set series). Each candidate gets three
+journal's volume and page (0.12.0; not when what stands there is the record's own series, such as `NBER Working Paper No. 4509`). Each candidate gets three
 checks, each `matched`, `mismatched` or `not_comparable` (`DoiMatchCheck`); a candidate is
 rejected if any check is `mismatched`, in this order:
 
