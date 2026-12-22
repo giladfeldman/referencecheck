@@ -1,5 +1,112 @@
 # Changelog
 
+## 0.12.0 — 2026-12-22
+
+Retraction false alarms, journal names, and results that say what they checked. An article whose only
+retraction entry is a withdrawn correction of it is no longer reported retracted; a journal name read
+from a reference's text comes from where styles write it; the DOI search checks every candidate before
+taking one; and every per-reference check names the DOI it asked about. Cases marked "constructed" have
+no real example known.
+
+### What a consumer must do
+- Accept the reason `invalid_doi` ("no DOI could be read from the input") where `not_indexed` was given (d-7b5636).
+- A TypeScript caller of `doiForLookup` checks `unexpanded` before reading `doi`: the answer is now a union (d-9fb101).
+- Show `withdrawnCorrections` as "a correction was withdrawn", `unconfirmed: true` as "0, not confirmed",
+  `sourcesNotCovering` as "holds no record of this DOI", and `other_candidate_fits` as "may be another work".
+- Expect new keys in results (`doiRead`, `doiSkipped`, `venueSource`, `venueConflicts`), and journal names that
+  change or are absent where a guess stood before.
+- `PreprintIssue.metadata.publishedDate` is gone: it was documented and never set (d-5214c7).
+
+### Retractions and notices
+- **A withdrawn correction is no retraction of the article** (d-d92542). Publishers deposit "WITHDRAWN: Corrigendum
+  to <article>" as a withdrawal or retraction naming the article (10.1016/j.toxrep.2021.04.002). The notice's own
+  record is now read (one request per notice, flagged works only). New: `withdrawnCorrections`, `noticesNotRead`.
+  On the 100 works that 164 such notices name, 46 articles are cleared and 54 stay flagged; PubMed holds 23 of the
+  46: 22 are not marked retracted, and one (10.1016/j.jhazmat.2023.133313) is marked through that same withdrawn
+  correction. A work with such a notice and a real one gets the real one's date and link (10.1016/j.lfs.2007.11.006:
+  2016-07-15 -> 2019-08-19).
+- A withdrawn expression of concern is reported as withdrawn (`metadata.withdrawn`; 10.1093/ecco-jcc/jjab227).
+- **A republished article PubMed links to the retraction notice is accepted as the replacement** (d-c9290d) when Crossref
+  deposits that notice as a retraction of this work and the titles are the same: 10.1016/s0140-6736(17)32752-6 ->
+  10.1016/s0140-6736(17)32908-2. On 14 real pairs one more is found, none wrongly.
+- French "Erratum à ..." and "Erratum au ..." titles are notices (16 of 16 in Crossref).
+- Real physics references are no longer read as notices because of an erratum's locator, archive tag or link after them
+  (7 -> 0 of 24,247). A publisher's erratum cited year first keeps its own citation (10.1038/381562b0; d-b7ae3e).
+- A SICI DOI in a Retraction Watch note is read whole (d-a97dd9); a notice given by its shortDOI is read (d-990b6e); an
+  unreadable `is-replaced-by` entry gives `unknown`, not `not_recorded` (d-e6bbd6). Constructed.
+- When doi.org gives no answer about a DOI copied with a page ending, OpenRetractions is still asked about that
+  spelling; a DOI doi.org says is not registered never reads as clean there (d-74617e). Constructed.
+
+### Which DOI was checked
+- **Every per-reference check returns `doiRead`** (d-7a322a): the DOI asked about, the field it came from, how it was
+  derived (`short_doi_expanded`, `page_ending_removed`), and `conflicts`, the other fields holding another DOI.
+  `doiSkipped` names a field written earlier and not read as the DOI (d-d13463).
+- **One resolver for all checks** (`resolveReferenceDoi`): a shortDOI in `doi` is resolved and checked. Before, every
+  check but the preprint one passed it over for a full `suggested_doi`, so two checks of one reference could be about
+  two works.
+- A doi.org 404 means "not registered" only when doi.org's handle API confirms it; one extra request, only after a
+  resolver 404 (d-d882de, d-e26f15). New export `isRegistered`.
+- A Crossref relation that names a work by its shortDOI is read (d-ccd7b2). Constructed.
+
+### DOI search
+- **Every candidate is checked before one is taken** (d-0999e2). When several pass (an erratum repeating the article's
+  title, 10.1093/humrep/deh480; the two parts of Shannon 1948), the one at the cited volume and page is taken, not
+  Crossref's first. New flag `other_candidate_fits`. `rejected` and `notComparable` also cover candidates ranked after
+  the DOI found.
+- **Real references whose own record was rejected now match** (d-b2deae): a year with a letter and no brackets ("Autophagy.
+  2021a;17:2082"), a title followed by ", in Proceedings of" or ", In:", a subtitle repeating a title word, surnames with
+  particles ("Mar da Costa NY") or run on to initials ("Vitre RDe"), "vol, issue:article", an article about a doctoral
+  thesis (10.1145/2591796.2591854). Found on 4,027 real references with their own records. A translated or wrong title, a
+  misspelt surname, or a given name written as the surname is still rejected.
+- A Chinese reference with a quoted word in its title finds its record (10.12677/ml.2026.14111137; d-084afc).
+- Initials are compared before "et al." and "and" (d-4bf584), and for four capitals after a comma ("Kerr, AAFS") unless
+  they spell the record's journal ("NEJM"; d-1f0c75). `author_initial_conflict` is dropped when a later candidate is
+  accepted (d-125539).
+- Author lists joined by "y", "und" or "e" are read like "and" (d-3b6eb7); every author of an APA "Surname, I." list is
+  read (d-1c228c); a title opening with the group author's name is no author section (d-03797d); organisations such as
+  "Food and Drug Administration" stay whole (d-d4489f); `compareAuthors` reads "Gioia SMCL" as initials too (d-514a9a).
+- A reference holding two works is split when the first label is missing (10.1039/C5OB00322A ref. 16; d-21251d) or when
+  physics works follow each other unlabelled (arXiv:0802.2266 refs. 2-3; d-209987).
+- A two or three word record title passes as "not comparable" only when the reference's own title can be read (d-c5133a).
+- `citedPreprintNotFlagged` counts why a cited preprint was not flagged (d-b583a3).
+
+### Journals
+- **The journal is read right before the volume and page** (d-86f4ca, d-56fec6), not from a word such as "Review" or
+  "Science" anywhere. On 849 real references right names 670 -> 820 and wrong 93 -> 24; on 553 never used to write the
+  rules, right 187 -> 405 and wrong 190 -> 17. A name in dotted abbreviations is read whole ("Atmos. Environ").
+  A book, chapter or proceedings paper gives none.
+- `venueSource` says whose venue is returned; `venueConflicts` names the sources that give another one, a short form of
+  the same name not counted (d-c984f9).
+- Real names in Title Case are no longer dropped ("The Lancet"; d-dc22fd), nor names of up to 200 characters (d-9721b7); the
+  journal is read after an APA full date (d-e80e93).
+- Names Crossref serves escaped are decoded ("Oral Health &amp; Cosmesis"), also for the Beall's list match.
+- `isValidReference` takes 120 more of 967 real references (now all) and physics references (not taken: 3,287 -> 546 of
+  24,247), and no longer takes prose opening with "However, ..." (d-519e24).
+
+### Preprints
+- A preprint Crossref types as a journal article (Copernicus discussion papers, 10.5194/bg-2018-291) is reported as one when
+  its record and the published article name each other; a known-server preprint names its published version
+  (10.2139/ssrn.4259790 -> 10.7554/eLife.90943), at one Crossref request each (d-0d6bea).
+- SAGE Advance and PeerJ Preprints are recognised (d-6daa91).
+- A doi.org link broken by a tab or line break is judged whole in citation text (d-f299d6). Constructed.
+
+### "Could not check" is never "clean"
+- A citation count of 0 and an empty list of citing works carry `unconfirmed: true`: OpenCitations answers 0 for a DOI it
+  does not hold too (d-1c3e17). The expression-of-concern check names a source with no record of the DOI in
+  `sourcesNotCovering`.
+- A Crossref 404 is "not indexed" only when it is Crossref's own answer; a gateway's 404 is `http_error` (d-7f4447).
+- An explicit null `updated-by` or relation is unreadable, not empty: a retracted work came back clean (d-322f26).
+  Constructed by damaging recorded records.
+- A Europe PMC page that holds fewer hits than it counts gives no clean answer (d-03e018). Constructed.
+- Gate: 15 public lookups against 15 answers that are no answer; none may read as clean (d-94c809).
+
+### Other
+- Requests name `referencecheck` in the User-Agent, not one consumer or a browser (d-1724d0).
+- An answer no longer depends on the order of entries in a record (d-825ee9); one publication-date rule for every reader (d-5214c7).
+- A reference with thousands of "Erratum:" is read in 8 ms, not 5.7 s; a 128,000-character word no longer takes 47 s (d-9bc42b).
+- Development: Jest 30 (npm audit: 0 vulnerabilities); no unit test reaches the network; 486 labelled journal rows gate the
+  journal reader (d-9bf300). The labelled journal gate counts wrong names and wrong-or-missing names; neither may rise.
+
 ## 0.11.0 — 2026-12-20
 
 Preprints, retractions and notice dates. Posted content that is not a preprint was reported as one;
