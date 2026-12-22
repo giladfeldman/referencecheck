@@ -111,6 +111,12 @@ describe('disputed: Crossref lists only a withdrawn correction, PubMed marks the
     axiosGetMock.mockResolvedValue({ status: 200, data: '<html>' });
     expect((await checkRetraction(WORK)).pubmedCheck?.status).toBe('could_not_check');
   });
+  it('PubMed finds the work but returns no readable record: no answer (constructed)', async () => {
+    axiosGetMock.mockImplementation(async (url: string) => url.includes('esearch')
+      ? { status: 200, data: { esearchresult: { idlist: ['38147745'] } } }
+      : { status: 200, data: '<PubmedArticleSet></PubmedArticleSet>' });
+    expect(await checkRetraction(WORK)).toMatchObject({ verdict: 'could_not_check', pubmedCheck: { status: 'could_not_check', detail: 'pubmed efetch: malformed_response' } });
+  });
   it('control: a work with no withdrawn correction costs no PubMed request', async () => {
     delete records[WORK]['updated-by'];
     const r = await checkRetraction(WORK);

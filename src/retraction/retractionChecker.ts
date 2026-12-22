@@ -444,7 +444,7 @@ export interface RetractionInfo {
    */
   noticesNotRead?: string[];
   /**
-   * 0.13.0: what PubMed says of the work. Asked (two requests) only when `withdrawnCorrections` are
+   * 0.13.0: what PubMed says of the work. Asked (at most two requests) only when `withdrawnCorrections` are
    * the only retraction entries Crossref lists, so absent on every other result.
    */
   pubmedCheck?: PubmedRetractionCheck;
@@ -1553,7 +1553,7 @@ function pubmedFailure(step: string, error: any): string {
 async function fetchPubmedRecords(
   dois: string[],
   creds?: MetadataCredentials
-): Promise<{ records: PubmedRecord[] } | { problem: string; error?: any }> {
+): Promise<{ records: PubmedRecord[]; found: number } | { problem: string; error?: any }> {
   const mail = encodeURIComponent(creds?.crossrefEmail || DEFAULT_POLITE_EMAIL);
   const common = `tool=referencecheck&email=${mail}`;
   let pmids: string[];
@@ -1572,7 +1572,7 @@ async function fetchPubmedRecords(
     return { problem: pubmedFailure('esearch', error), error };
   }
   // An answer: PubMed holds none of them (not a failure).
-  if (pmids.length === 0) return { records: [] };
+  if (pmids.length === 0) return { records: [], found: 0 };
   try {
     const res = await axios.get(
       `${PUBMED_EUTILS}/efetch.fcgi?db=pubmed&retmode=xml&id=${pmids.join(',')}&${common}`,
@@ -1582,7 +1582,7 @@ async function fetchPubmedRecords(
     if (res?.status !== 200 || typeof xml !== 'string' || !/<PubmedArticleSet[\s>]/.test(xml)) {
       return { problem: 'pubmed efetch: malformed_response' };
     }
-    return { records: readPubmedArticles(xml) };
+    return { records: readPubmedArticles(xml), found: pmids.length };
   } catch (error: any) {
     return { problem: pubmedFailure('efetch', error), error };
   }
@@ -1603,6 +1603,11 @@ async function askPubmed(
   if ('problem' in answer) {
     const reason = answer.error ? classifyRequestFailure('pubmed', answer.error)?.reason ?? 'network' : 'malformed_response';
     return { check: { status: 'could_not_check', detail: answer.problem }, unavailable: { source: 'pubmed', reason, detail: answer.problem } };
+  }
+  // It found the work but returned no record that can be read: no answer.
+  if (answer.found > 0 && answer.records.length === 0) {
+    const detail = 'pubmed efetch: malformed_response';
+    return { check: { status: 'could_not_check', detail }, unavailable: { source: 'pubmed', reason: 'malformed_response', detail } };
   }
   const own = answer.records.filter((r) => r.doi && sameDoiLoose(r.doi, doi));
   if (own.length === 0) return { check: { status: 'no_record' } };
@@ -1975,7 +1980,7 @@ async function findReplacement(
 /**
  * Check whether a paper has been retracted, withdrawn or removed.
  *
- * Every result carries `verdict` (`clean` | `flagged` | `could_not_check`).
+ * Every result carries `verdict` (`clean` | `flagged` | `could_not_check` | `disputed`).
  * Every flagged result also carries `timing` (before/after the citing paper,
  * when `options.citing` is given) and `replacement`.
  *

@@ -16,7 +16,8 @@ A retraction the sources disagree about has its own verdict.
   (PMID 38147745) through the withdrawn corrigendum itself. Of the 46 such articles found: 1 disputed, 23 not marked,
   22 not in PubMed.
 - New `pubmedCheck` says what PubMed answered. If it gives no answer, the result is `could_not_check`, not `clean`.
-- Cost: two PubMed requests for such an article, none for any other.
+- Cost: at most two more PubMed requests for such an article; nothing changes for any other.
+- Corrected here: PubMed holds 24 of the 46 articles, not 23 as 0.12.0 says below.
 
 ## 0.12.0 — 2026-12-22
 

@@ -57,7 +57,7 @@ interface ParsedReferenceInput {
 
 ```ts
 interface MetadataCredentials {
-  crossrefEmail?: string;   // contact address for Crossref's polite pool; also sent as `email=` to NCBI E-utilities (PubMed) on the retract-and-replace lookup
+  crossrefEmail?: string;   // contact address for Crossref's polite pool; also sent as `email=` to NCBI E-utilities (PubMed) on the retract-and-replace lookup and on the check for a disputed retraction (0.13.0)
   openAlexEmail?: string;   // contact address for OpenAlex's polite pool (query and User-Agent)
   unpaywallEmail?: string;  // contact address Unpaywall requires (else contactEmail)
   contactEmail?: string;    // contact address for DOAJ, OpenCitations, and Unpaywall without its own
@@ -778,11 +778,12 @@ addendum or concern was withdrawn, that entry is set aside and named in `withdra
 Any other notice, an entry naming the work itself, or a marker on the work's own title still
 flags the work, and its date and link are then that notice's. A work that is itself a notice is left as deposited. A notice that cannot be
 read is listed in `noticesNotRead` and its entry stands. Of the 46 articles this clears (all that
-Crossref holds, 2026-12-22), PubMed holds 23: 22 are not marked retracted, and one is marked through
+Crossref holds, 2026-12-22), PubMed holds 24: 23 are not marked retracted, and one is marked through
 that same withdrawn correction (10.1016/j.jhazmat.2023.133313).
 
 **When PubMed disagrees, the verdict is `disputed` (0.13.0).** For a work cleared this way, PubMed is
-asked about it (two requests: one esearch, one efetch; no other work costs any). `pubmedCheck.status`:
+asked about it (one esearch request and, when PubMed holds the work, one efetch; no other unflagged work
+costs any, and `checkReplacement: false` does not turn this off). `pubmedCheck.status`:
 `marked_retracted` when PubMed's record of the work has the type "Retracted Publication" or a
 retraction link (verdict `disputed`, `isRetracted: false`, no `timing` or `replacement`); `not_marked`;
 `no_record` (PubMed does not hold the work, which says nothing); `could_not_check` (no answer: `pubmed`
