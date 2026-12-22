@@ -4,10 +4,12 @@
  * it on the same records as the name readers.
  *
  * Gate: no class may have more errors than journal-baseline.json (measured on the 0.12.0
- * candidate), and a record-bound reading (the record attached, or another work's record
+ * candidate). The journal name is gated on two counts, wrong and wrong-or-missing, neither of
+ * which may rise: a name no longer guessed wrongly and left out instead is an improvement, and
+ * a right name lost still fails (cross-model consult, 2026-12-22; the owner approved the change of
+ * gate). A record-bound reading (the record attached, or another work's record
  * attached) must be exact: its ISSN, its publisher, nothing taken from the other record. The
- * text-only classes (text-issn, page-range) carry the known weakness of the journal name read
- * from text alone, logged as debt; their counts may only fall.
+ * text-only classes (text-issn, page-range) hold names read from text alone.
  */
 import { describe, it, expect, jest } from '@jest/globals';
 import { readFileSync } from 'node:fs';
@@ -29,10 +31,23 @@ describe('labelled journal rows', () => {
     expect(Object.keys(byClass).sort()).toEqual(Object.keys(baseline).sort());
   });
 
+  /** The gated counts of a class: every measure, with "missing" counted together with "wrong". */
+  const gated = (t: any): Record<string, number> => ({
+    ...Object.fromEntries(JOURNAL_MEASURES.filter((m: string) => m !== 'journalMissing').map((m: string) => [m, t[m]])),
+    journalWrongOrMissing: t.journalWrong + t.journalMissing,
+  });
+  const worseThan = (now: any, base: any): string[] =>
+    Object.entries<any>(now).flatMap(([cls, t]) => Object.entries(gated(t)).filter(([m, n]) => !(n <= gated(base[cls])[m])).map(([m, n]) => `${cls} ${m}: ${gated(base[cls])[m]} -> ${n}`));
+
   it('no class has more errors than the baseline', () => {
-    const worse: string[] = [];
-    for (const [cls, t] of Object.entries<any>(byClass)) for (const m of JOURNAL_MEASURES) if (t[m] > baseline[cls][m]) worse.push(`${cls} ${m}: ${baseline[cls][m]} -> ${t[m]}`);
-    expect(worse).toEqual([]);
+    expect(worseThan(byClass, baseline)).toEqual([]);
+  });
+
+  it('the gate fails on a right name lost and on a missing name read wrongly', () => {
+    const cls = 'journal/page-range:folded';
+    const base = { [cls]: { ...baseline[cls], journalWrong: 3, journalMissing: 5 } };
+    const now = (journalWrong: number, journalMissing: number) => worseThan({ [cls]: { ...baseline[cls], journalWrong, journalMissing } }, base).length;
+    expect([now(3, 5), now(0, 8), now(3, 6), now(4, 4)]).toEqual([0, 0, 1, 1]);
   });
 
   it('a record-bound reading is exact: the right ISSN and publisher, nothing from another work', () => {

@@ -52,3 +52,40 @@ describe('real references of every author and year shape are references', () => 
     expect(ok(text)).toBe(true);
   });
 });
+
+describe('real physics references are references (Crossref deposits of Eur. Phys. J. C and JHEP articles)', () => {
+  it.each([
+    'A. Van Proeyen, Tools for supersymmetry, Ann. U. Craiova Phys. 9 (1999) 1 [hep-th/9910030] [INSPIRE].',
+    'W.D. van Suijlekom, Perturbations and operator trace functions. J. Funct. Anal. 260, 2483–2496 (2011)',
+    'I. Cortes Maldonado, A. Fernandez Tellez, G. Tavares-Velasco, J. Phys. 39, 015003 (2012).',
+    'J Beltran Jimenez, L. Heisenberg, G.J. Olmo, JCAP 1506, 026 (2015). arXiv:1504.00295 [gr-qc]',
+    'S. Weinberg, Gravitation and Cosmology: Principles and Applications of the General Theory of Relativity (Wiley, New York, 1972)',
+    'FCC collaboration, A. Abada et al., FCC physics opportunities: Future Circular Collider conceptual design report volume 1, Eur. Phys. J. C 79 (2019) 474.',
+    'Particle Data Group collaboration, Review of particle physics, PTEP 2022 (2022) 083C01 [INSPIRE].',
+    'CMS Collaboration, Search for single production of a vector-like T quark decaying to a Z boson and a top quark in proton–proton collisions, Phys. Lett. B 781, 574 (2018)',
+    'S. Choi, J. Kim, S. Kim and J. Nahmgoong, Large AdS black holes from QFT, arXiv:1810.12067 [INSPIRE].',
+    'HPQCD and UKQCD collaborations, Highly improved staggered quarks on the lattice, with applications to charm physics, Phys. Rev. D 75 (2007) 054502 [hep-lat/0610092] [INSPIRE].',
+    'ATLAS, CDF, CMS, and D0 collaborations, First combination of Tevatron and LHC measurements of the top-quark mass, arXiv:1403.4427 [INSPIRE].',
+    'G. ’t Hooft and M.J.G. Veltman, One loop divergencies in the theory of gravitation, Ann. Inst. H. Poincare Phys. Theor. A 20 (1974) 69 [INSPIRE].',
+    'N. Abgrall et al. (NA61/SHINE Collaboration), Phys. Rev. C 84, 034604 (2011). https://doi.org/10.1103/PhysRevC.84.034604',
+    'J. Alimena et. al., Searching for long-lived particles beyond the Standard Model at the Large Hadron Collider. arXiv:1903.04497',
+    // a plain list number, as the entry stands in the article (10.1001/jamanetworkopen.2023.39337, 10.1038/s41598-023-50401-z)
+    '16. White H. A heteroskedasticity-consistent covariance matrix estimator and a direct test for heteroskedasticity. Econometrica. 1980;48(4):817-838.',
+    '1. Cormier, J. N. & Pollock, R. E. Soft tissue sarcomas. CA Cancer J. Clin. 54(2), 34 (2004).',
+    'W. Jaco and J.H. Rubinstein, Layered-triangulations of 3-manifolds, math/0603601.',
+  ])('%s', (text) => {
+    expect(ok(text)).toBe(true);
+  });
+  it.each([
+    'The ATLAS collaboration, whose results we discuss below, reported an excess (2012) in this channel.',
+    '3. Participants completed the survey (2019) and were then paid for their time in full.',
+    // real sentence shape, 10.1017/s1930297500003193
+    'In the 1980s, researchers began to assess self-evaluations in relation to peers (Weinstein, 1980, 1983).',
+    'In the 1980s, researchers began to assess self-evaluations in relation to peers (Weinstein, Klein, & Lyon, 1983).',
+    'A Swedish Registry, opened in the spring (2019), gave the same answer for older adults.',
+    'The data and code are available at https://doi.org/10.17605/osf.io/abcde for all of the studies.',
+    'A preprint of the first study was posted as arXiv:1810.12067 before the data were collected.',
+  ])('CONSTRUCTED prose stays prose: %s', (text) => {
+    expect(ok(text)).toBe(false);
+  });
+});

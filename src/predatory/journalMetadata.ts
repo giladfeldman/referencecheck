@@ -8,6 +8,7 @@ import { doiSkippedNote, referenceDoi, referenceDoiRejected } from '../doi/doiSh
 import { doiForLookup } from '../doi/shortDoi.js';
 import { YEAR_SRC } from '../util/years.js';
 import { decodeEntities } from '../util/entities.js';
+import { journalFromLocator, namesBookOrProceedings, PUBLISHER } from './journalFromLocator.js';
 
 /** The Vancouver year slot ("Lancet. 2019;393:1", "2019 Mar 3;12(1)") and a closing IEEE year
  * (", 2015."), over the one year range the year readers use (0.9.0, d-9876b7). */
@@ -26,6 +27,16 @@ const AUTHOR_YEAR = new RegExp(String.raw`(?:(?<!\p{L})\p{Lu}{1,3}\.|\bet al\.)\
  * 2012. https://..." (Vancouver), "p. 344, Sep. 2020, doi: ..." (IEEE) (0.12.0).
  */
 const YEAR_FIELD = new RegExp(String.raw`(?:(?<=[.;]\s)|(?<=\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)\.?\s))(?:${YEAR_SRC})[a-z]?(?=[.,;](?:\s|$))`, 'u');
+/** Initials, then a surname of two words or with a particle, as physics journals write it:
+ * "A. Van Proeyen,", "W.D. van Suijlekom,", "J Beltran Jimenez," (0.12.0: 3,287 of 24,247 real
+ * references in Eur. Phys. J. C and JHEP deposits were not taken as references). */
+const INITIALS_FIRST_LONG_SURNAME = /^(?:\p{Lu}\.(?:\s?-?\p{Lu}\.){0,4}\s*|(?![AI]\s)\p{Lu}\s+)(?:(?:van|von|de|der|den|del|della|di|da|du|la|le|ten|ter|dos|das)\s+|['’]t\s+){0,3}\p{Lu}[\p{L}'’-]{1,60}(?:\s\p{Lu}[\p{L}'’-]{1,60}){0,2}(?:,|\s+and\b|\s+et\.? al\b)/u;
+/** A named collaboration as the author: "FCC collaboration, ...", "Particle Data Group collaboration, ...". */
+const COLLABORATION = /^(?!The\b)(?:\p{Lu}[\p{L}\d-]{1,30}(?:,?\s+and\s|\s|,\s)){1,8}[Cc]ollaborations?\s*[,:(]/u;
+/** The year closing a publisher's bracket: "(Wiley, New York, 1972)", not an in-text citation ("(Weinstein, 1980)"). */
+const PUBLISHER_YEAR = new RegExp(String.raw`\(\p{Lu}(?:(?!&|\band\b|\bet al\b)[^()\d]){1,60}[,:](?:(?!&|\band\b|\bet al\b)[^()\d]){2,60},\s*(?:${YEAR_SRC})\)`, 'u');
+/** A written DOI or arXiv id ("arXiv:1810.12067", "hep-th/9910030", "math/0603601"). */
+const WORK_ID = /\b10\.\d{4,9}\/\S|\barXiv\s*:\s*\S*\d{4}|(?<![\p{L}/.])(?:hep-(?:th|ph|ex|lat)|gr-qc|astro-ph|cond-mat|quant-ph|nucl-(?:th|ex)|math(?:-ph)?)\/\d{7}\b/iu;
 /** A word of an author section: a capitalised word or initials, a connector, a particle. */
 const NAME_TOKEN = /^(?:[‘’'"“(]?\p{Lu}[\p{L}\p{M}'’.\-]*[,.;:)”"’]*|&|and|et|al\.?,?|of|for|the|on|in|by|van|von|de|der|den|del|della|di|da|du|la|le|ten|ter|dos|das)$/u;
 /**
@@ -40,7 +51,7 @@ const NAME_TOKEN = /^(?:[‘’'"“(]?\p{Lu}[\p{L}\p{M}'’.\-]*[,.;:)”"’]*
 function opensWithAuthorSection(text: string): boolean {
   // A group's acronym in brackets may stand in it ("Collaborative Open-science REsearch (CORE).").
   const paren = /^([^()]{2,300}?(?:\([^()\d]{1,20}\)[^()]{0,100}?)?)\s*\((?:\d{4}[a-z]?(?:,\s*[^()]{1,30})?|n\.d\.|in press|forthcoming)\)(\s*[.,:]|\s+\p{Lu})/iu.exec(text);
-  const bare = paren ? null : new RegExp(String.raw`^(.{2,300}?)\s+(?:${YEAR_SRC})[a-z]?(?:[.,]|\s+\p{Lu})`, 'u').exec(text);
+  const bare = paren ? null : new RegExp(String.raw`^(.{2,300}?)\s+(?:${YEAR_SRC})[a-rt-z]?(?:[.,]|\s+\p{Lu})`, 'u').exec(text);
   const sentence = paren || bare ? null : /^(.{2,200}?\.)\s+\p{Lu}/u.exec(text);
   const lead = (paren ?? bare ?? sentence)?.[1];
   if (!lead) return false;
@@ -64,9 +75,9 @@ export function isValidReference(reference: ReferenceInput): boolean {
     return false; // Too short to be a real reference
   }
 
-  // A list number in brackets ("[12] A. Smith, ...", IEEE) is not part of the entry (0.8.0,
+  // A list number ("[12] A. Smith, ...", IEEE; "16. White H. ...", 0.12.0) is not part of the entry (0.8.0,
   // consult round 1: the bracket rule below rejected every raw IEEE entry).
-  const text = reference.raw_text.trim().replace(/^\[\d{1,4}\]\s+(?=\S)/, '');
+  const text = reference.raw_text.trim().replace(/^(?:\[\d{1,4}\]|\d{1,3}\.)\s+(?=\S)/, '');
 
   // Skip if it looks like part of the main text (not a reference entry)
   const mainTextIndicators = [
@@ -120,6 +131,8 @@ export function isValidReference(reference: ReferenceInput): boolean {
     /^(?:(?:[vV]an|[vV]on|[dD]e|[dD]er|[dD]en|[dD]el|[dD]ella|[dD]i|[dD]a|[dD]u|[lL]a|[lL]e|[tT]en|[tT]er|[dD]os|[dD]as)\s+)*\p{Lu}[\p{L}'’-]{0,60}\p{Ll}[\p{L}'’-]{0,60}\s\p{Lu}{1,3}(?:[,.]|\s+et al\b)/u.test(text) ||
     // IEEE "A. Smith," / "A. B. Smith and" (0.8.0, consult round 1).
     /^\p{Lu}\.(?:\s?-?\p{Lu}\.)*\s+\p{Lu}[\p{L}'’-]{0,60}\p{Ll}[\p{L}'’-]{0,60}(?:,|\s+and\b|\s+et al\b)/u.test(text) ||
+    INITIALS_FIRST_LONG_SURNAME.test(text) ||
+    COLLABORATION.test(text) ||
     opensWithAuthorSection(text);
 
   // A year with a date after it ("(2019, March 3)"), "(in press)" and "(forthcoming)" are years
@@ -131,7 +144,12 @@ export function isValidReference(reference: ReferenceInput): boolean {
     VANCOUVER_YEAR.test(text) ||
     CLOSING_YEAR.test(text) ||
     AUTHOR_YEAR.test(text) ||
-    YEAR_FIELD.test(text);
+    YEAR_FIELD.test(text) ||
+    PUBLISHER_YEAR.test(text) ||
+    // After an author section, a written DOI or arXiv id places the work as a year does
+    // ("J. Kim, Large AdS black holes from QFT, arXiv:1810.12067"). Prose naming one has no
+    // author section (0.12.0).
+    (hasAuthors && WORK_ID.test(text));
 
   const hasTitle = !!reference.parsed_data?.title;
 
@@ -388,28 +406,19 @@ async function journalMetadataFor(reference: ReferenceInput, useOpenAlex: boolea
     }
   }
 
-  // Priority 4: Fallback - try to extract journal name from raw text
-  // This is more flexible than the previous regex
+  // Priority 4: the name read from the citation text.
   // A name found here is a guess (text evidence); a DOI-bound record outranks it below (0.7.0, d-afd63b).
-  if (!metadata.journal) {
+  // First the name right before the volume and page, where every style writes it (0.12.0, d-86f4ca).
+  const located = metadata.journal ? undefined : journalFromLocator(reference.raw_text);
+  if (located) metadata.journal = located;
+  // A chapter or proceedings paper names no journal, so nothing is guessed for it.
+  if (!metadata.journal && !namesBookOrProceedings(reference.raw_text)) {
     const rawText = reference.raw_text;
 
-    // Pattern 1: Look for common journal indicators followed by title
-    // Matches: "Journal of X", "Review of Y", "Nature", "Science", etc.
-    const journalPattern1 = rawText.match(
-      /\b(?:Journal|Review|Magazine|Quarterly|Annual|Proceedings|Bulletin|Letters|Transactions|Communications|Reports|Studies|Research|Science|Nature|Cell|Lancet|BMJ|PLOS|PLoS)\s+(?:of\s+)?([A-Z][^.,;]{3,50}?)(?:[.,;]|\s+\d)/i
-    );
-    if (journalPattern1) {
-      const journalName = journalPattern1[0].replace(/[.,;]\s*$/, '').trim();
-      if (journalName.length > 3) {
-        metadata.journal = journalName;
-      }
-    }
-
-    // Pattern 2: APA-style - Extract journal name after title
+    // APA-style - Extract journal name after title
     // Format: "Author (Year). Title. Journal Name, Volume(Issue), Pages"
     // Or: "Author (Year). Title. Journal Name, Volume, Pages"
-    if (!metadata.journal) {
+    {
       // The 0.2.x year anchor, kept as it was (2026-11-19); the year sets are read by referenceYears in src/util/years.ts.
       // An APA full date counts as the year too ("(2020, May 12)", "(2017, July 12-15)"; d-e80e93:
       // the UW-Whitewater APA guide's Wired example read the author named in the title instead).
@@ -479,38 +488,10 @@ async function journalMetadataFor(reference: ReferenceInput, useOpenAlex: boolea
         }
       }
     }
-
-    // Pattern 3: Look for common journal name patterns in the text
-    // Many journals have distinctive capitalization or formatting
-    if (!metadata.journal) {
-      // Look for text that looks like a journal name (capitalized, reasonable length)
-      // Usually appears after the title
-      const capitalizedPhrase = rawText.match(/\b([A-Z][a-z]+(?:\s+[A-Z][a-z]+){1,4})\b/);
-      if (capitalizedPhrase) {
-        const candidate = capitalizedPhrase[1];
-        // Check if it's not likely to be an author name (too many words = probably not journal)
-        // Check if it contains journal-like words
-        if (candidate.split(/\s+/).length <= 4 &&
-          (candidate.match(/\b(?:Journal|Review|Science|Nature|Letters|Communications|Behavioral|Psychology|Research)\b/i) ||
-            candidate.length >= 5)) {
-          metadata.journal = candidate;
-        }
-      }
-    }
-
-    // Pattern 4: Look for italicized text or text in quotes (journals are often formatted)
-    if (!metadata.journal) {
-      const quotedMatch = rawText.match(/["']([^"']{5,80})["']/);
-      if (quotedMatch && !quotedMatch[1].match(/^(http|www)/i)) {
-        const candidate = quotedMatch[1];
-        if (candidate.match(/\b(?:Journal|Review|Science|Nature|Letters|Communications)\b/i) ||
-          (candidate[0] === candidate[0].toUpperCase() && candidate.length > 5)) {
-          metadata.journal = candidate;
-        }
-      }
-    }
   }
 
+  // A guess that ran on into its volume and page ("... community health 15:21501319241288029").
+  if (metadata.journal && !located && !reference.parsed_data?.source) metadata.journal = metadata.journal.replace(/\s+\d{1,4}(?:\([^()]*\))?\s*[:,]\s*\d[\w–-]*$/u, '');
   // Clean up and validate extracted journal name
   if (metadata.journal) {
     metadata.journal = metadata.journal
@@ -522,7 +503,10 @@ async function journalMetadataFor(reference: ReferenceInput, useOpenAlex: boolea
     if (metadata.journal.length < 2 || metadata.journal.match(/^\d+$/)) {
       metadata.journal = undefined;
     } else {
-      if (journalNameRejected(metadata.journal)) metadata.journal = undefined;
+      // The filters are for a guess from anywhere in the text; the place of a located name is its
+      // evidence ("Patient Preference and Adherence, 18, 435", d-56fec6).
+      if (!located && !reference.parsed_data?.source && PUBLISHER.test(metadata.journal)) metadata.journal = undefined;
+      else if (!located && journalNameRejected(metadata.journal)) metadata.journal = undefined;
     }
   }
 

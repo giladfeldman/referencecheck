@@ -1,5 +1,5 @@
 {
-  "library": "0.12.0 candidate (2026-12-21, journal-name length limit 200)",
+  "library": "0.12.0 candidate (2026-12-22, journal read before the volume and page)",
   "classes": {
     "journal/right:apa": {
       "rows": 17,
@@ -28,7 +28,7 @@
     "journal/text-issn:apa": {
       "rows": 15,
       "journalMissing": 0,
-      "journalWrong": 1,
+      "journalWrong": 0,
       "issnWrong": 0,
       "publisherWrong": 0,
       "takenFromOther": 0
@@ -36,7 +36,7 @@
     "journal/page-range:apa": {
       "rows": 17,
       "journalMissing": 0,
-      "journalWrong": 2,
+      "journalWrong": 0,
       "issnWrong": 0,
       "publisherWrong": 0,
       "takenFromOther": 0
@@ -67,16 +67,16 @@
     },
     "journal/text-issn:vancouver": {
       "rows": 15,
-      "journalMissing": 3,
-      "journalWrong": 8,
+      "journalMissing": 0,
+      "journalWrong": 0,
       "issnWrong": 0,
       "publisherWrong": 0,
       "takenFromOther": 0
     },
     "journal/page-range:vancouver": {
       "rows": 17,
-      "journalMissing": 3,
-      "journalWrong": 10,
+      "journalMissing": 1,
+      "journalWrong": 0,
       "issnWrong": 0,
       "publisherWrong": 0,
       "takenFromOther": 0
@@ -107,16 +107,16 @@
     },
     "journal/text-issn:given-first": {
       "rows": 15,
-      "journalMissing": 2,
-      "journalWrong": 9,
+      "journalMissing": 0,
+      "journalWrong": 0,
       "issnWrong": 0,
       "publisherWrong": 0,
       "takenFromOther": 0
     },
     "journal/page-range:given-first": {
       "rows": 17,
-      "journalMissing": 2,
-      "journalWrong": 11,
+      "journalMissing": 1,
+      "journalWrong": 0,
       "issnWrong": 0,
       "publisherWrong": 0,
       "takenFromOther": 0
@@ -148,7 +148,7 @@
     "journal/text-issn:all-caps": {
       "rows": 15,
       "journalMissing": 0,
-      "journalWrong": 1,
+      "journalWrong": 0,
       "issnWrong": 0,
       "publisherWrong": 0,
       "takenFromOther": 0
@@ -156,7 +156,7 @@
     "journal/page-range:all-caps": {
       "rows": 17,
       "journalMissing": 0,
-      "journalWrong": 2,
+      "journalWrong": 0,
       "issnWrong": 0,
       "publisherWrong": 0,
       "takenFromOther": 0
@@ -187,16 +187,16 @@
     },
     "journal/text-issn:folded": {
       "rows": 15,
-      "journalMissing": 5,
-      "journalWrong": 10,
+      "journalMissing": 15,
+      "journalWrong": 0,
       "issnWrong": 0,
       "publisherWrong": 0,
       "takenFromOther": 0
     },
     "journal/page-range:folded": {
       "rows": 17,
-      "journalMissing": 12,
-      "journalWrong": 5,
+      "journalMissing": 17,
+      "journalWrong": 0,
       "issnWrong": 0,
       "publisherWrong": 0,
       "takenFromOther": 0
@@ -228,7 +228,7 @@
     "journal/text-issn:suffix": {
       "rows": 15,
       "journalMissing": 0,
-      "journalWrong": 1,
+      "journalWrong": 0,
       "issnWrong": 0,
       "publisherWrong": 0,
       "takenFromOther": 0
@@ -236,7 +236,7 @@
     "journal/page-range:suffix": {
       "rows": 17,
       "journalMissing": 0,
-      "journalWrong": 2,
+      "journalWrong": 0,
       "issnWrong": 0,
       "publisherWrong": 0,
       "takenFromOther": 0
