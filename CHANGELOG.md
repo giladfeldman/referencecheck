@@ -38,10 +38,11 @@ no real example known.
   spelling; a DOI doi.org says is not registered never reads as clean there (d-74617e). Constructed.
 
 ### Which DOI was checked
-- **Every per-reference check returns `doiRead`** (d-7a322a): the DOI asked about, the field it came from, how it was
+- **Every per-reference check returns `doiRead`** (d-7a322a; the journal check only when it knows it without a request or
+  has asked OpenAlex): the DOI asked about, the field it came from, how it was
   derived (`short_doi_expanded`, `page_ending_removed`), and `conflicts`, the other fields holding another DOI.
   `doiSkipped` names a field written earlier and not read as the DOI (d-d13463).
-- **One resolver for all checks** (`resolveReferenceDoi`): a shortDOI in `doi` is resolved and checked. Before, every
+- **All checks read one DOI** (`resolveReferenceDoi`): a shortDOI in `doi` is resolved and checked. Before, every
   check but the preprint one passed it over for a full `suggested_doi`, so two checks of one reference could be about
   two works. `extractJournalMetadata` asks OpenAlex about that DOI too, and names it.
 - A doi.org 404 means "not registered" only when doi.org's handle API confirms it; one extra request, only after a
@@ -55,12 +56,15 @@ no real example known.
   the DOI found.
 - **A candidate under the relevance threshold of 50 is taken when it is at the cited volume and page and passes every
   check**: 10.1056/nejmoa1406011 was passed over for a letter repeating its title (10.1056/nejmc1504302).
-- **A data set, review, figure or grant record is not taken for a reference to a journal article**: Crossref's Protein
-  Data Bank entry 10.2210/pdb4ci1/pdb was returned for "Nature 512, 49-53".
-- **With no author to compare, every word of the record's title must be in the reference**, unless the record is at the
-  cited volume and page (10.1136/bmj.l94 passed for another Global Burden of Disease study).
-  The three together: right DOIs 447 -> 453 of 473 real searches, and 291 -> 299 of 326 never used to write the rules;
-  none became wrong.
+- **A data set, review, figure, grant or working-paper record with no volume is not taken for a reference that gives a
+  journal, volume and page**: the Protein Data Bank entry 10.2210/pdb4ci1/pdb was returned for "Nature 512, 49-53", the
+  NBER paper 10.3386/w4509 for "American Economic Review, 84(4), 772–793".
+- **"(Erratum: Phys. Rev. D 11, 703 (1975))" after a reference is a note**, as its square-bracketed form was: the erratum
+  10.1103/physrevd.11.703.2 was returned for 10.1103/physrevd.10.275.
+- **With no author to compare, every distinctive word of the record's title must be in the reference**, unless
+  the record is at the cited volume and page (10.1136/bmj.l94 passed for another Global Burden of Disease study).
+  These four together: right DOIs 447 -> 453 of 473 real searches, and 291 -> 300 of 326 others read after all but the
+  working-paper and erratum-note rules were written. No right DOI was lost.
 - **Real references whose own record was rejected now match** (d-b2deae): a year with a letter and no brackets ("Autophagy.
   2021a;17:2082"), a title followed by ", in Proceedings of" or ", In:", a subtitle repeating a title word, surnames with
   particles ("Mar da Costa NY") or run on to initials ("Vitre RDe"), "vol, issue:article", an article about a doctoral
@@ -82,7 +86,7 @@ no real example known.
 - **The journal is read right before the volume and page** (d-86f4ca, d-56fec6), not from a word such as "Review" or
   "Science" anywhere. On 849 real references right names 670 -> 820 and wrong 93 -> 24; on 553 never used to write the
   rules, right 187 -> 405 and wrong 190 -> 17. A name in dotted abbreviations is read whole ("Atmos. Environ").
-  A book, chapter or proceedings paper gives none, also one written "in 2016 IEEE Conference on ...". A Harvard title in
+  A book, chapter or proceedings paper gives none, also one written "in 2016 IEEE Conference on ..."; IEEE's "in IEEE Transactions on ..., vol. 39" is a journal. A Harvard title in
   single quotes ends before the name, and a name with commas stays whole ("Brain, Behavior, and Immunity").
 - `venueSource` says whose venue is returned; `venueConflicts` names the sources that give another one, a short form of
   the same name not counted (d-c984f9).

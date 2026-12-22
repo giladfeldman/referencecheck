@@ -195,7 +195,7 @@ are in **[docs/API.md](./docs/API.md)**.
 The per-reference checks take a `ReferenceInput`: `{ id, raw_text, doi?, suggested_doi?,
 doi_crossref_data?, parsed_data?, normalized_authors?, normalized_title?, normalized_year?,
 url? }`. Only `id` and `raw_text` are required; each check reads the fields it needs (most
-use `doi`, falling back to `suggested_doi`). A reference with no DOI is skipped by the DOI-based
+use `doi`, then a doi.org `url`, then `suggested_doi`). A reference with no DOI is skipped by the DOI-based
 checks.
 
 ## Reading the results

@@ -11,7 +11,7 @@ import { cleanDoiInput, DOI_SHAPE, doiIdentityKey, foldForMatch, parseDoi, witho
 import { workPublicationDate } from '../util/workStamp.js';
 import { log } from '../util/log.js';
 import { closestYearGap, crossrefYears, referenceYears, YEAR_SRC } from '../util/years.js';
-import { noticeMismatch, recordIsNotice } from '../util/notices.js';
+import { noticeMismatch, recordIsNotice, withoutLinkedNotes } from '../util/notices.js';
 import { classifyRequestError, expect200, isCrossrefOwnMiss, type Unavailable } from '../util/unavailable.js';
 import { NO_DOI_READ } from '../doi/shortDoi.js';
 import { expandShortDoi, isRegistered } from '../doi/shortDoi.js';
@@ -1759,14 +1759,16 @@ function locatorMatches(referenceText: string, record: any, authorNames: readonl
 }
 
 /**
- * Whether the record is a data set, a review, a figure or a grant with no volume of its own, while the
+ * Whether the record is a data set, a review, a figure, a grant or a report (a working paper: 10.3386/w4509
+ * was returned for American Economic Review 84(4), 772-793) with no volume of its own, while the
  * reference cites a journal's volume and page. Such a record repeats the title and authors of the
  * article it is about: the Protein Data Bank entry 10.2210/pdb4ci1/pdb was returned for Nature 512,
  * 49-53, and a Faculty Opinions recommendation, 10.3410/f.735346535.793561284, for a Lancet Neurology
  * article (0.12.0).
  */
 function recordAboutAnArticle(referenceText: string, record: any): boolean {
-  return ['dataset', 'peer-review', 'component', 'grant'].includes(record?.type) && !record.volume && journalFromLocator(referenceText) !== undefined;
+  return ['dataset', 'peer-review', 'component', 'grant', 'report'].includes(record?.type) && !record.volume
+    && /\d\s*(?:\([^()]{1,25}\)\s*)?[,:;.]\s*(?:no\.?\s*\d+\s*,?\s*)?(?:pp?\.?\s*)?[A-Za-z]?\d/u.test(referenceText) && journalFromLocator(referenceText) !== undefined;
 }
 
 /**
@@ -2072,7 +2074,7 @@ export interface DoiSearchOutcome {
   result: CrossrefResult | null;
   status: 'found' | 'no_match' | 'skipped_unpublishable' | 'lookup_failed';
   rejected: RejectedDoiCandidate[];
-  /** Search candidates dropped for a relevance score under 50, before any author/year check. */
+  /** Search candidates dropped for a relevance score under 50 and not at the cited volume and page, before any author/year check. */
   belowScoreThreshold: number;
   /** Errors from the search, in order (an unreadable candidate is recorded here too). */
   errors: string[];
@@ -2265,6 +2267,9 @@ async function findDOIFromSearchAPI(
     // Every candidate is checked before one is taken (0.12.0, d-0999e2): a preprint and its article, a
     // retraction notice repeating the article's title, or the two parts of one paper all pass the
     // author, year and title checks, and the first in Crossref's order was returned.
+    // The volume and page of the work itself, not of an erratum noted after it.
+    const ownText = withoutLinkedNotes(referenceText);
+    const atPlace = (item: any): boolean => locatorAt(ownText, item) >= 0;
     let unreadable = 0;
     const passed: Array<{ item: any; validation: MatchValidation; unreadableBefore: number }> = [];
     const atCitedPlace: string[] = [];
@@ -2274,18 +2279,10 @@ async function findDOIFromSearchAPI(
       // Only a numeric score is under it; a row with no score is unreadable (round 5).
       // One at the cited volume and page that passes every check is taken all the same: the score
       // ranks title words, and a letter or an editorial repeating the title outranks the article
-      // (10.1056/nejmoa1406011, score 45, under 10.1056/nejmc1504302, 57). On 471 real searches 6
+      // (10.1056/nejmoa1406011, score 45, under 10.1056/nejmc1504302, 57). On 473 real searches 6
       // such candidates, all the work cited; away from the cited place 1 of 19 was (0.12.0).
-      if (typeof item?.score === 'number' && !(item.score >= 50)) {
-        const placedBelow = item.score > 0 && typeof item.DOI === 'string' && DOI_SHAPE.test(cleanDoiInput(item.DOI))
-          && (item.author == null || Array.isArray(item.author)) && !recordAboutAnArticle(referenceText, item) && locatorAt(referenceText, item) >= 0;
-        const validation = placedBelow ? validateDOIMatch(referenceText, item) : undefined;
-        if (validation?.isValid) {
-          countNotComparable(outcome, validation);
-          passed.push({ item, validation, unreadableBefore: unreadable });
-        } else {
-          outcome.belowScoreThreshold += 1;
-        }
+      if (typeof item?.score === 'number' && !(item.score >= 50) && !(item.score > 0 && typeof item.DOI === 'string' && DOI_SHAPE.test(cleanDoiInput(item.DOI)) && atPlace(item))) {
+        outcome.belowScoreThreshold += 1;
         continue;
       }
       // An `author` present but not a list makes the candidate unreadable too (review round 3).
@@ -2305,7 +2302,7 @@ async function findDOIFromSearchAPI(
       if (!matchValidation.isValid) {
         log.debug(`DOI ${item.DOI} rejected (score: ${item.score}): ${matchValidation.reason}`);
         outcome.rejected.push({ doi: cleanDoiInput(item.DOI), stage: 'search', reason: matchValidation.reason ?? 'mismatch', ...checksOf(matchValidation) });
-        if (locatorAt(referenceText, item) >= 0) atCitedPlace.push(cleanDoiInput(item.DOI));
+        if (atPlace(item)) atCitedPlace.push(cleanDoiInput(item.DOI));
         for (const c of matchValidation.initialOnly ?? []) {
           addFlag(outcome, {
             code: 'author_initial_conflict',
@@ -2322,7 +2319,7 @@ async function findDOIFromSearchAPI(
 
     if (passed.length > 0) {
       // The one at the volume and page the reference cites; else the first, in Crossref's order.
-      const placed = passed.filter((p) => locatorAt(referenceText, p.item) >= 0);
+      const placed = passed.filter((p) => atPlace(p.item));
       const chosen = placed[0] ?? passed[0];
       const { item, validation: matchValidation } = chosen;
       // An unreadable candidate ranked above the one taken is still recorded (round 3).

@@ -169,7 +169,9 @@ type DoiMatchCheck = 'matched' | 'mismatched' | 'not_comparable';
 
 ### `findDOIFromReference(referenceText, creds?)`
 
-Finds the DOI of a free-text reference, or `null`, with Crossref's bibliographic search (top 5, relevance score of at least 50). Each candidate gets three
+Finds the DOI of a free-text reference, or `null`, with Crossref's bibliographic search (top 5; a relevance score of at least 50, or, from 0.12.0, the volume and first page the reference cites). A record of
+type `dataset`, `peer-review`, `component`, `grant` or `report` with no volume is rejected when the reference cites a
+journal's volume and page (0.12.0). Each candidate gets three
 checks, each `matched`, `mismatched` or `not_comparable` (`DoiMatchCheck`); a candidate is
 rejected if any check is `mismatched`, in this order:
 
@@ -242,7 +244,7 @@ rejected if any check is `mismatched`, in this order:
   when the author section opens with a group name the record lists (`DDD study et al.`, `UNESCO, World
   Bank, ...`; three letters or more). Another group name (`OSC`) stays `not_comparable`;
 - **title**: of the Crossref title's words of four or more letters, stopwords removed, at least
-  60% must occur in the reference text, compared by stem (`organisation` = `organization`,
+  60% (all of them when the author check is `not_comparable` and the record is not at the cited volume and page, 0.12.0) must occur in the reference text, compared by stem (`organisation` = `organization`,
   `behaviour` = `behavior`, `modelling` = `modeling`, plurals). The main title and the full title
   (with subtitle) are each tried and either may pass, so the subtitle is never required. A
   reference that cuts the title with `...` or `…` is compared on the title words before the
@@ -354,8 +356,8 @@ different facts; this returns `Promise<DoiSearchOutcome>`:
 interface DoiSearchOutcome {
   result: CrossrefResult | null;
   status: 'found' | 'no_match' | 'skipped_unpublishable' | 'lookup_failed';
-  rejected: RejectedDoiCandidate[];   // every candidate the year/author/title check refused
-  belowScoreThreshold: number;        // search candidates under relevance 50, not taken; one at the cited volume and page that passes every check is (0.12.0)
+  rejected: RejectedDoiCandidate[];   // every candidate refused by its record type or by the year/author/title check
+  belowScoreThreshold: number;        // search candidates under relevance 50, not checked; one at the cited volume and page is checked like any other (0.12.0)
   errors: string[];                   // per-stage errors, in order
   notComparable: { author: number; year: number; title: number }; // checked candidates (accepted or rejected), per check that was not_comparable
   initialsNotRead: { order: number; noInitials: number; recordGiven: number }; // from 0.10.0: record surnames found whose initials the initial check did not compare, by reason (order: where the initials stand cannot be read; noInitials: none written beside the surname; recordGiven: the record person has no comparable given name)
@@ -383,8 +385,8 @@ interface DoiSearchFlag {
 interface RejectedDoiCandidate {
   doi: string;
   stage: 'search';                    // the only stage since 0.5.0 (Simple Text Query removed)
-  reason: string;                     // "Year mismatch: ...", "Author mismatch: ...", "Initial mismatch: ...", "Title mismatch: ...", "DOI did not validate: ..."
-  authorCheck?: DoiMatchCheck;        // the three checks; absent for "DOI did not validate"
+  reason: string;                     // "Year mismatch: ...", "Author mismatch: ...", "Initial mismatch: ...", "Title mismatch: ...", "Notice mismatch: ...", "Version mismatch: ...", "Record type: ..." (0.12.0)
+  authorCheck?: DoiMatchCheck;        // the three checks; absent for "Record type"
   yearCheck?: DoiMatchCheck;
   titleCheck?: DoiMatchCheck;
 }

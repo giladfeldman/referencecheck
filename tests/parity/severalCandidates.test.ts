@@ -60,7 +60,9 @@ describe('several candidates pass', () => {
     const away = await find('Zhang, J. et al. Long-term efficacy of a hepatitis E vaccine. N. Engl. J. Med. (2015).', [TRIAL]);
     expect([away.result, away.belowScoreThreshold]).toEqual([null, 1]);
     const other = await find('Miller, K. et al. Long-term efficacy of a hepatitis E vaccine. N. Engl. J. Med. 372, 914–922 (2015).', [TRIAL]);
-    expect([other.result, other.belowScoreThreshold]).toEqual([null, 1]);
+    // At the cited place it is checked like any other, and the refusal shows.
+    expect([other.result, other.belowScoreThreshold]).toEqual([null, 0]);
+    expect(other.rejected).toEqual([expect.objectContaining({ doi: TRIAL.DOI, reason: expect.stringContaining('Author mismatch') })]);
   });
 
   // Real reference and record (trimmed): the structure's data bank entry repeats the article's title and authors.
@@ -70,6 +72,31 @@ describe('several candidates pass', () => {
     const r = await find('Fischer, E. S. et al. Structure of the DDB1–CRBN E3 ubiquitin ligase in complex with thalidomide. Nature 512, 49–53 (2014).', [PDB]);
     expect(r.result).toBeNull();
     expect(r.rejected).toEqual([{ doi: PDB.DOI, stage: 'search', reason: expect.stringContaining('dataset') }]);
+  });
+  // Real records (read 2026-12-22): the working paper ranks first for the article's reference.
+  it('a working paper is not the journal article cited, and is found when it is cited itself', async () => {
+    const NBER = rec('10.3386/w4509', 'Minimum Wages and Employment: A Case Study of the Fast Food Industry in New Jersey and Pennsylvania', '', undefined, undefined, undefined, [1993, 10], [['David', 'Card'], ['Alan', 'Krueger']], { type: 'report' });
+    const article = await find('Card, D., & Krueger, A. B. (1994). Minimum wages and employment: A case study of the fast-food industry in New Jersey and Pennsylvania. American Economic Review, 84(4), 772–793.', [NBER]);
+    expect(article.result).toBeNull();
+    const own = await find('Card, D., & Krueger, A. B. (1993). Minimum wages and employment: A case study of the fast-food industry in New Jersey and Pennsylvania (Working Paper No. 4509). National Bureau of Economic Research.', [NBER]);
+    expect(own.result?.doi).toBe(NBER.DOI);
+  });
+  // Real references and records, in Crossref's order: the notice first.
+  it.each([
+    ['Pati, J. C. & Salam, A. Lepton number as the fourth color. Phys. Rev. D 10, 275–289 (1974) (Erratum: Phys. Rev. D 11, 703–703 (1975)).',
+      rec('10.1103/physrevd.11.703.2', 'Erratum: Lepton number as the fourth "color"', 'Physical Review D', '11', '3', '703-703', [1975, 2, 1], [['Jogesh C.', 'Pati'], ['Abdus', 'Salam']]),
+      rec('10.1103/physrevd.10.275', 'Lepton number as the fourth "color"', 'Physical Review D', '10', '1', '275-289', [1974, 7, 1], [['Jogesh C.', 'Pati'], ['Abdus', 'Salam']])],
+    ['Crivellin, A., Müller, D. & Schnell, L. Combined constraints on first generation leptoquarks. Phys. Rev. D 103, 115023 (2021) (Addendum: Phys. Rev. D 104, 055020 (2021)).',
+      rec('10.1103/physrevd.104.055020', 'Addendum to “Combined constraints on first generation leptoquarks”', 'Physical Review D', '104', '5', undefined, [2021, 9, 15], [['Andreas', 'Crivellin'], ['Dario', 'Müller'], ['Luc', 'Schnell']], { 'article-number': '055020' }),
+      rec('10.1103/physrevd.103.115023', 'Combined constraints on first generation leptoquarks', 'Physical Review D', '103', '11', undefined, [2021, 6, 16], [['Andreas', 'Crivellin'], ['Dario', 'Müller'], ['Luc', 'Schnell']], { 'article-number': '115023' })],
+  ])('an erratum noted after the work in round brackets is not the work: %s', async (text, notice, work) => {
+    const r = await find(text as string, [notice, work]);
+    expect(r.result?.doi).toBe((work as any).DOI);
+    expect((await find(text as string, [notice])).result).toBeNull();
+  });
+  it('CONSTRUCTED: a reference to the erratum itself still finds it', async () => {
+    const e = rec('10.1103/physrevd.11.703.2', 'Erratum: Lepton number as the fourth "color"', 'Physical Review D', '11', '3', '703-703', [1975, 2, 1], [['Jogesh C.', 'Pati'], ['Abdus', 'Salam']]);
+    expect((await find('Pati, J. C. & Salam, A. Erratum: Lepton number as the fourth color. Phys. Rev. D 11, 703–703 (1975).', [e])).result?.doi).toBe(e.DOI);
   });
   it('CONSTRUCTED: a reference to the entry itself still finds it', async () => {
     const r = await find('Fischer, E. S. (2014). Structure of the DDB1-CRBN E3 ubiquitin ligase in complex with thalidomide [Data set]. Worldwide Protein Data Bank.', [PDB]);

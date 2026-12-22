@@ -118,6 +118,17 @@ const BRACKETED_NOTE = /\s*\[\s*(?:published\s+)?(?:errat(?:um|a)|correction|ret
 const BRACKETED_NOTE_JOURNAL = /\s*\[\s*(?:[Pp]ublished\s+)?(?:[Ee]rrat(?:um|a)|[Cc]orrection|[Rr]etraction)s?\s+in\s+\p{Lu}[^\]]*\]/gu;
 
 /**
+ * The physics note in round brackets: "Phys. Rev. D 10, 275–289 (1974) (Erratum: Phys. Rev. D 11,
+ * 703–703 (1975))", "(Addendum: Phys. Rev. D 104, 055020 (2021))". What stands before it must cite
+ * something, a year alone does not, and what is in it must hold a number. Read as part of the reference
+ * it made the reference one to the erratum: 10.1103/physrevd.11.703.2 was returned for
+ * 10.1103/physrevd.10.275 (0.12.0).
+ */
+const ROUND_NOTE = /(?<=[\p{N})\]])[.,;]?\s*\(\s*(?:[Ee]rrat(?:um|a)|[Cc]orrigend(?:um|a)|[Aa]ddend(?:um|a)|[Cc]orrection)\s*(?::|-|–|in\b:?|ibid\b|(?=\p{Lu}))(?:[^()]|\([^()]{0,40}\)){1,300}\)/gu;
+const withoutRoundNote = (t: string): string => t.replace(ROUND_NOTE, (note: string, at: number) =>
+  /\d/u.test(note) && /\d/u.test(t.slice(0, at).replace(/(?<!\d)(?:1[89]|20)\d{2}[a-z]?(?!\d)/gu, '')) ? '' : note);
+
+/**
  * A note saying the reference IS a notice about another work: NLM's "Retraction of: <the
  * article>" after a notice's own reference, or "(Retraction of 351, 637, 1998)". A colon, or a
  * bracket followed by a volume number or a Vancouver author ("[retraction of Garey CE, ...]", the
@@ -154,7 +165,7 @@ function appendedNoticeAt(t: string): number {
 export function withoutLinkedNotes(text: string): string {
   if (typeof text !== 'string') return '';
   // A long run of spaces made the patterns below quadratic (40,000 spaces took 10 s).
-  const t = text.replace(/\s{20,}/gu, ' ').replace(BRACKETED_NOTE, '').replace(BRACKETED_NOTE_JOURNAL, '');
+  const t = withoutRoundNote(text.replace(/\s{20,}/gu, ' ').replace(BRACKETED_NOTE, '').replace(BRACKETED_NOTE_JOURNAL, ''));
   const m = LINKED_NOTE.exec(t);
   const cut = m ? t.slice(0, m.index + 1) : t;
   const at = physicsErratumAt(cut);

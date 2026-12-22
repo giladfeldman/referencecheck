@@ -39,7 +39,7 @@ const LOCATOR = new RegExp(
 );
 /** Where a title ends: a sentence end or a closing quotation mark, before a name's capital. Harvard's
  * single quote closes one before a comma: "... and Cooperation', The Quarterly Journal of Economics, 114(3)". */
-const BREAK = /[.?!…]["”’'»]?\s+|(?<=[\p{L}\p{N})?!.…])[’'],\s+(?=\p{Lu})|[”»]\s*,?\s*|,(?:["”]|’’|'')\s*|(?:["”]|’’|'')\s+/gu;
+const BREAK = /[.?!…]["”’'»]?\s+|(?<=[\p{L}\p{N})?!.…])[’'],\s+(?=\p{Lu}|(?:npj|\p{Ll}{1,3}\p{Lu}))|(?<=[\p{L}\p{N})]),[’']\s+(?=\p{Lu})|[”»]\s*,?\s*|,(?:["”]|’’|'')\s*|(?:["”]|’’|'')\s+/gu;
 const SMALL = /^(?:of|the|and|for|in|on|to|de|la|le|les|des|du|der|die|das|für|und|et|y|e|del|di|&|-|–)$/u;
 const nameWord = (w: string): boolean => SMALL.test(w) || /^[(["“‘]?(?:\p{Lu}|\d|(?:e|m|i|npj|bio|med)\p{Lu}|npj$)/u.test(w);
 
@@ -121,6 +121,10 @@ function nameBefore(text: string, end: number): string | undefined {
     if (/^(?:and|&)\s/u.test(last)) {
       while (parts.length > 0 && parts[parts.length - 1].split(/\s+/u).every(nameWord)) last = `${parts.pop()}, ${last}`;
     }
+    // "Agriculture, Ecosystems and Environment", with no comma before the "and".
+    else if (/^\p{Lu}\S*\s+(?:and|&)\s/u.test(last)) {
+      while (parts.length > 0 && /^\p{Lu}[\p{L}-]{3,}$/u.test(parts[parts.length - 1])) last = `${parts.pop()}, ${last}`;
+    }
     if (last.split(/\s+/u).every(nameWord) && !/^(?:and|&)\s/u.test(last)) name = last;
   }
   // A name in sentence case ("Psychological bulletin") is read only right after the title.
@@ -137,12 +141,17 @@ export const PUBLISHER = /\b(?:Press|Publish(?:ers?|ing)|Verlag|Books|Wiley|Spri
 
 /**
  * Whether the reference says its source is a book or proceedings ("In A. Editor (Ed.), Title",
- * "In: Proceedings of", IEEE's '," in Proc. IEEE Conf.', '," in 2016 IEEE Conference on'): it names no journal.
+ * "In: Proceedings of", IEEE's '," in Proc. IEEE Conf.', '," in 2016 IEEE Conference on'): it names no
+ * journal. IEEE Xplore writes "in" before a journal too: '," in IEEE Transactions on Pattern Analysis
+ * and Machine Intelligence, vol. 39, no. 6'.
  */
+const QUOTED_IN = /(?:[”"]|’’|''|[’'](?=,)|,[’'])\s*,?\s+in:?\s+(?=(?:Proc\b|\p{Lu}|\d{1,4}(?:st|nd|rd|th)?\s+(?:[Aa]nnual\s+)?\p{Lu}))/u;
+const JOURNAL_VOLUME = /^(?![^"”]{0,200}?\b(?:Proc|Conf|Symp|Worksh|Congr|Meeting|Annual))\p{Lu}[^"”]{2,200}?,\s+vol\.\s*\d/u;
 export function namesBookOrProceedings(raw: string): boolean {
   const text = raw.slice(0, 3000).replace(/\s+/gu, ' ');
+  const quotedIn = QUOTED_IN.exec(text);
   return /(?:^|[.?!”"]\s+)In:?\s+[^.]{0,200}\((?:Eds?|Hrsg)\.?\)/u.test(text) || /[.?!”"]\s+In:\s/u.test(text)
-    || /(?:[”"]|’’|'')\s+in:?\s+(?:Proc\b|\p{Lu}|\d{1,4}(?:st|nd|rd|th)?\s+(?:[Aa]nnual\s+)?\p{Lu})/u.test(text);
+    || (quotedIn !== null && !JOURNAL_VOLUME.test(text.slice(quotedIn.index + quotedIn[0].length)));
 }
 
 /** The journal name right before the reference's volume and page, or undefined when none is read. */
@@ -159,7 +168,7 @@ export function journalFromLocator(raw: string): string | undefined {
   const body = note > 0 ? main.slice(0, note) : main;
   const found = [...body.matchAll(LOCATOR)];
   for (const m of found.reverse()) {
-    const name = nameBefore(body, m.index ?? 0);
+    const name = nameBefore(body, m.index ?? 0)?.replace(/^in\s+(?=\p{Lu})/u, '');
     // Only a year after the name: a journal's when the title is quoted ('"Title," Nature, 2019.'),
     // else a book's ("Chaos: Making a New Science. Penguin, 1987.").
     if (name && BARE_YEAR_AFTER.test(m[0]) && !/["”’'»]\s*,?\s*$/u.test(body.slice(0, m.index).slice(0, -name.length))) continue;

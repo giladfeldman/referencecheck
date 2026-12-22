@@ -71,12 +71,18 @@ describe('the journal before the volume and page', () => {
     ["Smith, J. and Jones, K. (2019) 'Does it last?', Journal of Experimental Psychology: Learning, Memory, and Cognition, 12(3), pp. 45–67.", 'Journal of Experimental Psychology: Learning, Memory, and Cognition'],
     ["Smith, J. (2019) 'Nurses' views of teachers' work', Science, Technology, & Human Values, 12(3), pp. 45–67.", 'Science, Technology, & Human Values'],
     ['J. Smith, K. Jones, Stress and sleep in adults, Brain, Behavior, and Immunity 12 (2019) 45-67.', 'Brain, Behavior, and Immunity'],
+    ['J. Smith, K. Jones, Effects of a drug on rats, Agriculture, Ecosystems and Environment 12 (1980) 3-9.', 'Agriculture, Ecosystems and Environment'],
+    ['Smith, J. (2020) ‘Deep Learning for Health’, npj Digital Medicine, 3(1), pp. 17–20.', 'npj Digital Medicine'],
+    ['Smith, J. (2020) ‘Deep Learning for Health,’ Digital Medicine, 3(1), pp. 17–20.', 'Digital Medicine'],
+    ['S. Ren, K. He, R. Girshick and J. Sun, "Faster R-CNN: Towards Real-Time Object Detection with Region Proposal Networks," in IEEE Transactions on Pattern Analysis and Machine Intelligence, vol. 39, no. 6, pp. 1137-1149, 1 June 2017.', 'IEEE Transactions on Pattern Analysis and Machine Intelligence'],
   ])('a single-quoted title ends before the journal, and a name with commas stays whole: %s', async (text, want) => {
     expect(await journal(text)).toBe(want);
   });
   it.each([
     'K. He, X. Zhang, S. Ren, and J. Sun, "Deep residual learning for image recognition," in 2016 IEEE Conference on Computer Vision and Pattern Recognition (CVPR), 2016, pp. 770-778.',
     'K. He, X. Zhang, S. Ren, and J. Sun, “Deep residual learning for image recognition,” in 29th Annual IEEE Conference on Computer Vision, 2016, pp. 770–778.',
+    'Smith, J. (2016) ‘Deep Learning for Images’, in 2016 IEEE Conference on Vision, vol. 1, pp. 770–778.',
+    'J. Smith, "Deep learning," in Advances in Neural Information Processing Systems Conf., vol. 25, 2012, pp. 1097-1105.',
   ])('a conference named by its year or number is no journal: %s', async (text) => {
     expect(await journal(text)).toBeUndefined();
   });
