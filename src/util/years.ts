@@ -20,8 +20,9 @@ export const YEAR_SRC = String.raw`1[5-9]\d{2}|20\d{2}`;
 /** A standalone 4-digit year, 1500-2099: not glued to a letter or digit (`HiSeq2000`, `NCI-H1975`,
  * `1990s`), so a decade or a model number is no year. */
 const BARE_YEAR = new RegExp(String.raw`(?<![\p{L}\p{N}])(${YEAR_SRC})(?![\p{L}\p{N}])`, 'gu');
-/** A parenthetical year with a letter suffix: `(2015a)`. */
-const SUFFIXED_YEAR = /\((\d{4})[a-z]\)/g;
+/** A year with a letter suffix: `(2015a)`, and written without brackets, "Autophagy. 2021a;17:2082-92"
+ * (0.12.0, d-b2deae: the page 2082 was read as the year). Letters a to f, so "1990s", "2000m" are none. */
+const SUFFIXED_YEAR = new RegExp(String.raw`(?:\((\d{4})[a-z]\)|(?<![\p{L}\p{N}])(${YEAR_SRC})[a-f](?![\p{L}\p{N}]))`, 'gu');
 
 /** An access-date word shortly before a year, in the same clause: English, French, Spanish,
  * Portuguese, Italian, German and Dutch ("Consulté le 23 mai 2020", "abgerufen am 01.07.2025"; consult
@@ -52,7 +53,7 @@ export function referenceYears(text: string): number[] {
   const own = withoutLinkedNotes(text);
   const p = year02(own) ?? year02(text);
   if (p !== null) add(p);
-  for (const m of own.matchAll(SUFFIXED_YEAR)) add(parseInt(m[1], 10));
+  for (const m of own.matchAll(SUFFIXED_YEAR)) add(parseInt(m[1] ?? m[2], 10));
   for (const m of own.matchAll(BARE_YEAR)) {
     // The date a page was read is not when the work appeared: "Accessed 2020", "[cited 2020 Mar 3]",
     // "Retrieved March 3, 2020" (0.8.0). Such a year would let a later record with the same

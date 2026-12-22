@@ -85,7 +85,7 @@ describe('expression of concern: a Crossref 404 is not_indexed, not clean', () =
     const r = await checkReferenceForEOCDetailed({ id: 'r', raw_text: 'x', doi: '10.5281/zenodo.1' } as any);
     expect(r.complete).toBe(false);
     expect(r.sourcesChecked).not.toContain('CrossRef');
-    expect(r.sourcesChecked).toContain('PubMed');
+    expect(r.sourcesNotCovering).toEqual(['PubMed']);
     expect(r.sourcesUnavailable).toEqual([{ source: 'CrossRef', reason: 'not_indexed', detail: '404' }]);
   });
 });

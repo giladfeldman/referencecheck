@@ -288,12 +288,19 @@ export async function validateDOI(doi: string, creds?: MetadataCredentials): Pro
   return { valid: false, error: 'DOI validation failed', unavailable: { reason: 'http_error', detail: 'no 200 from Crossref' } };
 }
 
+/** A volume with a page range ("181, 125-136", "45(3): 12-20"); a year is no volume. */
+const VOLUME_AND_PAGES = /(?<![\p{L}\p{N}])\d{1,3}\s*(?:\(\s*[\p{N}–-]{1,7}\s*\))?\s*[,:]\s*(?:pp?\.?\s*)?[a-z]?\d{1,6}\s*[-–—]\s*[a-z]?\d{1,6}(?!\p{N})/iu;
+
 /**
  * Check if reference text indicates an unpublishable work that typically doesn't have a DOI
  * (theses, dissertations, unpublished manuscripts, personal communications, etc.)
  */
 function isUnpublishableWork(referenceText: string): boolean {
   const lowerText = referenceText.toLowerCase();
+  // A volume with pages is a journal's: the marker is then a word of the title ("Reliability via
+  // synthetic a priori. Reichenbach's doctoral thesis on probability. Synthese, 181, 125-136",
+  // 0.12.0, d-b2deae). Not Dissertation Abstracts, which gives a thesis a volume and page.
+  if (VOLUME_AND_PAGES.test(referenceText) && !/dissertation\s+abstracts/iu.test(referenceText)) return false;
   const unpublishablePatterns = [
     /\b(doctoral|master'?s?|phd|honours?|honors?)\s*(dissertation|thesis)\b/i,
     /\bunpublished\s*(manuscript|manual|report|paper|work)\b/i,
@@ -331,9 +338,12 @@ const PARTICLE_ANY_CASE = `(?:${NAME_PARTICLES.map((w) => `[${w[0]}${w[0].toUppe
  * K."), a suffix after the initials ("Smith JA Jr", "Smith JA 3rd"); entries may be joined by
  * ",", ";", "&" or "and" (those lists were not read, the list came back empty and any record
  * with the title was accepted). 0.10.0 (consult round 3): up to four initials ("Gioia SMCL") and a
- * particle with an initial after them ("Gomes LE de O", Luiz Eduardo de Oliveira Gomes).
+ * particle with an initial after them ("Gomes LE de O", Luiz Eduardo de Oliveira Gomes). 0.12.0
+ * (d-b2deae): particles inside the surname ("Mar da Costa NY", "Machado Pereira da Silva MA"; the
+ * entry was not read, and the right record was rejected on "NY") and written on to the initials
+ * ("Rocha JECda", "Vitre RDe").
  */
-const VANCOUVER_ENTRY = new RegExp(`^((?:${PARTICLE_ANY_CASE}\\s+)*\\p{Lu}[\\p{L}'’-]*\\p{Ll}[\\p{L}'’-]*(?:\\s+\\p{Lu}[\\p{L}'’-]*\\p{Ll}[\\p{L}'’-]*){0,2})\\s+(${VANCOUVER_INITIALS_SRC})(?:\\s+(?:de|da|do|dos|das)\\s+\\p{Lu}\\.?)?(?:\\s+(?:Jr|Sr|II|III|IV|2nd|3rd|4th)\\.?)?$`, 'u');
+const VANCOUVER_ENTRY = new RegExp(`^((?:${PARTICLE_ANY_CASE}\\s+)*\\p{Lu}[\\p{L}'’-]*\\p{Ll}[\\p{L}'’-]*(?:\\s+(?:${PARTICLE_ANY_CASE}\\s+)*\\p{Lu}[\\p{L}'’-]*\\p{Ll}[\\p{L}'’-]*){0,2})\\s+(${VANCOUVER_INITIALS_SRC})(?:[dD](?:e|a|o|os|as))?(?:\\s+(?:de|da|do|dos|das)\\s+\\p{Lu}\\.?)?(?:\\s+(?:Jr|Sr|II|III|IV|2nd|3rd|4th)\\.?)?$`, 'u');
 /**
  * A Vancouver entry written in capitals ("IWAMOTO J", "VAN DER BERG JH", "GARCIA MARQUEZ G",
  * "MÜLLER K"): the surname words have no lower-case letter, so VANCOUVER_ENTRY did not read
@@ -896,6 +906,9 @@ function cjkSpaced(referenceText: string): string {
 /** A token that is an author's initials ("J.", "SJ,", "M.-L."). */
 const INITIALS_TOKEN = /^\p{Lu}(?:[.-]{0,2}\p{Lu}){0,2}[.,;]*$/u;
 
+/** The first word of a proceedings or book named after "in" (written with a capital). */
+const VOLUME_WORD = /^(?:Proceedings|Proc\.?|Advances|Handbook|Encyclopa?edia|Transactions|Lecture|Conference|Symposium|International|Annual)$/u;
+
 /**
  * The reference's own title, compared back with the record's (review 11): the sentence of the
  * reference holding most of the record's title words, from after the author initials written
@@ -913,8 +926,12 @@ function ownTitle(referenceText: string, item: any, titleStems: ReadonlySet<stri
   const sentences: string[][] = [];
   let cur: string[] = [];
   let depth = 0;
-  for (const token of cjkSpaced(referenceText).split(/\s+/u).filter(Boolean)) {
+  const tokens = cjkSpaced(referenceText).split(/\s+/u).filter(Boolean);
+  for (const [k, token] of tokens.entries()) {
     if (/^[‘“"]/u.test(token) && cur.length) { sentences.push(cur); cur = []; }
+    // "..., in Proceedings of the 51st ...", "..., In: The lure of the antique": the volume the work
+    // is in, not its title (0.12.0, d-b2deae: the volume's words were counted as the title's).
+    if (depth === 0 && cur.length && /,$/u.test(tokens[k - 1]) && (/^in:$/iu.test(token) || (/^in$/iu.test(token) && VOLUME_WORD.test(tokens[k + 1] ?? '')))) { sentences.push(cur); cur = []; }
     const opens = (token.match(/[([]/gu) ?? []).length;
     const closes = (token.match(/[)\]]/gu) ?? []).length;
     if (depth === 0 && opens === 0) cur.push(token);
@@ -951,8 +968,17 @@ function ownTitle(referenceText: string, item: any, titleStems: ReadonlySet<stri
     let start = 0;
     for (let i = 0; i < first; i++) if (seq[i].initials) start = i + 1;
     let end = seq.length;
+    // Where the record's title is complete: a subtitle repeating one of its words ("Examining race in
+    // educational psychology: The need for Critical Race Theory", for the record "Examining Race in
+    // Educational Psychology") does not carry the title past its colon (0.12.0, d-b2deae).
+    const seen = new Set<string>();
+    let complete = last;
+    for (const i of hitAt) {
+      seen.add(titleStem(seq[i].w));
+      if (seen.size === titleStems.size) { complete = i; break; }
+    }
     if (!hasSubtitle) {
-      for (let i = last; i < seq.length; i++) if (/[:?]|[-–—]$/u.test(seq[i].tok)) { end = i + 1; break; }
+      for (let i = complete; i < seq.length; i++) if (/[:?]|[-–—]$/u.test(seq[i].tok)) { end = i + 1; break; }
     }
     // A record title ending in a roman numeral ("Rocky III"): "III." does not end a sentence (it
     // may be a part heading), so the title ends at that word with its full stop (review 12).
@@ -1415,22 +1441,6 @@ function initialAgrees(initial: string, givenWord: string): boolean {
 }
 
 /**
- * Cited authors whose first initial conflicts with the record (owner decision 2026-12-18,
- * d-84296a: "reject any conflict"). Read only where the author entry gives initials in an
- * unambiguous order:
- * - family first ("Smith, J. A.", "Smith JA", "SMITH JA"): the entry opens with the surname and
- *   its initials follow; an entry that runs on into a written-out word ("Smith J Sleep ...") is
- *   not read;
- * - given first, in a list that opens with an initial ("J. A. Smith, K. Jones", "JA Smith"): the
- *   initials before the surname, with no written-out word among them ("J. Michael Smith" is of
- *   ambiguous order and is left to the given-name veto).
- * The cited first initial conflicts when it is not the first letter of any given name of any
- * record person of that surname ("Sinclair J" agrees with "I.J."; "Nyíri KJC" conflicts with
- * "J. C."); a word of the record person's family other than the cited surname counts as a given
- * name (a misfiled deposit: family "Leslie Dutton", given "P."). A record person with no given
- * name, or one in a script that cannot be compared, decides nothing. Written-out given names ("Smith, John", "John Smith") are not read here.
- */
-/**
  * The record's journal as an acronym ("New England Journal of Medicine" NEJM, "Proceedings of the
  * National Academy of Sciences" PNAS, a title in capitals such as "JAMA" itself): four capitals
  * after a cited surname's comma that spell it are the journal, not initials (d-1f0c75).
@@ -1449,6 +1459,22 @@ function journalAcronyms(item: any): Set<string> {
   return out;
 }
 
+/**
+ * Cited authors whose first initial conflicts with the record (owner decision 2026-12-18,
+ * d-84296a: "reject any conflict"). Read only where the author entry gives initials in an
+ * unambiguous order:
+ * - family first ("Smith, J. A.", "Smith JA", "SMITH JA"): the entry opens with the surname and
+ *   its initials follow; an entry that runs on into a written-out word ("Smith J Sleep ...") is
+ *   not read;
+ * - given first, in a list that opens with an initial ("J. A. Smith, K. Jones", "JA Smith"): the
+ *   initials before the surname, with no written-out word among them ("J. Michael Smith" is of
+ *   ambiguous order and is left to the given-name veto).
+ * The cited first initial conflicts when it is not the first letter of any given name of any
+ * record person of that surname ("Sinclair J" agrees with "I.J."; "Nyíri KJC" conflicts with
+ * "J. C."); a word of the record person's family other than the cited surname counts as a given
+ * name (a misfiled deposit: family "Leslie Dutton", given "P."). A record person with no given
+ * name, or one in a script that cannot be compared, decides nothing. Written-out given names ("Smith, John", "John Smith") are not read here.
+ */
 function initialConflicts(words: readonly SectionWord[], titleAt: number, people: ReadonlyArray<{ family: string; given: string | null }>, unread: { order: number; noInitials: number; recordGiven: number }, journals: ReadonlySet<string> = new Set()): InitialConflict[] {
   const out: InitialConflict[] = [];
   // Each stop after a record surname was found is counted (v0.10.0 review, R2): the initials of
@@ -1730,7 +1756,11 @@ function locatorMatches(referenceText: string, record: any, authorNames: readonl
   const page = String.raw`(?:pp?\.?\s*)?0*${esc(first)}(?![\p{L}\p{N}])`;
   const volumeFirst = new RegExp(String.raw`(?<!\p{N})(?<!\p{L}\p{L})${esc(volume)}(?:\s*\(\s*([\p{L}\p{N}–-]{1,12})\s*\))?\s*[,:;]?\s*(?:no\.?\s*([\p{N}–-]{1,8})\s*[,:;]?\s*)?${page}`, 'iu');
   let at = -1;
-  const m = volumeFirst.exec(referenceText);
+  // Volume, then the record's own issue and a colon: "PLoS. Negl. Trop. Dis. 17, 5:e0011287" (0.12.0, d-b2deae).
+  if (/^\d{1,3}$/u.test(recordIssue)) {
+    at = referenceText.search(new RegExp(String.raw`(?<!\p{N})(?<!\p{L}\p{L})${esc(volume)}\s*,\s*0*${esc(recordIssue)}\s*:\s*${page}`, 'iu'));
+  }
+  const m = at < 0 ? volumeFirst.exec(referenceText) : null;
   if (m) {
     const written = m[2] ?? (m[1] && !new RegExp(String.raw`^(?:${YEAR_SRC})$`, 'u').test(m[1]) ? m[1] : undefined);
     if (!(written && recordIssue && foldForMatch(written).replace(/^0+/u, '') !== foldForMatch(recordIssue).replace(/^0+/u, ''))) at = m.index;

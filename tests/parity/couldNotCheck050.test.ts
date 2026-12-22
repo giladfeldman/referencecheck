@@ -53,7 +53,9 @@ describe('expression of concern', () => {
   it('no stub source: only sources that looked something up are named as checked', async () => {
     route([['api.crossref.org', () => ok({ message: { DOI } })], ['europepmc', () => ok({ resultList: { result: [] } })]]);
     const r = await lib.checkReferenceForEOCDetailed(ref());
-    expect(r.sourcesChecked).toEqual(['CrossRef', 'PubMed']);
+    // Europe PMC with no record of the DOI looked nothing up (0.12.0, d-1c3e17).
+    expect(r.sourcesChecked).toEqual(['CrossRef']);
+    expect(r.sourcesNotCovering).toEqual(['PubMed']);
     expect(r.complete).toBe(true);
   });
   it('a Crossref record of another DOI is malformed_response, not clean', async () => {
@@ -186,7 +188,7 @@ describe('OpenCitations', () => {
     expect(await lib.getCitingWorksDetailed(DOI)).toMatchObject({ works: [], complete: false, unavailable: { reason: 'malformed_response' } });
     axiosGetMock.mockReset();
     route([['opencitations', () => ok([])]]);
-    expect(await lib.getCitingWorksDetailed(DOI)).toEqual({ works: [], complete: true });
+    expect(await lib.getCitingWorksDetailed(DOI)).toEqual({ works: [], unconfirmed: true, complete: true });
   });
   it('sends a library User-Agent with the caller\'s contact email, not a browser string', async () => {
     route([['opencitations', () => ok([{ count: '1' }])]]);

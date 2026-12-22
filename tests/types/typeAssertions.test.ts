@@ -6,7 +6,7 @@
  */
 import { describe, it, expect } from '@jest/globals';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 const TSC = resolve('node_modules/typescript/bin/tsc');
@@ -19,6 +19,7 @@ describe('compile-time assertions', () => {
     expect(r.status).toBe(0);
   }, 120_000);
   it('control: a planted type error fails the same compile', () => {
+    mkdirSync(resolve('tmp'), { recursive: true }); // absent in a fresh clone
     const dir = mkdtempSync(join(resolve('tmp'), 'types-'));
     try {
       writeFileSync(join(dir, 'planted.types.ts'), "export const n: number = 'not a number';\n");
