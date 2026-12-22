@@ -205,7 +205,8 @@ checks.
   `withdrawal`. **Read `retractionType` before using the word "retracted"** in anything a
   person reads: a withdrawn preprint is not a retracted paper. `isRetracted: false` is only a
   clean answer when `checked` is `true`; `verdict` (`clean`, `flagged`, `could_not_check`)
-  says which in one field.
+  says which in one field. An article whose only entry is a withdrawn *correction* of it
+  (`WITHDRAWN: Corrigendum to ...`) is not flagged; the notice is named in `withdrawnCorrections`.
 - **Retraction timing:** pass `{ citing: { publishedDate } }` or `{ citing: { doi } }` and every
   flagged result carries `timing.timing`: `before_citing` (the work was already retracted when
   the citing paper was published), `after_citing` (retracted after the citing paper was
@@ -223,7 +224,9 @@ checks.
 - **Coverage:** `checkRetractionDetailed` and `checkReferenceForEOCDetailed` return
   `complete` and `sourcesUnavailable` (`reason`: `rate_limited`, `timeout`, `server_error`,
   `network`, and for retractions `not_indexed` and `invalid_doi`). An empty result with `complete: false` means
-  "we did not find out".
+  "we did not find out". `sourcesNotCovering` names a source that holds no record of the DOI
+  (Europe PMC, for most work outside biomedicine), and a citation count of 0 carries
+  `unconfirmed: true`: OpenCitations also answers 0 for a DOI it does not hold.
 - **DOI search flags:** `findDOIFromReferenceDetailed` returns `flags` when the reference itself
   may have an issue to report: `author_initial_conflict` (a candidate that failed no other check but a
   cited first initial: a likely typo in the reference, a name the author also goes by, or a wrong record; with the candidate `doi` and `author`

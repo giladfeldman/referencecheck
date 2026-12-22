@@ -57,10 +57,13 @@ describe('A: a 404 that is not the source answering about the work', () => {
     route([['opencitations', () => { throw httpError(404, HTML); }]]);
     expect(await lib.getCitingWorksDetailed(DOI)).toMatchObject({ works: [], complete: false, unavailable: { reason: 'http_error' } });
   });
-  it('OpenCitations: the real "no record" answers stay complete (control)', async () => {
+  // 0.12.0 (d-1c3e17; owner decision 2026-12-22): a zero is returned, marked unconfirmed.
+  it('OpenCitations: the real "no record" answers stay complete, marked unconfirmed', async () => {
     route([['citation-count', () => ok([{ count: '0' }])], ['citations/', () => ok([])]]);
-    expect(await lib.getCitationCountDetailed(DOI)).toEqual({ count: 0, complete: true });
-    expect(await lib.getCitingWorksDetailed(DOI)).toEqual({ works: [], complete: true });
+    expect(await lib.getCitationCountDetailed(DOI)).toEqual({ count: 0, unconfirmed: true, complete: true });
+    expect(await lib.getCitingWorksDetailed(DOI)).toEqual({ works: [], unconfirmed: true, complete: true });
+    route([['citation-count', () => ok([{ count: '3' }])]]);
+    expect(await lib.getCitationCountDetailed(DOI)).toEqual({ count: 3, complete: true }); // control
   });
   it('OpenAlex DOI lookup: an HTML 404 is unavailable; its JSON "not found" is a plain miss (control)', async () => {
     route([['api.openalex.org', () => { throw httpError(404, HTML); }]]);

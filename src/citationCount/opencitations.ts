@@ -113,6 +113,12 @@ export interface CitingWork {
 export interface CitationCountLookup {
   /** The count; null when OpenCitations has no record (`unavailable` absent) or could not be read. */
   count: number | null;
+  /**
+   * 0.12.0: present on a count of 0. OpenCitations answers 0 both for a work nobody cites and for a
+   * DOI it does not hold (measured 2026-12-22: 0 for 3 of 3 invented DOIs, and for 38 of 38 recent
+   * papers it has no record of), so a zero is what it returned, not a confirmed "never cited".
+   */
+  unconfirmed?: true;
   complete: boolean;
   unavailable?: Unavailable;
 }
@@ -120,6 +126,8 @@ export interface CitationCountLookup {
 /** Citing works with COVERAGE: an empty list with `complete: false` is "could not check". */
 export interface CitingWorksLookup {
   works: CitingWork[];
+  /** 0.12.0: present on an empty list that was read whole: as a count of 0, not a confirmed "none". */
+  unconfirmed?: true;
   complete: boolean;
   unavailable?: Unavailable;
 }
@@ -190,10 +198,10 @@ export async function getCitationCountDetailed(doi: string, creds?: MetadataCred
       if (readable.length < counts.length) {
         return { count: distinct[0], complete: false, unavailable: { reason: 'malformed_response', detail: 'OpenCitations record without a readable count beside the count' } };
       }
-      return { count: distinct[0], complete: true };
+      return { count: distinct[0], ...(distinct[0] === 0 ? { unconfirmed: true as const } : {}), complete: true };
     }
     const count = recordCount(data);
-    return count === null ? malformed('OpenCitations 200 without a readable count') : { count, complete: true };
+    return count === null ? malformed('OpenCitations 200 without a readable count') : { count, ...(count === 0 ? { unconfirmed: true as const } : {}), complete: true };
   } catch (error: unknown) {
     // OpenCitations answers an unknown DOI with 200 `[{"count":"0"}]`; its 404 means the
     // route does not exist (measured 2026-12-09), so a 404 is never an answer about the work.
@@ -246,7 +254,7 @@ export async function getCitingWorksDetailed(doi: string, creds?: MetadataCreden
     return {
       ...(bad > 0
         ? { complete: false as const, unavailable: { reason: 'malformed_response' as const, detail: `${bad} OpenCitations row(s) that do not cite this DOI or name no citing work` } }
-        : { complete: true as const }),
+        : { ...(good.length === 0 ? { unconfirmed: true as const } : {}), complete: true as const }),
       works: good.map((item: any) => ({
         oci: item.oci || '',
         // Cleaned: a `coci => ` prefix, a `doi:` tag or a resolver link is not part of the DOI (0.6.0).

@@ -126,6 +126,7 @@ import { DEFAULT_POLITE_EMAIL } from '../http/credentials.js';
 import { log } from '../util/log.js';
 import { codeFault, isCrossrefOwnMiss, isJsonObject } from '../util/unavailable.js';
 import { decodeEntities } from '../util/entities.js';
+import { isNoticeTitle, isWithdrawnCorrectionTitle, recordIsNotice } from '../util/notices.js';
 
 export type RetractionUnavailableReason =
   | 'rate_limited'
@@ -424,6 +425,30 @@ export interface RetractionInfo {
   timing?: RetractionTimingInfo;
   /** Retracted and replaced by a new version? Present on every flagged result. */
   replacement?: RetractionReplacementInfo;
+  /**
+   * 0.12.0: notices that Crossref deposits as a retraction or withdrawal of this work but whose own
+   * title says a CORRECTION of it was withdrawn ("WITHDRAWN: Corrigendum to ..."). They do not make
+   * the work retracted; each is named here so a report can say so. Present on any verdict; absent
+   * when there is none.
+   */
+  withdrawnCorrections?: WithdrawnCorrection[];
+  /**
+   * 0.12.0: the notices naming this work whose own record could not be read, with why. The deposit
+   * is then taken as it stands (`isRetracted: true`), unchecked. Absent when all were read.
+   */
+  noticesNotRead?: string[];
+}
+
+/** A withdrawn correction deposited as a retraction of the corrected work (0.12.0). */
+export interface WithdrawnCorrection {
+  /** The notice's DOI. */
+  noticeDOI: string;
+  /** The notice's own title, which says what was withdrawn. */
+  title: string;
+  /** The type it was deposited with. */
+  depositedAs: RetractionUpdateType;
+  /** Who lists it so: `publisher`, `retraction-watch`, or both, as Crossref serves them. */
+  sources: string[];
 }
 
 /**
@@ -1274,6 +1299,61 @@ async function getWork(written: string, creds?: MetadataCredentials): Promise<Lo
   }
 }
 
+/** The Crossref records of a work's notices, each read once per check. */
+type NoticeRecords = Map<string, Promise<Lookup<any>>>;
+function readNotice(doi: string, notices: NoticeRecords, creds?: MetadataCredentials): Promise<Lookup<any>> {
+  const key = doiKey(doi);
+  let record = notices.get(key);
+  if (!record) notices.set(key, (record = getWork(doi, creds)));
+  return record;
+}
+
+/**
+ * The work's record without the retraction entries that only say a correction of it was withdrawn
+ * (0.12.0, d-d92542). Elsevier deposits "WITHDRAWN: Corrigendum to <article>" with a `withdrawal`
+ * or `retraction` update naming the article, so the article read as retracted (10.1016/j.toxrep.2021.04.002).
+ * Measured 2026-12-22: of 40 plain articles so named by the publisher alone, PubMed marks 19 as not
+ * retracted, holds no single record of 20, and marks 1 through that same notice. A Retraction Watch
+ * entry naming the same notice repeats the deposit (PubMed marks none of the 3 such works it holds,
+ * and one such notice reads "This Corrigendum has been withdrawn at the request of the authors",
+ * 10.1016/j.jtbi.2012.02.001). An entry naming another notice, or the work itself, still counts, as
+ * does a marker on the work's own title. A work that is itself a notice is left as deposited.
+ */
+async function withoutWithdrawnCorrections(
+  message: any,
+  notices: NoticeRecords,
+  creds?: MetadataCredentials
+): Promise<{ message: any; withdrawn: WithdrawnCorrection[]; notRead: string[] }> {
+  const entries: any[] = message['updated-by'] ?? [];
+  const none = { message, withdrawn: [], notRead: [] };
+  if (titlesOf(message).some((t) => isNoticeTitle(t))) return none;
+  const withdrawn = new Map<string, WithdrawnCorrection>();
+  const notRead = new Set<string>();
+  const kept: any[] = [];
+  for (const entry of entries) {
+    const type = entryUpdateType(entry);
+    const doi = type !== null && !isInPlaceEntry(entry, message.DOI) ? cleanDoiInput(entry.DOI) : '';
+    if (type === null || !doi || !(DOI_SHAPE.test(doi) || isShortFormDoi(doi))) {
+      kept.push(entry);
+      continue;
+    }
+    const notice = await readNotice(doi, notices, creds);
+    if (!notice.ok) notRead.add(notice.detail);
+    const title = notice.ok ? titlesOf(notice.value).find((t) => isWithdrawnCorrectionTitle(t)) : undefined;
+    if (title === undefined) {
+      kept.push(entry);
+      continue;
+    }
+    const known = withdrawn.get(doiKey(doi));
+    const source = typeof entry.source === 'string' ? entry.source.toLowerCase() : '';
+    if (known) {
+      if (source && !known.sources.includes(source)) known.sources.push(source);
+      if (UPDATE_TYPES_BY_SEVERITY.indexOf(type) < UPDATE_TYPES_BY_SEVERITY.indexOf(known.depositedAs)) known.depositedAs = type;
+    } else withdrawn.set(doiKey(doi), { noticeDOI: doi, title, depositedAs: type, sources: source ? [source] : [] });
+  }
+  return { message: withdrawn.size > 0 ? { ...message, 'updated-by': kept } : message, withdrawn: [...withdrawn.values()], notRead: [...notRead] };
+}
+
 /**
  * The Retraction Watch records Crossref Labs holds for a DOI. An absent or
  * empty `cr-labs-updates` (Labs serves `{}`) is an answer: no record. Any
@@ -1524,8 +1604,25 @@ async function discoverReplacement(
   }
 
   const originalRecord = records.find((r) => r.doi && sameDoiLoose(r.doi, ownDOI));
+  // PubMed sometimes links the republished article to the retraction NOTICE, not to the article
+  // (0.12.0, d-c9290d; owner decision 2026-12-22). Accepted when Crossref deposits that notice as a
+  // retraction of this very work. A work that is itself a notice (a correction the same notice
+  // retracts) has no republished version.
+  const ownNotices: string[] = recordIsNotice(original) || !Array.isArray(original?.['updated-by'])
+    ? []
+    : original['updated-by']
+        .filter((u: any) => ['retraction', 'partial_retraction'].includes(entryUpdateType(u) ?? '') && !isInPlaceEntry(u, ownDOI))
+        .map((u: any) => cleanDoiInput(u.DOI));
+  // A link may give the notice's PMID alone; the original's own RetractionIn link pairs it with a DOI.
+  const noticePmids = new Set(
+    (originalRecord?.links ?? [])
+      .filter((l) => /^(?:Partial)?RetractionIn$/.test(l.type) && l.dois.some((d) => ownNotices.some((n) => sameDoiLoose(d, n))))
+      .map((l) => l.pmid)
+      .filter((p): p is string => !!p)
+  );
   const namesOriginal = (l: PubmedRecord['links'][number]) =>
-    (!!originalRecord && l.pmid === originalRecord.pmid) || l.dois.some((d) => sameDoiLoose(d, ownDOI));
+    (!!originalRecord && l.pmid === originalRecord.pmid) || l.dois.some((d) => sameDoiLoose(d, ownDOI))
+    || l.dois.some((d) => ownNotices.some((n) => sameDoiLoose(d, n))) || (!!l.pmid && noticePmids.has(l.pmid));
   const confirmed = new Map<string, string>();
   for (const forms of candidates) {
     const rec = records.find((r) => r.doi && forms.some((f) => sameDoiLoose(f, r.doi)));
@@ -1572,7 +1669,8 @@ async function discoverReplacement(
 async function findReplacement(
   message: any,
   noticeDOI: string | undefined,
-  options: RetractionCheckOptions
+  options: RetractionCheckOptions,
+  notices: NoticeRecords
 ): Promise<RetractionReplacementInfo> {
   if (options.checkReplacement === false) {
     return { status: 'unknown', evidence: [], unknownReason: 'not_requested' };
@@ -1634,7 +1732,7 @@ async function findReplacement(
     }
   }
   for (const d of noticeDOIs.values()) {
-    const notice = await getWork(d, options.creds);
+    const notice = await readNotice(d, notices, options.creds);
     if (!notice.ok) {
       failures.push(notice);
       continue;
@@ -1813,7 +1911,8 @@ async function checkWithResolver(
   options: RetractionCheckOptions,
   resolveCiting: CitingResolver
 ): Promise<RetractionInfo> {
-  const { info, crossrefMessage } = await lookupRetraction(doi, options);
+  const notices: NoticeRecords = new Map();
+  const { info, crossrefMessage } = await lookupRetraction(doi, options, notices);
   const verdict = verdictOf(info.isRetracted, info.checked);
   if (verdict !== 'flagged') return { ...info, verdict };
   return {
@@ -1821,7 +1920,7 @@ async function checkWithResolver(
     verdict,
     timing: compareRetractionTiming(info.retractionDate, await resolveCiting()),
     replacement: crossrefMessage
-      ? await findReplacement(crossrefMessage, noticeDoiOf(info.retractionNoticeUrl), options)
+      ? await findReplacement(crossrefMessage, noticeDoiOf(info.retractionNoticeUrl), options, notices)
       : options.checkReplacement === false
         ? { status: 'unknown', evidence: [], unknownReason: 'not_requested' }
         : !(options.sources ?? DEFAULT_RETRACTION_SOURCES).includes('crossref')
@@ -1850,7 +1949,8 @@ type RawRetractionInfo = Omit<RetractionInfo, 'verdict' | 'timing' | 'replacemen
 
 async function lookupRetraction(
   doi: string,
-  options: RetractionCheckOptions
+  options: RetractionCheckOptions,
+  notices: NoticeRecords
 ): Promise<{ info: RawRetractionInfo; crossrefMessage?: any }> {
   const { creds, sources = DEFAULT_RETRACTION_SOURCES } = options;
 
@@ -1888,6 +1988,8 @@ async function lookupRetraction(
   const isChecked = () => sourcesUnavailable.length === 0 && sourcesChecked.length > 0;
   /** OpenRetractions' positive answer, when it gave one (see below). */
   let orPositive: RawRetractionInfo | undefined;
+  /** What the notices naming this work turned out to be (0.12.0, d-d92542). */
+  let withdrawnNotes: Pick<RetractionInfo, 'withdrawnCorrections' | 'noticesNotRead'> = {};
 
   /** Asks OpenRetractions about `target`: records its answer, and a positive one in `orPositive`. */
   const askOpenRetractions = async (target: string): Promise<void> => {
@@ -2092,7 +2194,12 @@ async function lookupRetraction(
 
         // The real relation key. NOT `update` (which Crossref does not serve)
         // and NOT `update-to` (which names what THIS work retracts).
-        const found = findRetractionRelation(message);
+        const read = await withoutWithdrawnCorrections(message, notices, creds);
+        withdrawnNotes = {
+          ...(read.withdrawn.length > 0 ? { withdrawnCorrections: read.withdrawn } : {}),
+          ...(read.notRead.length > 0 ? { noticesNotRead: read.notRead } : {}),
+        };
+        const found = findRetractionRelation(read.message);
 
         if (found) {
           const { relation, type, dateUsable } = found;
@@ -2106,7 +2213,7 @@ async function lookupRetraction(
           // earliest), another entry of the same type may still carry the publisher's notice
           // DOI; it is used only when exactly one distinct such DOI exists.
           const sameTypeNotices = new Map<string, string>();
-          for (const u of message['updated-by'] as any[]) {
+          for (const u of read.message['updated-by'] as any[]) {
             if (entryUpdateType(u) === type && isNoticeDoi(u?.DOI)) sameTypeNotices.set(doiKey(u.DOI), u.DOI);
           }
           const noticeDoi = isNoticeDoi(relation.DOI)
@@ -2129,6 +2236,7 @@ async function lookupRetraction(
             retractionNoticeUrl: noticeDoi && cleanDoiInput(noticeDoi) ? doiResolverLink(cleanDoiInput(noticeDoi)) : undefined,
             originalPaperDOI: cleanDOI,
             source: 'crossref',
+            ...withdrawnNotes,
             },
           };
         }
@@ -2153,6 +2261,7 @@ async function lookupRetraction(
             retractionReason: `${UPDATE_TYPE_WORDING[titleMarker]} (publisher marker on the title; no update relation deposited)`,
             originalPaperDOI: cleanDOI,
             source: 'crossref',
+            ...withdrawnNotes,
             },
           };
         }
@@ -2207,6 +2316,7 @@ async function lookupRetraction(
       sourcesUnavailable,
       originalPaperDOI: cleanDOI,
       source: sourcesChecked.includes('crossref') ? 'crossref' : undefined,
+      ...withdrawnNotes,
     },
   };
 }

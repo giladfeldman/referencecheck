@@ -259,6 +259,47 @@ describe('decision 2: a replacement DOI that only discovery finds is taken only 
     expect(decodeURIComponent(searchUrl)).toContain('filter=issn:1460-2180,issn:0143-3334');
   });
 
+  // 0.12.0 (d-c9290d; owner decision 2026-12-22): PubMed links the republished item to the retraction
+  // NOTICE. Real records, Crossref and PubMed, read 2026-12-22 (Labs served 503 that day).
+  const LANCET = '10.1016/s0140-6736(17)32752-6';
+  const NEW = '10.1016/s0140-6736(17)32908-2';
+  const NOTICE = '10.1016/s0140-6736(17)32907-0';
+  const lancet = (o: { title?: string; by?: any[] } = {}) => ({
+    [LANCET]: {
+      DOI: LANCET, title: [o.title ?? 'RETRACTED: Misoprostol drug to be withdrawn from French market'], 'container-title': ['The Lancet'], ISSN: ['0140-6736'],
+      issued: { 'date-parts': [[2017, 10]] }, 'updated-by': o.by ?? [RW(NOTICE, [2017, 11, 16], '1')],
+    },
+    [NOTICE]: { DOI: NOTICE, title: ['Retraction and republication—Misoprostol drug to be withdrawn from French market'], 'update-to': [RW(LANCET, [2017, 11, 16], '1')] },
+    ['labs:' + LANCET]: { DOI: LANCET, 'cr-labs-updates': {} },
+    search: [{ DOI: NEW, title: ['Misoprostol drug to be withdrawn from French market'], 'container-title': ['The Lancet'], ISSN: ['0140-6736'], issued: { 'date-parts': [[2017, 11]] }, type: 'journal-article' }],
+  });
+  const lancetPubmed = (link: string) => ({
+    esearch: ['29153318', '29115228'],
+    efetch: articleSet(
+      article('29153318', NEW, `<CommentsCorrections RefType="RepublishedFrom">${link}</CommentsCorrections>`),
+      article('29115228', LANCET, `<CommentsCorrections RefType="RetractionIn"><RefSource>Lancet. 2017 Nov 25;390(10110):e41. doi: ${NOTICE}.</RefSource><PMID Version="1">29153317</PMID></CommentsCorrections>`),
+    ),
+  });
+  const byDoi = `<RefSource>Lancet. 2017 Nov 25;390(10110):e41. doi: ${NOTICE}.</RefSource><PMID Version="1">29153317</PMID>`;
+  it.each([['its DOI', byDoi], ['its PMID alone (constructed)', '<RefSource>Lancet. 2017</RefSource><PMID Version="1">29153317</PMID>']])(
+    'a republished item PubMed links to the retraction notice, by %s, is the replacement', async (_n, link) => {
+      serve(lancet());
+      pubmed(lancetPubmed(link));
+      const r = await mod.checkRetraction(LANCET);
+      expect(r.replacement).toMatchObject({ status: 'replaced', replacementDOI: NEW });
+      expect(r.replacement.evidence).toContain('pubmed_reverse_link');
+    });
+  it.each([
+    ['Crossref names another notice for this work', { by: [RW('10.1016/s0140-6736(17)99999-9', [2017, 11, 16], '1')] }],
+    ['the work is itself a correction', { title: 'Correction: Misoprostol drug to be withdrawn from French market' }],
+  ])('constructed (real records): not taken when %s', async (_n, o) => {
+    serve({ ...lancet(o as any), '10.1016/s0140-6736(17)99999-9': { DOI: '10.1016/s0140-6736(17)99999-9', title: ['Retraction and republication—Another item'] } });
+    pubmed(lancetPubmed(byDoi));
+    const r = await mod.checkRetraction(LANCET);
+    expect(r.verdict).toBe('flagged');
+    expect(r.replacement.replacementDOI).toBeUndefined();
+  });
+
   it('control, constructed (real seed, PubMed without the UpdateOf link): the same-title candidate alone is not taken', async () => {
     serve(seed);
     pubmed({ esearch: ['41670044', '22491715'], efetch: articleSet(article('41670044', '10.1093/carcin/bgaf066', ''), article('22491715', SEED, '')) });

@@ -32,6 +32,7 @@ import { cleanDoiInput, compareNoticeDays, doiIdentityKey, noticeDay } from '../
 import { sameDoi } from '../abstract/index.js';
 import { codeFault, europePmcDoiQuery, isCrossrefOwnMiss, europePmcUnreadHits, expect200, isJsonObject, readRecords } from '../util/unavailable.js';
 import { log } from '../util/log.js';
+import { isWithdrawnCorrectionTitle } from '../util/notices.js';
 import { isWorkStamp, workDays } from '../util/workStamp.js';
 
 export interface ExpressionOfConcernIssue {
@@ -46,6 +47,8 @@ export interface ExpressionOfConcernIssue {
     doi?: string;
     journalName?: string;
     dateIssued?: string;
+    /** 0.12.0: the journal withdrew the concern: every notice named is itself titled "Withdrawn: Expression of Concern". */
+    withdrawn?: true;
     details?: string;
     source?: string;
   };
@@ -72,6 +75,8 @@ export type EocUnavailableReason =
  */
 export type EocSourceOutcome =
   | { status: 'clean' }
+  /** 0.12.0: the source answered that it holds no record of this DOI, so it says nothing about it. */
+  | { status: 'not_covered' }
   | { status: 'issue'; issue: ExpressionOfConcernIssue }
   | { status: 'unavailable'; reason: EocUnavailableReason; detail?: string };
 
@@ -89,6 +94,12 @@ export interface EocReferenceResult {
   issues: ExpressionOfConcernIssue[];
   /** Sources that actually answered — the only basis for a "no concerns" claim. */
   sourcesChecked: string[];
+  /**
+   * 0.12.0: sources that answered but hold no record of this DOI (Europe PMC, reported as `PubMed`, holds the
+   * biomedical literature: no record of 29 of 48 real cited DOIs, 2026-12-22). They checked nothing,
+   * so they are not in `sourcesChecked`; nor did they fail, so `complete` is not lowered.
+   */
+  sourcesNotCovering: string[];
   /** Sources that did not answer, and why. */
   sourcesUnavailable: EocSourceReport[];
   /**
@@ -134,6 +145,17 @@ function classifyEocError(error: unknown, on404: 'not_indexed' | 'http_error' = 
 }
 
 const malformed = (detail: string): EocSourceOutcome => ({ status: 'unavailable', reason: 'malformed_response', detail });
+
+/** The titles of a notice's own Crossref record, or why they could not be read. */
+async function noticeTitles(doi: string, creds?: MetadataCredentials): Promise<{ ok: boolean; titles: string[] }> {
+  try {
+    const m = (await crossrefGet(`https://api.crossref.org/works/${encodeURIComponent(doi)}`, { timeout: 5000 }, creds)).data?.message;
+    if (!m || !sameDoi(m.DOI, doi)) return { ok: false, titles: [] };
+    return { ok: true, titles: (Array.isArray(m.title) ? m.title : []).filter((t: unknown): t is string => typeof t === 'string') };
+  } catch {
+    return { ok: false, titles: [] };
+  }
+}
 
 /**
  * Check Crossref for an expression of concern on a DOI.
@@ -190,6 +212,14 @@ async function checkCrossrefForEOC(doi: string, creds?: MetadataCredentials): Pr
     // Sorted: the order of a record's entries carries no meaning, so it must not change the
     // text (d-825ee9: eoc-two-sources.json read "retraction-watch, publisher" or the reverse).
     const notices = [...noticeByKey.values()].sort();
+    // A concern that was itself withdrawn ("Withdrawn: Expression of Concern", 10.1093/ecco-jcc/jjab227,
+    // which Retraction Watch lists as a concern about many posters; also 10.1016/j.orcp.2015.05.012)
+    // is said to be: the notice's own record is read, one request each, for a work with a concern
+    // (0.12.0; the withdrawn-correction case, d-d92542). An entry naming no notice still stands.
+    const inPlace = eocs.some((u) => typeof u.DOI !== 'string' || !cleanDoiInput(u.DOI) || sameDoi(cleanDoiInput(u.DOI), doi));
+    const readings = await Promise.all(notices.slice(0, 5).map((d) => noticeTitles(d, creds)));
+    const withdrawn = !inPlace && notices.length > 0 && notices.length <= 5 && readings.every((r) => r.ok && r.titles.some(isWithdrawnCorrectionTitle));
+    const notRead = notices.filter((_, i) => readings[i] && !readings[i].ok);
     const recordedBy = [...new Set(eocs.map((u) => u.source).filter((x): x is string => typeof x === 'string'))].sort();
     return {
       status: 'issue',
@@ -197,16 +227,20 @@ async function checkCrossrefForEOC(doi: string, creds?: MetadataCredentials): Pr
         type: 'expression-of-concern',
         severity: 'warning',
         code: 'EOC_DETECTED',
-        description: 'This paper has an expression of concern from the journal',
+        description: withdrawn
+          ? 'The journal issued an expression of concern for this paper and has withdrawn it'
+          : 'This paper has an expression of concern from the journal',
         location: doi,
-        suggestion: 'Review the expression of concern and contact the authors if needed',
+        suggestion: withdrawn ? 'Read the notice: it says the expression of concern was withdrawn' : 'Review the expression of concern and contact the authors if needed',
         metadata: {
           doi,
           journalName: Array.isArray(data['container-title']) ? data['container-title'][0] : undefined,
           dateIssued: dates[0],
+          ...(withdrawn ? { withdrawn: true as const } : {}),
           details: [
             notices.length ? `notice: ${notices.join(', ')}` : '',
             recordedBy.length ? `recorded by: ${recordedBy.join(', ')}` : '',
+            notRead.length ? `notice record not read: ${notRead.join(', ')}` : '',
           ].filter(Boolean).join('; ') || undefined,
           source: 'CrossRef',
         },
@@ -265,7 +299,7 @@ async function checkPubmedForEOC(doi: string): Promise<EocSourceOutcome> {
     // A page shorter than Europe PMC's own hitCount is no "no record" (d-03e018).
     const unread = europePmcUnreadHits(response.data, results.length);
     const short = () => malformed(`Europe PMC counts ${results.length + unread} hits, the page holds ${results.length}`);
-    if (results.length === 0) return unread > 0 ? short() : { status: 'clean' };
+    if (results.length === 0) return unread > 0 ? short() : { status: 'not_covered' };
     const articles = results.filter((r: any) => typeof r?.doi === 'string' && sameDoi(r.doi, doi));
     if (articles.length === 0) return malformed('Europe PMC hits name only another DOI');
 
@@ -356,17 +390,17 @@ async function eocForReference(
   // partially checked; the CALLER decides whether such a reference is in scope.
   // A DOI written as a doi.org link that gives none was not checked (0.6.0 review round 6).
   if (referenceDoiRejected(reference)) {
-    return { issues: [], sourcesChecked: [], complete: false, sourcesUnavailable: SOURCES.map((s) => ({ source: s.name, ...NO_DOI_READ })) };
+    return { issues: [], sourcesChecked: [], sourcesNotCovering: [], complete: false, sourcesUnavailable: SOURCES.map((s) => ({ source: s.name, ...NO_DOI_READ })) };
   }
   if (!written) {
-    return { issues: [], sourcesChecked: [], sourcesUnavailable: [], complete: true };
+    return { issues: [], sourcesChecked: [], sourcesNotCovering: [], sourcesUnavailable: [], complete: true };
   }
   // A shortDOI (`10/abc`) is expanded through doi.org first (0.6.0): a source's record could
   // otherwise be another work's. One that cannot be expanded gets no answer from any source.
   const { doi, unexpanded } = await doiForLookup(written, creds);
   if (unexpanded) {
     return {
-      issues: [], sourcesChecked: [], complete: false,
+      issues: [], sourcesChecked: [], sourcesNotCovering: [], complete: false,
       sourcesUnavailable: SOURCES.map((s) => ({ source: s.name, ...unexpanded })),
     };
   }
@@ -383,11 +417,16 @@ async function eocForReference(
 
   const issues: ExpressionOfConcernIssue[] = [];
   const sourcesChecked: string[] = [];
+  const sourcesNotCovering: string[] = [];
   const sourcesUnavailable: EocSourceReport[] = [];
 
   for (const { name, outcome } of outcomes) {
     if (outcome.status === 'unavailable') {
       sourcesUnavailable.push({ source: name, reason: outcome.reason, detail: outcome.detail });
+      continue;
+    }
+    if (outcome.status === 'not_covered') {
+      sourcesNotCovering.push(name);
       continue;
     }
     sourcesChecked.push(name);
@@ -397,6 +436,7 @@ async function eocForReference(
   return {
     issues,
     sourcesChecked,
+    sourcesNotCovering,
     sourcesUnavailable,
     complete: sourcesUnavailable.length === 0,
   };

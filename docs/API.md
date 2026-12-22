@@ -547,7 +547,8 @@ interface RetractionCheckOptions {
   creds?: MetadataCredentials;
   sources?: readonly RetractionSourceName[];   // default DEFAULT_RETRACTION_SOURCES = ['crossref']
   citing?: CitingPaperInput;                   // the citing paper, for `timing`
-  checkReplacement?: boolean;                  // default true; see `replacement` below. Flagged works only:
+  checkReplacement?: boolean;                  // default true; see `replacement` below. `false` still reads the notices'
+                                               // own records, for the verdict (0.12.0). Flagged works only:
                                                // the notices, Crossref Labs, cued note DOIs, and (0.11.0) when no
                                                // replacement DOI is named, one Crossref title search and at most
                                                // two PubMed (NCBI E-utilities) requests
@@ -572,7 +573,11 @@ interface RetractionInfo {
   source?: RetractionSourceName;   // the source that produced the answer
   timing?: RetractionTimingInfo;            // every flagged result; absent otherwise
   replacement?: RetractionReplacementInfo;  // every flagged result; absent otherwise
+  withdrawnCorrections?: WithdrawnCorrection[];  // notices that only say a correction of this work was withdrawn (0.12.0)
+  noticesNotRead?: string[];       // notices whose own record could not be read, and why (0.12.0)
 }
+
+interface WithdrawnCorrection { noticeDOI: string; title: string; depositedAs: RetractionUpdateType; sources: string[] }
 
 interface RetractionTimingInfo {
   timing: RetractionTiming;                 // 'before_citing' | 'after_citing' | 'unknown'
@@ -685,7 +690,9 @@ interface RetractionSourceUnavailable {
   keys unstable, so any unreadable shape is `unknown`, never `not_recorded`), and from 0.11.0
   `pubmed_reverse_link` (PubMed's own record links the reported `replacementDOI` to this work: the
   new record's `UpdateOf`, `RepublishedFrom` or `RetractedandRepublishedFrom` names it, or its
-  `RepublishedIn` / `RetractedandRepublishedIn` names the new one). `replacementDOI`
+  `RepublishedIn` / `RetractedandRepublishedIn` names the new one; from 0.12.0 the new record may name the
+  retraction notice instead, when Crossref deposits that notice as a retraction of this very work, as for
+  10.1016/s0140-6736(17)32752-6). `replacementDOI`
   comes from `is-replaced-by`, or from a DOI in the Retraction Watch notes that Crossref confirms
   is a work, and only when it follows a replacement cue ("see instead", "replaced by",
   "republished", "replacement", also with an article word: "replaced by the article X", "the
@@ -739,6 +746,18 @@ interface RetractionSourceUnavailable {
   retracted when the citing paper was published" apart from "retracted later", using the type's own word
   (withdrawn, removed, partially retracted).
 
+**A withdrawn correction is not a retraction of the article (0.12.0).** Publishers deposit
+`WITHDRAWN: Corrigendum to <article>` as a `withdrawal` or `retraction` update naming the article, so
+the article read as retracted (10.1016/j.toxrep.2021.04.002). For a work with such an entry the
+notice's own record is read (one request per notice); when its title says a correction, erratum,
+addendum or concern was withdrawn, that entry is set aside and named in `withdrawnCorrections`
+(`{ noticeDOI, title, depositedAs, sources }`), also when Retraction Watch lists the same notice.
+Any other notice, an entry naming the work itself, or a marker on the work's own title still
+flags the work, and its date and link are then that notice's. A work that is itself a notice is left as deposited. A notice that cannot be
+read is listed in `noticesNotRead` and its entry stands. Of the 46 articles this clears (all that
+Crossref holds, 2026-12-22), PubMed holds 23: 22 are not marked retracted, and one is marked through
+that same withdrawn correction (10.1016/j.jhazmat.2023.133313).
+
 Detection reads Crossref `updated-by`; `update-to` (which a retraction *notice* carries,
 pointing at the paper it retracts) is deliberately not read as a retraction of the queried DOI.
 A title beginning with a retraction or withdrawal marker is the fallback when `updated-by` is
@@ -752,8 +771,9 @@ empty.
 interface EocReferenceResult {
   issues: ExpressionOfConcernIssue[];
   sourcesChecked: string[];            // 'CrossRef', 'PubMed'
+  sourcesNotCovering: string[];        // answered, but hold no record of this DOI: nothing was checked there (0.12.0)
   sourcesUnavailable: EocSourceReport[];
-  complete: boolean;                   // every source answered
+  complete: boolean;                   // every source answered (one that holds no record did answer)
 }
 
 interface EocSourceReport { source: string; reason: EocUnavailableReason; detail?: string }
@@ -761,6 +781,7 @@ type EocUnavailableReason = 'rate_limited' | 'timeout' | 'server_error' | 'netwo
   | 'http_error' | 'internal_error' | 'invalid_doi';
 type EocSourceOutcome =
   | { status: 'clean' }
+  | { status: 'not_covered' }          // the source holds no record of this DOI (0.12.0)
   | { status: 'issue'; issue: ExpressionOfConcernIssue }
   | { status: 'unavailable'; reason: EocUnavailableReason; detail?: string };
 ```
@@ -771,7 +792,8 @@ matches, from a `DOI:"..."` search with `resultType=core` (reported as `PubMed`)
 carries no work record (Crossref) or no result list (Europe PMC) is `malformed_response`, not
 `clean`. A Crossref 404 (the DOI is not registered at Crossref) is `not_indexed` only when it is Crossref's own
 `Resource not found.`; a gateway's route miss is `http_error` (0.12.0); a Europe PMC
-search with no hit is `clean`. One concern found by both sources gives one issue per source. Before 0.3.0 neither
+search with no hit is `not_covered` (0.12.0; `clean` before): it holds the biomedical literature, and had no record of 29 of 48
+real cited DOIs (2026-12-22), so `PubMed` is then named in `sourcesNotCovering`, not in `sourcesChecked`, and `complete` is not lowered. One concern found by both sources gives one issue per source. Before 0.3.0 neither
 source could fire (see the CHANGELOG). A Crossref record of another DOI, or an `updated-by` that is not
 a list, is `malformed_response`. The Europe PMC query escapes `"` and `\` in the DOI. (A third source,
 `KnownList`, performed no lookup and always answered `clean`; it was removed in 0.5.0.) A reference with no DOI returns
@@ -796,9 +818,15 @@ interface ExpressionOfConcernIssue {
   location: string;
   suggestion?: string;
   affectedText?: string;
-  metadata?: { doi?; journalName?; dateIssued?; details?; source? };
+  metadata?: { doi?; journalName?; dateIssued?; withdrawn?; details?; source? };
 }
 ```
+
+`metadata.withdrawn` (0.12.0) is `true` when every notice Crossref names is itself titled as withdrawn
+(`Withdrawn: Expression of Concern`, 10.1093/ecco-jcc/jjab227): the journal raised the concern and took it
+back, and `description` says so. The notice's own Crossref record is read for this, one request per
+notice (at most five), only for a work that has a concern; when one cannot be read, `details` says
+`notice record not read: <doi>` and the concern stands as deposited.
 
 `metadata.dateIssued` is the date of the expression-of-concern notice (Crossref: the earliest
 `updated-by` date, ISO, e.g. `"2023-01-11"`); Europe PMC gives no notice date, so it is absent
@@ -952,9 +980,9 @@ produced; removed in 0.5.0).
 
 | Export | Returns |
 |---|---|
-| `getCitationCountDetailed(doi, creds?)` | `Promise<{ count, complete, unavailable? }>`. A 404 or an empty list is OpenCitations' "no record" (`count: null, complete: true`); a 429, 5xx, timeout (20 s), a body with no whole-number count, or several records whose counts disagree is `complete: false` |
+| `getCitationCountDetailed(doi, creds?)` | `Promise<{ count, unconfirmed?, complete, unavailable? }>`. `unconfirmed: true` accompanies a count of 0 (0.12.0): OpenCitations answers 0 both for a work nobody cites and for a DOI it does not hold, invented ones included, so show it as "0, not confirmed"; `getCitingWorksDetailed` marks an empty list the same way. An empty list is OpenCitations' "no record" (`count: null, complete: true`); a 404 (its "no such route"), a 429, 5xx, timeout (20 s), a body with no whole-number count, or several records whose counts disagree is `complete: false` |
 | `getCitationCount(doi, creds?)` | `Promise<number \| null>`, the count of the detailed lookup (`null` for "no record" and for "could not check" alike) |
-| `getCitingWorksDetailed(doi, creds?)` | `Promise<{ works, complete, unavailable? }>`; a 404 is "none"; a failure or a 200 that is not a list of records is `complete: false`. A row is kept when its `cited` names the DOI asked about: the whole field, or any DOI in it after splitting at spaces, `=>`, and a `;` or `,` before another DOI or tagged identifier (`doi:10.1/a,doi:10.1/b`, `omid:br/1,doi:10.1/a`; 0.6.0). Each work's `citing` and `cited` is its first DOI, cleaned (a `coci => ` prefix or `doi:` tag removed; 0.6.0), or the field trimmed when it holds none |
+| `getCitingWorksDetailed(doi, creds?)` | `Promise<{ works, unconfirmed?, complete, unavailable? }>`; an empty list is "none recorded", marked `unconfirmed: true` (0.12.0); a 404, a failure or a 200 that is not a list of records is `complete: false`. A row is kept when its `cited` names the DOI asked about: the whole field, or any DOI in it after splitting at spaces, `=>`, and a `;` or `,` before another DOI or tagged identifier (`doi:10.1/a,doi:10.1/b`, `omid:br/1,doi:10.1/a`; 0.6.0). Each work's `citing` and `cited` is its first DOI, cleaned (a `coci => ` prefix or `doi:` tag removed; 0.6.0), or the field trimmed when it holds none |
 | `getCitingWorks(doi, creds?)` | `Promise<CitingWork[]>`; `[]` when none or when it could not check |
 ```ts
 interface CitationCountLookup { count: number | null; complete: boolean; unavailable?: Unavailable }
@@ -999,8 +1027,8 @@ if (isValidReference(reference)) {
 
 | Export | Does |
 |---|---|
-| `isValidReference(reference)` | `false` for text that is not a reference: under 20 characters, main-text openings (`In Study`, `Table 1`, `See`, `e.g.` …), fewer than 2 of {authors, year, title, source}, or over 500 characters with neither year nor source. Authors are read with a capital inside a surname (`McDonald`, `O'Brien`) or a lower-case particle (`van Dijk`, `de la Cruz`), and the year also as `(2019, March 3)`, `(in press)` or `(forthcoming)` (0.7.0), and a Vancouver reference is read too: authors `Smith J,` / `Smith JA.` and the year slot `Lancet. 2019;393:1` or `2019 Mar 3;393`, or a closing `, 2015.`, with a month range (`2019 Jan/Feb;27(1)`), a capitalised particle (`De Marchis GM`), IEEE authors (`A. Smith and B. Jones,`) after a bracketed list number (`[12] `, removed first), and a figure or table label with a letter (`Table A.`, `Figure S2`) as main text (0.8.0) |
-| `extractJournalMetadata(reference, useOpenAlex?, creds?)` | `JournalMetadata`: one venue (journal, ISSN, publisher) from ONE source, the strongest that identifies it by a name or an ISSN: `doi_crossref_data` (its valid ISSNs; failing ones go to `issnRejected`), then (when `useOpenAlex`, default `true`, and Crossref did not give all three) the OpenAlex record of the DOI, then the reference text (`parsed_data.source` or a name guessed from `raw_text`, a labelled ISSN, a publisher phrase). Another source adds a missing name or publisher only when it confirms that source (an ISSN in common, or the same name with every word counting, case, accents, punctuation, an opening or closing "The" and a closing "USA" aside) and contradicts neither it nor what was added (ISSNs with none in common, or, with no ISSN in common, a different name: an ISSN in common outweighs an abbreviated name); confirmation is checked against the first source alone. A confirming OpenAlex record adds its ISSNs when it is asked (a deposit may list only the print edition; with a Crossref name, ISSN and publisher it is not asked, so a text ISSN of the other edition is then listed in `issnTextRejected`); the text adds ISSNs only to a venue that has none. A publisher from a Crossref or OpenAlex record that names no journal completes a venue the other one names (both describe this DOI). So the fields returned describe one journal as far as a shared ISSN or an equal name can tell; journals that share a title and give no ISSN or publisher cannot be told apart (0.7.0; before, each field was filled on its own, so one journal's ISSN could sit beside another's name or publisher). The name from the text is compared with Crossref's, never replaced by it. The ISSN is the first the text gives that the venue lists, else the venue's first. With nothing naming a venue, a publisher alone is kept (Crossref's, then OpenAlex's, then the text's). Text ISSNs are read only labelled as one: `ISSN`, `ISSNs`, `eISSN`, `pISSN`, `ISSN-L`, `ISSN (Online):`, `ISSN ( print )`, `ISSN print`, `ISSN: print`, `ISSN No.`, `ISSN number:`, `ISSN =`, `ISSN –`, `ISSN (1932-6203)`, `ISSN19326203`, with or without the hyphen, and a list after the label whose items carry an edition word or follow a plural label (`ISSN 1932-6203 (print), 1932-6211 (online)`, `ISSNs 1932-6203 and 1932-6211`); the label is a word of its own (`préISSN`, `foo_ISSN` are none), a parenthetical after it is only an edition word, and a number running on (`1004-1028-5`, any dash) is not read. An unlabelled number of that shape cannot be told from a page range such as `1004-1028`; it, and every labelled ISSN not among the ISSNs retained for the venue (a deposit may list only the print edition), goes to `issnTextRejected` (one the venue lists does not, wherever it stood, such as inside an old Elsevier DOI). Last, OpenAlex by journal name, only to fill a missing publisher for an ISSN already held (and only when the DOI's record named no venue): the hit must list one of the ISSNs held (of several, the first naming a publisher), and only the top 5 results are read. A text publisher is read from `Published by X`, a `Publisher: X` label or a copyright line; a notice title such as `Publisher Correction: ...` is not read as one. It never supplies an ISSN or a name, since journals share and vary names (0.7.0: a reference with no DOI and no ISSN gets no ISSN, so `checkDOAJ` answers `no_issn` rather than checking a guessed journal). 200 ms pause after each OpenAlex call |
+| `isValidReference(reference)` | `false` for text that is not a reference: under 20 characters, main-text openings (`In Study`, `Table 1`, `See`, `e.g.` …), fewer than 2 of {authors, year, title, source}, or over 500 characters with neither year nor source. Authors are read with a capital inside a surname (`McDonald`, `O'Brien`) or a lower-case particle (`van Dijk`, `de la Cruz`), and the year also as `(2019, March 3)`, `(in press)` or `(forthcoming)` (0.7.0), and a Vancouver reference is read too: authors `Smith J,` / `Smith JA.` and the year slot `Lancet. 2019;393:1` or `2019 Mar 3;393`, or a closing `, 2015.`, with a month range (`2019 Jan/Feb;27(1)`), a capitalised particle (`De Marchis GM`), IEEE authors (`A. Smith and B. Jones,`) after a bracketed list number (`[12] `, removed first), and a figure or table label with a letter (`Table A.`, `Figure S2`) as main text (0.8.0); physics authors (`A. Van Proeyen,`, `W.D. van Suijlekom,`, `G. ’t Hooft and`), a named collaboration (`FCC collaboration,`), a plain list number (`16. White H. ...`, removed first), a publisher's year (`(Wiley, New York, 1972)`), and, after an author section only, a written DOI or arXiv id in place of the year (0.12.0) |
+| `extractJournalMetadata(reference, useOpenAlex?, creds?)` | `JournalMetadata`: one venue (journal, ISSN, publisher) from ONE source, the strongest that identifies it by a name or an ISSN: `doi_crossref_data` (its valid ISSNs; failing ones go to `issnRejected`), then (when `useOpenAlex`, default `true`, and Crossref did not give all three) the OpenAlex record of the DOI, then the reference text (`parsed_data.source`, or the name `raw_text` writes right before the volume and page, whatever the citation style, and none for a book, a chapter or a proceedings paper (0.12.0); a labelled ISSN; a publisher phrase). Another source adds a missing name or publisher only when it confirms that source (an ISSN in common, or the same name with every word counting, case, accents, punctuation, an opening or closing "The" and a closing "USA" aside) and contradicts neither it nor what was added (ISSNs with none in common, or, with no ISSN in common, a different name: an ISSN in common outweighs an abbreviated name); confirmation is checked against the first source alone. A confirming OpenAlex record adds its ISSNs when it is asked (a deposit may list only the print edition; with a Crossref name, ISSN and publisher it is not asked, so a text ISSN of the other edition is then listed in `issnTextRejected`); the text adds ISSNs only to a venue that has none. A publisher from a Crossref or OpenAlex record that names no journal completes a venue the other one names (both describe this DOI). So the fields returned describe one journal as far as a shared ISSN or an equal name can tell; journals that share a title and give no ISSN or publisher cannot be told apart (0.7.0; before, each field was filled on its own, so one journal's ISSN could sit beside another's name or publisher). The name from the text is compared with Crossref's, never replaced by it. The ISSN is the first the text gives that the venue lists, else the venue's first. With nothing naming a venue, a publisher alone is kept (Crossref's, then OpenAlex's, then the text's). Text ISSNs are read only labelled as one: `ISSN`, `ISSNs`, `eISSN`, `pISSN`, `ISSN-L`, `ISSN (Online):`, `ISSN ( print )`, `ISSN print`, `ISSN: print`, `ISSN No.`, `ISSN number:`, `ISSN =`, `ISSN –`, `ISSN (1932-6203)`, `ISSN19326203`, with or without the hyphen, and a list after the label whose items carry an edition word or follow a plural label (`ISSN 1932-6203 (print), 1932-6211 (online)`, `ISSNs 1932-6203 and 1932-6211`); the label is a word of its own (`préISSN`, `foo_ISSN` are none), a parenthetical after it is only an edition word, and a number running on (`1004-1028-5`, any dash) is not read. An unlabelled number of that shape cannot be told from a page range such as `1004-1028`; it, and every labelled ISSN not among the ISSNs retained for the venue (a deposit may list only the print edition), goes to `issnTextRejected` (one the venue lists does not, wherever it stood, such as inside an old Elsevier DOI). Last, OpenAlex by journal name, only to fill a missing publisher for an ISSN already held (and only when the DOI's record named no venue): the hit must list one of the ISSNs held (of several, the first naming a publisher), and only the top 5 results are read. A text publisher is read from `Published by X`, a `Publisher: X` label or a copyright line; a notice title such as `Publisher Correction: ...` is not read as one. It never supplies an ISSN or a name, since journals share and vary names (0.7.0: a reference with no DOI and no ISSN gets no ISSN, so `checkDOAJ` answers `no_issn` rather than checking a guessed journal). 200 ms pause after each OpenAlex call |
 | `loadBeallsList()` | the bundled `BeallsList` (cached after the first read) |
 | `checkBeallsList(publisher)` | `true` when the publisher name matches a listed publisher (word-sequence match, not raw substring; a single generic word does not match) |
 | `isKnownLegitimate(publisher)` | `true` for a publisher on the bundled legitimate list |

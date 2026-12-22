@@ -76,7 +76,8 @@ describe('a source that answered is not the same as a source that did not', () =
     expect(r.complete).toBe(true);
     expect(r.issues).toEqual([]);
     expect(r.sourcesUnavailable).toEqual([]);
-    expect(r.sourcesChecked).toEqual(expect.arrayContaining(['CrossRef', 'PubMed']));
+    // An empty Europe PMC list is "no record of this DOI": answered, but it checked nothing (0.12.0, d-1c3e17).
+    expect([r.sourcesChecked, r.sourcesNotCovering]).toEqual([['CrossRef'], ['PubMed']]);
   });
 
   it('a Crossref 429 makes the result INCOMPLETE, not clean', async () => {
@@ -96,8 +97,8 @@ describe('a source that answered is not the same as a source that did not', () =
 
   // Changed in 0.3.0: a Crossref 404 means Crossref does not hold this DOI (a DataCite or
   // Zenodo DOI, or a typo), which is no answer about the paper. A Europe PMC search with
-  // no hit IS an answer.
-  it('a Crossref 404 is not_indexed; an empty Europe PMC search is clean', async () => {
+  // no hit is an answer that it holds no record: not a failure, not a check (0.12.0, d-1c3e17).
+  it('a Crossref 404 is not_indexed; an empty Europe PMC search is not covered', async () => {
     crossrefGetMock.mockRejectedValue(httpError(404));
     axiosGetMock.mockResolvedValue({ status: 200, data: { resultList: { result: [] } } });
 
@@ -105,7 +106,7 @@ describe('a source that answered is not the same as a source that did not', () =
 
     expect(r.complete).toBe(false);
     expect(r.sourcesChecked).not.toContain('CrossRef');
-    expect(r.sourcesChecked).toContain('PubMed');
+    expect([r.sourcesChecked, r.sourcesNotCovering]).toEqual([[], ['PubMed']]);
     expect(r.sourcesUnavailable).toEqual([{ source: 'CrossRef', reason: 'not_indexed', detail: '404' }]);
   });
 
@@ -182,7 +183,7 @@ describe('back-compatibility and scope', () => {
     // There is nothing to look up, so coverage is not the caller's problem here.
     // Reporting incomplete would make every DOI-less bibliography look degraded.
     const r = await checkReferenceForEOCDetailed({ id: 'r2', raw_text: 'No DOI here.' } as any);
-    expect(r).toEqual({ issues: [], sourcesChecked: [], sourcesUnavailable: [], complete: true });
+    expect(r).toEqual({ issues: [], sourcesChecked: [], sourcesNotCovering: [], sourcesUnavailable: [], complete: true });
     expect(crossrefGetMock).not.toHaveBeenCalled();
   });
 

@@ -339,7 +339,7 @@ describe('retraction timing relative to the citing paper', () => {
     serve({ [JAMA]: fixture('retraction/retracted-rw-jama.json') });
     const r = await checkRetraction(JAMA, { citing: { doi: 'not-a-doi' }, checkReplacement: false });
     expect(r.timing.unknownReason).toBe('citing_date_unavailable');
-    expect(crossrefGetMock).toHaveBeenCalledTimes(1);
+    expect(crossrefGetMock.mock.calls.filter((c: any[]) => c[0].includes('not-a-doi'))).toEqual([]);
   });
 
   it('unknown / no_citing_date when no citing paper is given', async () => {
@@ -912,11 +912,16 @@ describe('retracted-and-replaced is told apart only on recorded evidence', () =>
     expect(r.replacement.replacementDOI).toBe(expected);
   });
 
-  it('checkReplacement: false makes no extra request and says unknown / not_requested', async () => {
+  // 0.12.0 (d-d92542): the notice's own record is read for the verdict (is it a withdrawn correction?),
+  // once, whatever checkReplacement says; no replacement lookup (Labs, search, PubMed) is made.
+  it('checkReplacement: false makes no replacement request and says unknown / not_requested', async () => {
     serve({ [JAMA]: fixture('retraction/retracted-rw-jama.json') });
     const r = await checkRetraction(JAMA, { checkReplacement: false });
     expect(r.replacement).toEqual({ status: 'unknown', evidence: [], unknownReason: 'not_requested' });
-    expect(crossrefGetMock).toHaveBeenCalledTimes(1);
+    expect(crossrefGetMock.mock.calls.map((c: any[]) => decodeURIComponent(c[0]))).toEqual([
+      expect.stringContaining(`/works/${JAMA}`),
+      expect.stringMatching(/^https:\/\/api\.crossref\.org\/works\/10\./),
+    ]);
   });
 
   it('a clean result makes no replacement lookup and has no replacement field', async () => {
