@@ -63,12 +63,12 @@ describe('replies: "none found" and "could not check" are different answers', ()
   it('a record with no replies -> complete true, no issues', async () => {
     crossrefGetMock.mockResolvedValue(record());
     const r = await replies.checkReferenceForRepliesDetailed({ id: 'r', raw_text: 'x', doi: '10.1000/x' } as any);
-    expect(r).toEqual({ issues: [], complete: true });
+    expect(r).toEqual({ issues: [], complete: true, doiRead: { doi: '10.1000/x', field: 'doi', written: '10.1000/x' } });
   });
   it('empty relation lists are not replies (review 2, 2026-11-20)', async () => {
     crossrefGetMock.mockResolvedValue(record({ relation: { 'has-reply': [], 'has-comment': [], 'is-reply-to': [] } }));
     const r = await replies.checkReferenceForRepliesDetailed({ id: 'r', raw_text: 'x', doi: '10.1000/x' } as any);
-    expect(r).toEqual({ issues: [], complete: true });
+    expect(r).toEqual({ issues: [], complete: true, doiRead: { doi: '10.1000/x', field: 'doi', written: '10.1000/x' } });
   });
   it('a 200 without a work record -> complete false, malformed_response', async () => {
     crossrefGetMock.mockResolvedValue({ status: 200, data: {} });
