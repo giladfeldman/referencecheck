@@ -95,7 +95,9 @@ function physicsErratumAt(t: string): number {
     // round 9): the note may follow the page with no period, in brackets, with an issue "no.". A
     // sub-entry label "(b) Erratum (1997) ..." is not that page (consult round 10).
     const rest = t.slice(m.index + m[0].length).replace(/\bibid\b\.?|\bno\.\s*|[[\]]/gu, '');
-    if (/\d/u.test(t.slice(0, m.index)) && rest.length <= 80 && /\b(?:1[89]|20)\d{2}\b/u.test(rest) && /\d/u.test(rest.replace(/\b(?:1[89]|20)\d{2}\b/u, '')) && !/(?<![\p{L}])\p{Ll}/u.test(rest.replace(/\(E\)/gu, ''))) return m.index;
+    // A year alone before the word cites nothing: "Wysession M (1996). Erratum. Nature 381, 562
+    // (1996)." is the erratum's own reference, year first (d-b7ae3e, consult v0.8.0 round 9).
+    if (/\d/u.test(t.slice(0, m.index).replace(/(?<!\d)(?:1[89]|20)\d{2}[a-z]?(?!\d)/gu, '')) && rest.length <= 80 && /\b(?:1[89]|20)\d{2}\b/u.test(rest) && /\d/u.test(rest.replace(/\b(?:1[89]|20)\d{2}\b/u, '')) && !/(?<![\p{L}])\p{Ll}/u.test(rest.replace(/\(E\)/gu, ''))) return m.index;
   }
   return -1;
 }

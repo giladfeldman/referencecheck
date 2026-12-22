@@ -313,6 +313,12 @@ describe('notices: consult round 8 (real records and citations)', () => {
     expect(notices.withoutLinkedNotes(ref)).toBe(ref);
     expect(notices.referenceIsNotice(ref)).toBe(true);
   });
+  it('the same erratum cited year first keeps its citation: a bracketed year before "Erratum" cites nothing (round 9)', async () => {
+    for (const ref of ['Wysession M (1996). Erratum. Nature 381, 562 (1996).', 'Wysession, M. (1996). Erratum. Nature, 381, 562.']) {
+      expect(notices.withoutLinkedNotes(ref)).toBe(ref);
+      expect(notices.referenceIsNotice(ref)).toBe(true);
+    }
+  });
   it('plural "Corrections to:" / "Corrections to :" are notices (Springer 2018, an IEEE citation export)', () => {
     expect(notices.isNoticeTitle('Corrections to: Enhanced lincomycin production by co‑overexpression of <i>metK1</i> and <i>metK2</i> in <i>Streptomyces lincolnensis</i>')).toBe(true);
     expect(notices.referenceIsNotice('Alanazi F, Bilal M, Armghan A. Corrections to :A Metaheuristic Approach Based Feasibility Assessment and Design of Solar, Wind, and Grid Powered Charging of Electric Vehicles. IEEE Access. 2026;14:126199.')).toBe(true);
