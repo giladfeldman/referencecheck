@@ -388,3 +388,28 @@ describe('notices: consult round 12 (a sub-entry label before a notice)', () => 
     expect(notices.referenceIsNotice('(a) Perdew JP, Burke K, Ernzerhof M (1996) Phys Rev Lett 77: 3865; (b) Erratum (1997) Phys Rev Lett 78: 1396')).toBe(false);
   });
 });
+
+describe('notices: physics references (real, Crossref deposits of Eur. Phys. J. C and JHEP articles)', () => {
+  it.each([
+    'M. Gomes, T. Mariz, J.R. Nascimento, A.Y. Petrov, J.M. Queiruga, A.J. da Silva, Phys. Rev. D 92(6), 065028 (2015). Erratum: [Phys. Rev. D 92, no. 12, 129902 (2015)] \n                    arXiv:1504.04506\n                    \n                   [hep-th]',
+    'J. Beltran Jimenez, L. Heisenberg, G. J. Olmo, D. Rubiera-Garcia, JCAP 1710(10), 029 (2017). Erratum: [JCAP 1808, no. 08, E01 (2018)] arXiv:1707.08953 [hep-th]',
+    'N. J. Poplawski, Phys. Lett. B 690, 73 (2010) Erratum: [Phys. Lett. B 727, 575 (2013)]. arXiv:0910.1181 [gr-qc]',
+    'N.J. Poplaswski, Phys. Lett. B 694, 181 (2010) Erratum: [Phys. Lett. B 701, 672 (2011)]. arXiv:1007.0587 [astro-ph.CO]',
+    'T. Clifton, J.D. Barrow, Phys. Rev. D 72(10), 103005 (2005) Erratum: Phys. Rev. D 72, 103005 (2005) Erratum: [Phys. Rev. D 90, 029902 (2014) [arXiv:gr-qc/0509059]',
+  ])('an arXiv id after the erratum leaves it a note: %s', (ref) => {
+    expect(notices.referenceIsNotice(ref)).toBe(false);
+    expect(notices.withoutLinkedNotes(ref)).not.toMatch(/Erratum/);
+  });
+  it('"correction to" running on after a formula\'s bracket is the title, not a notice (10.1016/0550-3213(94)90592-4)', () => {
+    expect(notices.referenceIsNotice('B.A. Kniehl and M. Spira, Two loop O(α s G F m 2 t) correction to the H → b decay rate, Nucl. Phys. B 432 (1994) 39 [hep-ph/9410319] [INSPIRE].')).toBe(false);
+    expect(notices.referenceIsNotice('Smith, J. (2020) correction to: Sleep and memory. Sleep, 43, 1.')).toBe(true); // CONSTRUCTED: lower case after the year
+  });
+});
+
+describe('notices: long inputs are read in bounded time (CONSTRUCTED)', () => {
+  it.each([['a run of spaces', ' '.repeat(40000) + 'x'], ['many errata', '1 Erratum: '.repeat(4000)]])('%s', (_name, text) => {
+    const start = Date.now();
+    notices.referenceIsNotice(text);
+    expect(Date.now() - start).toBeLessThan(3000);
+  });
+});

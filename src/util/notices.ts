@@ -64,8 +64,10 @@ const OTHER_FREE = OTHER_NOTICE_NAMES.filter((n) => n.free).map((n) => n.raw).jo
  * ..." (consult round 8). Wegner's "Corrections to Scaling Laws" (10.1103/PhysRevB.5.4529), the
  * journal "Corrections: Policy, Practice and Research" and the textbook "Corrections: From
  * Research, to Policy, to Practice" are works (consult rounds 7 and 9). */
+// French "Erratum à l'article ...", "Erratum au volume 1-2019 ...": 16 of 16 such Crossref titles are
+// notices (0.12.0; 10.1016/j.amp.2015.10.015).
 const NOTICE_START = new RegExp(
-  String.raw`^${LEAD}(?:(?:Erratum|Errata|Corrigendum|Corrigenda)\s+for\b` +
+  String.raw`^${LEAD}(?:(?:Erratum|Errata|Corrigendum|Corrigenda)\s+(?:for\b|(?:à|aux?)(?![\p{L}]))` +
     String.raw`|Corrections\s+to\s*[:“"‘'\[(]|Corrections\s+to\s+\p{Lu}[\p{L}'’-]+\s+et\s+al\b|(?:Erratum|Errata|Corrigendum|Corrigenda|Correction|Addend(?:um|a)|Expression\s+of\s+Concern` +
     String.raw`|(?:Retraction|Withdrawal)(?:\s+(?:Note|Notice|Statement))?|${OTHER_NAMES})${FOLLOW}|(?:${OTHER_FREE})(?![\p{L}]))`,
   'iu',
@@ -94,7 +96,11 @@ function physicsErratumAt(t: string): number {
     // "105 (2010) 011101 Erratum: [Phys. Rev. Lett. 113 (2014) no.11, 119901]" (EPJ C 2018, consult
     // round 9): the note may follow the page with no period, in brackets, with an issue "no.". A
     // sub-entry label "(b) Erratum (1997) ..." is not that page (consult round 10).
-    const rest = t.slice(m.index + m[0].length).replace(/\bibid\b\.?|\bno\.\s*|[[\]]/gu, '');
+    // An arXiv id, its archive ("[gr-qc]") and a link after the note are the article's (0.12.0).
+    if (t.length - m.index > 2000) continue; // too long whatever its spacing; not copied
+    const after = t.slice(m.index + m[0].length).replace(/\s+/gu, ' ');
+    if (after.length > 600) continue; // more than a citation (and each note read once, not the whole rest)
+    const rest = after.replace(/\bhttps?:\/\/\S+|\barXiv\s*:\s*[^\s\]]+|\[[a-z-]+(?:\.[A-Za-z-]+)?\]/giu, '').replace(/\bibid\b\.?|\bno\.\s*|[[\]]/gu, '').replace(/\s+/gu, ' ').trim();
     // A year alone before the word cites nothing: "Wysession M (1996). Erratum. Nature 381, 562
     // (1996)." is the erratum's own reference, year first (d-b7ae3e, consult v0.8.0 round 9).
     if (/\d/u.test(t.slice(0, m.index).replace(/(?<!\d)(?:1[89]|20)\d{2}[a-z]?(?!\d)/gu, '')) && rest.length <= 80 && /\b(?:1[89]|20)\d{2}\b/u.test(rest) && /\d/u.test(rest.replace(/\b(?:1[89]|20)\d{2}\b/u, '')) && !/(?<![\p{L}])\p{Ll}/u.test(rest.replace(/\(E\)/gu, ''))) return m.index;
@@ -147,7 +153,8 @@ function appendedNoticeAt(t: string): number {
 /** The reference without its linked-notice notes ("Erratum in: ...", "[published correction appears in ...]"). */
 export function withoutLinkedNotes(text: string): string {
   if (typeof text !== 'string') return '';
-  const t = text.replace(BRACKETED_NOTE, '').replace(BRACKETED_NOTE_JOURNAL, '');
+  // A long run of spaces made the patterns below quadratic (40,000 spaces took 10 s).
+  const t = text.replace(/\s{20,}/gu, ' ').replace(BRACKETED_NOTE, '').replace(BRACKETED_NOTE_JOURNAL, '');
   const m = LINKED_NOTE.exec(t);
   const cut = m ? t.slice(0, m.index + 1) : t;
   const at = physicsErratumAt(cut);
@@ -161,6 +168,22 @@ export function isNoticeTitle(title: string): boolean {
   if (typeof title !== 'string') return false;
   const t = title.replace(/<[^>]+>/g, '').trim();
   return NOTICE_START.test(t) || NOTICE_END.test(t);
+}
+
+/** A notice of a correction, erratum, addendum or concern that was itself withdrawn or retracted. */
+const WITHDRAWN_MARK = /^[\s“”"«‘’'[(]*(?:retracted|withdrawn|removed|(?:temporary\s+)?removal)(?:\s+article)?\s*[\])]?\s*[:：\-–—.]\s*/iu;
+
+/**
+ * A record title that says a CORRECTION was withdrawn: "WITHDRAWN: Corrigendum to ...", "RETRACTED:
+ * Erratum to ..." (0.12.0, d-d92542). What follows the marker must open as a notice, so a withdrawn
+ * article ("WITHDRAWN: Correction of Trapdoor Deformity on the Nose ...", 10.1016/j.adengl.2021.11.008)
+ * is none, and must not itself be a retraction or withdrawal notice.
+ */
+export function isWithdrawnCorrectionTitle(title: string): boolean {
+  if (typeof title !== 'string') return false;
+  const t = title.replace(/<[^>]+>/g, '').trim();
+  const rest = t.replace(WITHDRAWN_MARK, '').trim();
+  return rest !== t && NOTICE_START.test(rest) && !/^\P{L}*(?:notice\s+of\s+)?(?:retra|r[eé]trac|withdraw|remov)/iu.test(rest);
 }
 
 /** Crossref `update-to` types that make the record a notice, with the word a reference to it writes. */
@@ -217,6 +240,9 @@ export function referenceIsNotice(text: string): boolean {
   // JP ... 77: 3865; (b) Erratum (1997) ..." cites the article in (a) (consult round 11).
   for (const m of t.matchAll(/(?:^|[.?!\]]\s+|(?<!\(\p{L})\)\s+|[“"‘]\s*)(?=\S)/gu)) {
     const at = (m.index ?? 0) + m[0].length;
+    // A lower-case word running on after a bracket that holds no year is the middle of a title:
+    // "Two loop O(αs GF mt2) correction to the H → bb decay rate" (0.12.0).
+    if (m[0].startsWith(')') && /^\p{Ll}/u.test(t.slice(at)) && !/(?:1[89]|20)\d{2}[a-z]?$/u.test(t.slice(0, m.index))) continue;
     if (NOTICE_START.test(t.slice(at, at + 80).split(/[.?!](?:\s|$)/u)[0])) return true;
   }
   return NOTICE_END_IN_TEXT.test(t);
