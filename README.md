@@ -134,7 +134,7 @@ contact address so the requests are attributed to you:
 
 ```js
 // requires network
-import { checkRetractionDetailed, describeRetractionTiming, validateDOI, expandShortDoi, getCitationCount } from 'referencecheck';
+import { checkRetractionDetailed, describeRetractionTiming, validateDOI, expandShortDoi, getCitationCountDetailed } from 'referencecheck';
 
 const creds = { crossrefEmail: process.env.CROSSREF_EMAIL };
 const doi = '10.1016/S0140-6736(97)11096-0';
@@ -150,7 +150,7 @@ console.log(describeRetractionTiming(retraction.timing, retraction.retractionTyp
 const v = await validateDOI(doi, creds);
 console.log(v.valid, v.source, v.data?.journal);
 console.log(await expandShortDoi('10/gt3vmw', { creds }));
-console.log(await getCitationCount(doi));
+console.log(await getCitationCountDetailed(doi)); // a count of 0 carries `unconfirmed: true`
 ```
 
 Output when run on 2026-11-18 (live data; the citation count changes over time):
@@ -166,7 +166,7 @@ true crossref The Lancet
   reason: 'expanded',
   status: 301
 }
-2356
+{ count: 2356, complete: true }
 ```
 
 `npm run docs:check` executes the first block against a fresh build on every run;
@@ -186,7 +186,7 @@ are in **[docs/API.md](./docs/API.md)**.
 | Replies and errata | `checkReferenceForRepliesDetailed(reference, creds?)` (preferred), `checkReferenceForReplies(reference, creds?)`, `getRepliesSummary(issues)` |
 | Preprints | `checkReferenceForPreprintDetailed(reference)`, `checkReferenceForPreprint(reference)`, `detectKnownPreprintFromDoi(doi)`, `detectKnownPreprintFromText(text)`, `getPreprintSummary(issues)` |
 | Open access | `checkReferenceForOpenAccessDetailed(reference, creds?)`, `checkReferenceForOpenAccess(reference, creds?)`, `getUnpaywallEmail(creds?)`, `getOpenAccessSummary(issues)` |
-| Citations | `getCitationCountDetailed(doi, creds?)`, `getCitationCount(doi, creds?)`, `getCitingWorksDetailed(doi, creds?)`, `getCitingWorks(doi, creds?)`, `getOpenCitationsUserAgent(creds?)` |
+| Citations | `getCitationCountDetailed(doi, creds?)` (preferred), `getCitationCount(doi, creds?)`, `getCitingWorksDetailed(doi, creds?)`, `getCitingWorks(doi, creds?)`, `getOpenCitationsUserAgent(creds?)` |
 | Predatory journals | `extractJournalMetadata(reference, useOpenAlex?, creds?)`, `isValidReference(reference)`, `loadBeallsList()`, `checkBeallsList(publisher)`, `isKnownLegitimate(publisher)`, `checkDOAJ(issn, creds?)`, `searchOpenAlexByJournalName(journalName, creds?, issns?)`, `resolveOpenAlexByDOI(doi, creds?)`, `getOpenAlexEmail(creds?)`, `checkHeuristics(journalName, config)`, `determineVerdict(beallsResult, doajResult, heuristicsResult, publisher?)` |
 | Deduplication | `calculateSimilarity(ref1, ref2, config)`, `compareAuthors(authors1, authors2)`, `compareTitle(title1, title2)`, `compareYear(year1, year2)`, `normalizeAuthorName(name)`, `scoreMetadataCompleteness(ref)`, `findDuplicateGroups(pairs)`, `selectBestReference(refs)` |
 | Abstracts | `fetchAbstract(doi, options?)`, `fetchAbstracts(dois, options?)`, `MemoryAbstractCache`, `ABSTRACT_SOURCES`, `MIN_ABSTRACT_CHARS`, `cleanAbstractMarkup(raw)`, `invertedIndexToText(index)`, `normalizeAbstractDoi(doi)`, `axiosJsonGet` |

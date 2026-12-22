@@ -6,6 +6,7 @@
  * or "Science" anywhere, so a title ("A review and theoretical analysis") or a group author ("Open
  * Science Collaboration") was read as the journal.
  */
+import { withoutLinkedNotes } from '../util/notices.js';
 import { YEAR_SRC } from '../util/years.js';
 
 const PAGE = String.raw`(?:pp?\.\s*)?(?:[A-Za-z]{0,6}\.?\d[\w.]*|[A-Z]\d+)(?:\s*[-–—−]\s*[A-Za-z]?\d+)?`;
@@ -44,6 +45,16 @@ const nameWord = (w: string): boolean => SMALL.test(w) || /^[(["“‘]?(?:\p{Lu
 /** Words that open or continue an abbreviated journal name, whatever stands before them. */
 const ABBREVIATED_WORD = /^(?:J|U|S|N|Acad|Adv|Am|Amer|Ann|Annu|Appl|Arch|Biol|Br|Brit|Bull|Can|Chem|Clin|Commun|Comput|Curr|Dis|Educ|Engl|Environ|Eur|Exp|Front|Hum|Int|Lett|Med|Mol|Nat|Natl|Neurol|Nucl|Opt|Pharmacol|Phys|Proc|Psychol|Q|R|Rep|Res|Rev|Sci|Soc|Theor|Trans|Z)$/u;
 
+/**
+ * A word cut short ("Toxicol", "Aerosp"), as an abbreviated name has: a known one, or one ending as a
+ * whole word seldom does, and no label of a kind of article. "Does sleep improve recall? A
+ * Replication. Nature." was read as "A Replication. Nature", and "Editorial. Nature" so too
+ * (cross-model consult, 2026-12-22).
+ */
+const ARTICLE_LABEL = /^(?:Editorial|Commentary|Comment|Replication|Review|Letter|Reply|Response|Report|Rejoinder|Abstract|Correspondence|Viewpoint|Perspective|Protocol|Study|Trial|Overview|Update)s?$/iu;
+const WHOLE_WORD = /(?:[aeiouy]|ions?|ings?|ments?|ness|isms?|ers|ors|als|ies|[cstnrl]es)$/iu;
+const cutShort = (word: string): boolean => ABBREVIATED_WORD.test(word) || /(?:sci|^Biodivers|^Complement|^Remote)$/u.test(word) || !(ARTICLE_LABEL.test(word) || WHOLE_WORD.test(word));
+
 /** Words written in lower case, as a title in sentence case has ("Origins of the belief in ..."). */
 const lowerWords = (s: string): number => (s.match(/(?<![\p{L}'’-])\p{Ll}{3,}/gu) ?? []).length;
 
@@ -55,6 +66,7 @@ const lowerWords = (s: string): number => (s.match(/(?<![\p{L}'’-])\p{Ll}{3,}/
  */
 function abbreviated(segment: string, after: string, before: string): boolean {
   if (!shortSegment(segment)) return false;
+  if (!cutShort(segment.split(/\s+/u).pop() ?? '') || /(?:^|\s)(?:From|With|An?|Is|Are|Was)(?:\s|$)/u.test(segment)) return false;
   // The title stands before it: in sentence case, or four words or more ("The Solar Dynamics
   // Observatory (SDO). Sol. Phys."), not an author list.
   const titled = lowerWords(before) >= 2 || (before.split(/\s+/u).length >= 4 && !/(?:^|[\s,])\p{Lu}{1,3}(?:,|$)|\bet al$/u.test(before));
@@ -130,7 +142,8 @@ export function namesBookOrProceedings(raw: string): boolean {
 /** The journal name right before the reference's volume and page, or undefined when none is read. */
 export function journalFromLocator(raw: string): string | undefined {
   if (namesBookOrProceedings(raw)) return undefined;
-  const text = raw.slice(0, 3000).replace(/\s+/gu, ' ').replace(/(?<=\S)\s+(?=[,.;:)])/gu, '').replace(/(?<=\()\s+/gu, '');
+  // "... Nature. 2020;584:321-329. Erratum in: Science. 2021;370:10-11.": the work's own journal.
+  const text = withoutLinkedNotes(raw.slice(0, 3000)).replace(/\s+/gu, ' ').replace(/(?<=\S)\s+(?=[,.;:)])/gu, '').replace(/(?<=\()\s+/gu, '');
   // A chapter's or proceedings' "In A. Editor (Ed.), Title" names a book, not a journal.
   const link = text.search(/\bhttps?:\/\/|\bdoi:?\s*10\.|\b10\.\d{4,9}\//iu);
   const main = link > 0 ? text.slice(0, link) : text;

@@ -126,7 +126,7 @@ import { DEFAULT_POLITE_EMAIL } from '../http/credentials.js';
 import { log } from '../util/log.js';
 import { codeFault, isCrossrefOwnMiss, isJsonObject } from '../util/unavailable.js';
 import { decodeEntities } from '../util/entities.js';
-import { isNoticeTitle, isWithdrawnCorrectionTitle, recordIsNotice } from '../util/notices.js';
+import { isWithdrawnCorrectionTitle, recordIsNotice } from '../util/notices.js';
 
 export type RetractionUnavailableReason =
   | 'rate_limited'
@@ -1326,7 +1326,7 @@ async function withoutWithdrawnCorrections(
 ): Promise<{ message: any; withdrawn: WithdrawnCorrection[]; notRead: string[] }> {
   const entries: any[] = message['updated-by'] ?? [];
   const none = { message, withdrawn: [], notRead: [] };
-  if (titlesOf(message).some((t) => isNoticeTitle(t))) return none;
+  if (recordIsNotice(message)) return none;
   const withdrawn = new Map<string, WithdrawnCorrection>();
   const notRead = new Set<string>();
   const kept: any[] = [];
@@ -1528,11 +1528,14 @@ async function discoverReplacement(
   ownDOI: string,
   noteCandidateForms: string[],
   exclude: string[],
+  withdrawnNotices: string[],
   options: RetractionCheckOptions
 ): Promise<{ doi?: string; problems: string[] }> {
   const problems: string[] = [];
   // Each candidate: the DOI forms it may be registered under (a note DOI may carry a link tail).
   const candidates: string[][] = [];
+  /** DOIs the title search returned: the same title, in the same journal, later. */
+  const sameTitle: string[] = [];
   if (noteCandidateForms.length > 0) candidates.push(noteCandidateForms);
 
   const title = titlesOf(original).map(titleWithoutMarker).find((t) => t.length > 0);
@@ -1555,6 +1558,7 @@ async function discoverReplacement(
         for (const it of items) {
           if (!isSameTitleLaterWork(it, original, exclude)) continue;
           const d = cleanDoiInput(it.DOI);
+          sameTitle.push(d);
           if (!candidates.some((forms) => forms.some((f) => sameDoiLoose(f, d)))) candidates.push([d]);
         }
       }
@@ -1607,12 +1611,16 @@ async function discoverReplacement(
   // PubMed sometimes links the republished article to the retraction NOTICE, not to the article
   // (0.12.0, d-c9290d; owner decision 2026-12-22). Accepted when Crossref deposits that notice as a
   // retraction of this very work. A work that is itself a notice (a correction the same notice
-  // retracts) has no republished version.
+  // retracts) has no republished version. A notice may retract several works (10.1038/s41430-020-00803-3
+  // retracts an article and its correction), so the notice alone never ties a candidate to this one: the
+  // candidate must also have this work's title. A withdrawn correction is no notice of this work
+  // (cross-model consult, 2026-12-22).
   const ownNotices: string[] = recordIsNotice(original) || !Array.isArray(original?.['updated-by'])
     ? []
     : original['updated-by']
         .filter((u: any) => ['retraction', 'partial_retraction'].includes(entryUpdateType(u) ?? '') && !isInPlaceEntry(u, ownDOI))
-        .map((u: any) => cleanDoiInput(u.DOI));
+        .map((u: any) => cleanDoiInput(u.DOI))
+        .filter((d: string) => !withdrawnNotices.some((w) => sameDoiLoose(d, w)));
   // A link may give the notice's PMID alone; the original's own RetractionIn link pairs it with a DOI.
   const noticePmids = new Set(
     (originalRecord?.links ?? [])
@@ -1621,13 +1629,15 @@ async function discoverReplacement(
       .filter((p): p is string => !!p)
   );
   const namesOriginal = (l: PubmedRecord['links'][number]) =>
-    (!!originalRecord && l.pmid === originalRecord.pmid) || l.dois.some((d) => sameDoiLoose(d, ownDOI))
-    || l.dois.some((d) => ownNotices.some((n) => sameDoiLoose(d, n))) || (!!l.pmid && noticePmids.has(l.pmid));
+    (!!originalRecord && l.pmid === originalRecord.pmid) || l.dois.some((d) => sameDoiLoose(d, ownDOI));
+  const namesNotice = (l: PubmedRecord['links'][number]) =>
+    l.dois.some((d) => ownNotices.some((n) => sameDoiLoose(d, n))) || (!!l.pmid && noticePmids.has(l.pmid));
   const confirmed = new Map<string, string>();
   for (const forms of candidates) {
     const rec = records.find((r) => r.doi && forms.some((f) => sameDoiLoose(f, r.doi)));
     if (!rec || sameDoiLoose(rec.doi, ownDOI)) continue;
-    const forward = rec.links.some((l) => PUBMED_NEW_VERSION_OF.has(l.type) && namesOriginal(l));
+    const forward = rec.links.some((l) => PUBMED_NEW_VERSION_OF.has(l.type)
+      && (namesOriginal(l) || (namesNotice(l) && sameTitle.some((d) => sameDoiLoose(d, rec.doi)))));
     const backward =
       !!originalRecord &&
       originalRecord.links.some(
@@ -1670,7 +1680,8 @@ async function findReplacement(
   message: any,
   noticeDOI: string | undefined,
   options: RetractionCheckOptions,
-  notices: NoticeRecords
+  notices: NoticeRecords,
+  withdrawnNotices: string[]
 ): Promise<RetractionReplacementInfo> {
   if (options.checkReplacement === false) {
     return { status: 'unknown', evidence: [], unknownReason: 'not_requested' };
@@ -1853,7 +1864,7 @@ async function findReplacement(
         .filter((u: any) => !['new_version', 'new_edition'].includes(String(u?.type).toLowerCase()))
         .map((u: any) => (typeof u?.DOI === 'string' ? u.DOI : '')),
     ].filter(Boolean);
-    const found = await discoverReplacement(message, ownDOI, noteCandidateForms, exclude, options);
+    const found = await discoverReplacement(message, ownDOI, noteCandidateForms, exclude, withdrawnNotices, options);
     if (found.doi) {
       replacementDOI = found.doi;
       evidence.push('pubmed_reverse_link');
@@ -1920,7 +1931,7 @@ async function checkWithResolver(
     verdict,
     timing: compareRetractionTiming(info.retractionDate, await resolveCiting()),
     replacement: crossrefMessage
-      ? await findReplacement(crossrefMessage, noticeDoiOf(info.retractionNoticeUrl), options, notices)
+      ? await findReplacement(crossrefMessage, noticeDoiOf(info.retractionNoticeUrl), options, notices, (info.withdrawnCorrections ?? []).map((w) => w.noticeDOI))
       : options.checkReplacement === false
         ? { status: 'unknown', evidence: [], unknownReason: 'not_requested' }
         : !(options.sources ?? DEFAULT_RETRACTION_SOURCES).includes('crossref')

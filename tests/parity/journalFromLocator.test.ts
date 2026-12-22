@@ -45,6 +45,17 @@ describe('the journal before the volume and page', () => {
     expect(await journal('Owen MJ, Sawa A, Mortensen PB. Schizophrenia. Lancet. 2016;388(10039):86-97.')).toBe('Lancet');
   });
 
+  // CONSTRUCTED (the first two and the erratum are the consult's own probes, 2026-12-22).
+  it.each([
+    ['Smith J. Does sleep improve recall? A Replication. Nature. 2020;584:321-329.', 'Nature'],
+    ['Smith J. The role of sleep in memory. Editorial. Nature. 2020;584:321-329.', 'Nature'],
+    ['Smith J. The role of sleep in memory. Conclusions. Nature. 2020;584:321-329.', 'Nature'],
+    ['Smith J. The role of sleep in old age. Evidence From Japan. Science. 2020;584:321-329.', 'Science'],
+    ['Smith J. The role of sleep. Nature. 2020;584:321-329. Erratum in: Science. 2021;370:10-11.', 'Nature'],
+  ])('CONSTRUCTED: a short last sentence of the title, or an erratum\'s journal, is not the name: %s', async (text, want) => {
+    expect(await journal(text)).toBe(want);
+  });
+
   it('a book, a chapter and a proceedings paper name no journal', async () => {
     // Real works; the citation strings are CONSTRUCTED in MLA, IEEE and APA form.
     expect(await journal('Gleick, James. Chaos: Making a New Science. Penguin, 1987.')).toBeUndefined();

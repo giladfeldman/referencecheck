@@ -6,7 +6,7 @@
  * Gate: no class may have more errors than journal-baseline.json (measured on the 0.12.0
  * candidate). The journal name is gated on two counts, wrong and wrong-or-missing, neither of
  * which may rise: a name no longer guessed wrongly and left out instead is an improvement, and
- * a right name lost still fails (cross-model consult, 2026-12-22; the owner approved the change of
+ * a right name lost fails unless another row of its class improved (cross-model consult, 2026-12-22; the owner approved the change of
  * gate). A record-bound reading (the record attached, or another work's record
  * attached) must be exact: its ISSN, its publisher, nothing taken from the other record. The
  * text-only classes (text-issn, page-range) hold names read from text alone.

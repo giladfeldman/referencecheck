@@ -41,6 +41,9 @@ const RECORDS = [
   work('10.1016/j.lfs.2019.116691', 'Retraction notice to “Resveratrol induces apoptosis involving mitochondrial pathways in mouse skin tumorigenesis” [Life Sci. 82/7–8 (2008) 348–358]', [2019]),
   work('10.3389/fgene.2024.1360528', 'Corrigendum: Cytokinins: a genetic target for increasing yield potential in the CRISPR era', [2024], [by('10.3389/fgene.2026.1875921', 'retraction', 'publisher', [2026, 1, 1])]),
   work('10.3389/fgene.2026.1875921', 'Retraction: Corrigendum: Cytokinins: a genetic target for increasing yield potential in the CRISPR era', [2026]),
+  // CONSTRUCTED: a retraction notice with an article's title, known by its update-to alone.
+  { ...work('10.1016/j.constructed.2021.01.001', 'Statement from the editors', [2021], [by('10.1016/j.toxrep.2026.102211', 'retraction', 'publisher', [2026, 6, 1])]),
+    'update-to': [{ DOI: '10.1016/j.lfs.2007.11.006', type: 'retraction' }] },
   work('10.1016/j.crohns.2014.01.010', 'Adalimumab versus infliximab for the treatment of moderate to severe ulcerative colitis in adult patients naïve to anti-TNF therapy: An indirect treatment comparison meta-analysis', [2014], [by('10.1093/ecco-jcc/jjab227', 'expression_of_concern', 'retraction-watch', [2022, 1, 24])]),
   work('10.1093/ecco-jcc/jjab227', 'Withdrawn: Expression of Concern', [2022]),
 ];
@@ -85,6 +88,9 @@ describe('a withdrawn correction is no retraction of the article', () => {
     const r = await check('10.3389/fgene.2024.1360528');
     expect(r.verdict).toBe('flagged');
     expect(r.withdrawnCorrections).toBeUndefined();
+  });
+  it('CONSTRUCTED: a notice known by its update-to alone keeps its own deposited status', async () => {
+    expect((await check('10.1016/j.constructed.2021.01.001')).verdict).toBe('flagged');
   });
   it('a notice that cannot be read leaves the deposit as it stands, and says so', async () => {
     down = ['10.1016/j.toxrep.2026.102211'];

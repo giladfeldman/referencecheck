@@ -300,6 +300,27 @@ describe('decision 2: a replacement DOI that only discovery finds is taken only 
     expect(r.replacement.replacementDOI).toBeUndefined();
   });
 
+  // Cross-model consult, 2026-12-22. CONSTRUCTED on the real records above.
+  it('constructed: a withdrawn correction confirms no replacement', async () => {
+    const W = '10.1016/s0140-6736(17)88888-8';
+    serve({
+      ...lancet({ by: [RW(NOTICE, [2017, 11, 16], '1'), { ...RW(W, [2018, 1, 1], '2'), source: 'publisher' }] }),
+      [W]: { DOI: W, title: ['WITHDRAWN: Corrigendum to “Misoprostol drug to be withdrawn from French market”'], 'update-to': [RW(LANCET, [2018, 1, 1], '2')] },
+    });
+    pubmed(lancetPubmed(`<RefSource>Lancet. 2018. doi: ${W}.</RefSource><PMID Version="1">29159999</PMID>`));
+    const r = await mod.checkRetraction(LANCET);
+    expect(r.withdrawnCorrections).toHaveLength(1);
+    expect(r.replacement.status).toBe('replaced');
+    expect(r.replacement.replacementDOI).toBeUndefined();
+  });
+  it('constructed: a notice may retract several works, so a note DOI with no title match is not taken through the notice', async () => {
+    serve({ ...lancet(), search: [], ['labs:' + LANCET]: labsRR(LANCET, NOTICE, `see https://doi.org/${NEW}`) });
+    pubmed(lancetPubmed(byDoi));
+    const r = await mod.checkRetraction(LANCET);
+    expect(r.replacement.status).toBe('replaced');
+    expect(r.replacement.replacementDOI).toBeUndefined();
+  });
+
   it('control, constructed (real seed, PubMed without the UpdateOf link): the same-title candidate alone is not taken', async () => {
     serve(seed);
     pubmed({ esearch: ['41670044', '22491715'], efetch: articleSet(article('41670044', '10.1093/carcin/bgaf066', ''), article('22491715', SEED, '')) });
