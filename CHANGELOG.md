@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.13.0 — 2026-12-22
+
+A retraction the sources disagree about has its own verdict.
+
+### What a consumer must do
+- Handle the new verdict `disputed` wherever `verdict` is read, as "sources disagree": neither clean nor retracted.
+  `isRetracted` is `false` on it, so a consumer that reads only `isRetracted` still shows the article as not retracted.
+- A TypeScript caller: `sourcesChecked` and `sourcesUnavailable[].source` may now be `pubmed` (type `RetractionAnswerSource`).
+
+### Retractions
+- **`disputed`** (d-968010): when a withdrawn correction is the only retraction entry Crossref lists for an article
+  (0.12.0 reports such an article as not retracted), PubMed is now asked about the article. If PubMed marks it
+  retracted, the verdict is `disputed` instead of `clean`. Real case: 10.1016/j.jhazmat.2023.133313, marked in PubMed
+  (PMID 38147745) through the withdrawn corrigendum itself. Of the 46 such articles found: 1 disputed, 23 not marked,
+  22 not in PubMed.
+- New `pubmedCheck` says what PubMed answered. If it gives no answer, the result is `could_not_check`, not `clean`.
+- Cost: two PubMed requests for such an article, none for any other.
+
 ## 0.12.0 — 2026-12-22
 
 Retraction false alarms, journal names, and results that say what they checked. An article whose only

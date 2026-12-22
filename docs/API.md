@@ -571,11 +571,11 @@ interface CitingPaperInput {
 }
 
 interface RetractionInfo {
-  verdict: RetractionVerdict;      // 'clean' | 'flagged' | 'could_not_check' -- switch on this
+  verdict: RetractionVerdict;      // 'clean' | 'flagged' | 'could_not_check' | 'disputed' (0.13.0) -- switch on this
   isRetracted: boolean;            // pulled from the literature (any RetractionUpdateType)
   retractionType?: RetractionUpdateType;
   checked: boolean;                // every consulted source answered, and at least one did
-  sourcesChecked: RetractionSourceName[];
+  sourcesChecked: RetractionAnswerSource[];   // 'crossref' | 'openretractions' | 'pubmed' (0.13.0)
   sourcesUnavailable: RetractionSourceUnavailable[];
   retractionDate?: string;         // YYYY[-MM[-DD]], zero-padded (before 0.4.0: "2019-10-8"); an unreadable source date as given
   retractionReason?: string;       // the notice label, or the type in words
@@ -586,6 +586,15 @@ interface RetractionInfo {
   replacement?: RetractionReplacementInfo;  // every flagged result; absent otherwise
   withdrawnCorrections?: WithdrawnCorrection[];  // notices that only say a correction of this work was withdrawn (0.12.0)
   noticesNotRead?: string[];       // notices whose own record could not be read, and why (0.12.0)
+  pubmedCheck?: PubmedRetractionCheck;  // what PubMed says, asked only when a withdrawn correction is all Crossref lists (0.13.0)
+}
+
+interface PubmedRetractionCheck {
+  status: 'marked_retracted' | 'not_marked' | 'no_record' | 'could_not_check';
+  pmid?: string;
+  noticeDOI?: string;   // the notice PubMed names; often the withdrawn correction itself
+  noticePMID?: string;
+  detail?: string;      // why PubMed gave no answer
 }
 
 interface WithdrawnCorrection { noticeDOI: string; title: string; depositedAs: RetractionUpdateType; sources: string[] }
@@ -616,13 +625,14 @@ interface CitingPublicationDate {           // from resolveCitingPublicationDate
 }
 
 interface RetractionSourceUnavailable {
-  source: RetractionSourceName;
+  source: RetractionAnswerSource;
   reason: RetractionUnavailableReason;
   detail?: string;
 }
 ```
 
-- `RetractionSourceName`: `crossref`, `openretractions`.
+- `RetractionSourceName`: `crossref`, `openretractions` (what a caller may ask for).
+  `RetractionAnswerSource` (0.13.0): those, and `pubmed`, which is asked only about a possible dispute.
 - `RetractionUpdateType`: `retraction`, `partial_retraction`, `removal`, `withdrawal`. When
   several are deposited the most severe is reported, and among entries of that type the
   earliest usable date. A notice date that is one of the work's own publication dates
@@ -663,7 +673,9 @@ interface RetractionSourceUnavailable {
   clean).
 - `RetractionVerdict`: `flagged` (any source flags it), `clean` (every source asked answered and
   none flags it), `could_not_check` (no flag, and a source did not answer, none was asked, or the
-  DOI is not DOI-shaped). Derived from `isRetracted` and `checked`, so it never disagrees with them.
+  DOI is not DOI-shaped), `disputed` (0.13.0: every retraction entry Crossref lists only withdraws a
+  correction of the work, and PubMed marks the work retracted; `isRetracted` stays `false`). Derived
+  from `isRetracted`, `checked` and `pubmedCheck`, so it never disagrees with them.
 - `RetractionTiming`: `before_citing` (already retracted when the citing paper was published),
   `after_citing` (retracted after the citing paper was published), `unknown`. Publication order
   only: it does not say what the citing authors knew.
@@ -768,6 +780,18 @@ flags the work, and its date and link are then that notice's. A work that is its
 read is listed in `noticesNotRead` and its entry stands. Of the 46 articles this clears (all that
 Crossref holds, 2026-12-22), PubMed holds 23: 22 are not marked retracted, and one is marked through
 that same withdrawn correction (10.1016/j.jhazmat.2023.133313).
+
+**When PubMed disagrees, the verdict is `disputed` (0.13.0).** For a work cleared this way, PubMed is
+asked about it (two requests: one esearch, one efetch; no other work costs any). `pubmedCheck.status`:
+`marked_retracted` when PubMed's record of the work has the type "Retracted Publication" or a
+retraction link (verdict `disputed`, `isRetracted: false`, no `timing` or `replacement`); `not_marked`;
+`no_record` (PubMed does not hold the work, which says nothing); `could_not_check` (no answer: `pubmed`
+is in `sourcesUnavailable`, `checked` is `false`, and the verdict is `could_not_check`). Say "sources
+disagree" for `disputed`, not "retracted", and show the notice's title from `withdrawnCorrections`.
+Measured on the same 46 articles (2026-12-22): 1 disputed, 23 not marked, 22 without a PubMed record.
+Not looked for: a work PubMed marks retracted for which Crossref lists nothing at all, since that would
+cost a PubMed request for every reference; it reads `clean`. A Retraction Watch entry naming the same
+withdrawn correction is not a dispute: it shows in `withdrawnCorrections[].sources`.
 
 Detection reads Crossref `updated-by`; `update-to` (which a retraction *notice* carries,
 pointing at the paper it retracts) is deliberately not read as a retraction of the queried DOI.

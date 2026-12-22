@@ -149,17 +149,20 @@ export type RetractionUnavailableReason =
   | 'invalid_doi';
 
 /**
- * The three answers a retraction check can give, as one field.
+ * The answers a retraction check can give, as one field.
  *
  * - `flagged` — a source reports the work retracted, withdrawn or removed.
  * - `clean` — every source asked actually answered, and none flags it.
  * - `could_not_check` — no flag, and at least one source did not answer (or none
  *   was asked, or the DOI was not DOI-shaped). This is NOT a clean.
+ * - `disputed` (0.13.0) — the sources disagree: every retraction entry Crossref lists only
+ *   withdraws a correction of the work, and PubMed marks the work itself retracted. Neither a
+ *   clean nor a confirmed retraction; see `withdrawnCorrections` and `pubmedCheck`.
  *
- * Derived from `isRetracted` and `checked`, never computed separately, so the
- * three can never disagree with the fields they summarise.
+ * Derived from `isRetracted`, `checked` and `pubmedCheck`, never computed separately, so it
+ * can never disagree with the fields it summarises.
  */
-export type RetractionVerdict = 'clean' | 'flagged' | 'could_not_check';
+export type RetractionVerdict = 'clean' | 'flagged' | 'could_not_check' | 'disputed';
 
 /**
  * When the retraction happened relative to the CITING paper's publication.
@@ -340,8 +343,11 @@ const UPDATE_TYPE_WORDING: Record<RetractionUpdateType, string> = {
   withdrawal: 'Withdrawn',
 };
 
+/** A source that can answer: the ones a caller may ask for, and PubMed, asked only about a possible dispute (0.13.0). */
+export type RetractionAnswerSource = RetractionSourceName | 'pubmed';
+
 export interface RetractionSourceUnavailable {
-  source: RetractionSourceName;
+  source: RetractionAnswerSource;
   reason: RetractionUnavailableReason;
   detail?: string;
 }
@@ -404,11 +410,11 @@ export interface RetractionInfo {
    * Sources that answered — the only basis for a "not retracted" claim, and the
    * record of which source actually produced this result.
    */
-  sourcesChecked: RetractionSourceName[];
+  sourcesChecked: RetractionAnswerSource[];
   /** Every source that could not be reached, and why. Empty when all answered. */
   sourcesUnavailable: RetractionSourceUnavailable[];
   /**
-   * `clean`, `flagged` or `could_not_check` — the one field a renderer should
+   * `clean`, `flagged`, `could_not_check` or `disputed` — the one field a renderer should
    * switch on. See {@link RetractionVerdict}.
    */
   verdict: RetractionVerdict;
@@ -437,6 +443,27 @@ export interface RetractionInfo {
    * is then taken as it stands (`isRetracted: true`), unchecked. Absent when all were read.
    */
   noticesNotRead?: string[];
+  /**
+   * 0.13.0: what PubMed says of the work. Asked (two requests) only when `withdrawnCorrections` are
+   * the only retraction entries Crossref lists, so absent on every other result.
+   */
+  pubmedCheck?: PubmedRetractionCheck;
+}
+
+/** PubMed's own word on a work whose only Crossref entry is a withdrawn correction (0.13.0). */
+export interface PubmedRetractionCheck {
+  /**
+   * `marked_retracted`: the verdict is `disputed`. `not_marked`: PubMed holds the work, unmarked.
+   * `no_record`: PubMed does not hold it, which says nothing. `could_not_check`: PubMed did not
+   * answer, so `checked` is false.
+   */
+  status: 'marked_retracted' | 'not_marked' | 'no_record' | 'could_not_check';
+  pmid?: string;
+  /** The notice PubMed names for the retraction; often the withdrawn correction itself. */
+  noticeDOI?: string;
+  noticePMID?: string;
+  /** Why PubMed gave no answer. */
+  detail?: string;
 }
 
 /** A withdrawn correction deposited as a retraction of the corrected work (0.12.0). */
@@ -462,11 +489,12 @@ export interface WithdrawnCorrection {
  * a typo — and carries no information about retraction at all.
  */
 function classifyRequestFailure(
-  source: RetractionSourceName,
+  source: RetractionAnswerSource,
   error: any,
   doi?: string,
 ): RetractionSourceUnavailable | null {
   const status = error?.response?.status;
+  if (status === 404 && source === 'pubmed') return { source, reason: 'http_error', detail: '404' };
   if (status === 404) {
     // answered: not in this index -- but only when the 404 is the API's own JSON
     // answer; a parked or misrouted host's HTML 404 is no answer (v0.3.0 review 12).
@@ -818,9 +846,10 @@ function findTitleMarker(message: any): RetractionUpdateType | null {
 
 // ---------------------------------------------------------------- three verdicts
 
-/** The verdict, derived from the two fields it summarises and nothing else. */
-function verdictOf(isRetracted: boolean, checked: boolean): RetractionVerdict {
+/** The verdict, derived from the fields it summarises and nothing else. */
+function verdictOf(isRetracted: boolean, checked: boolean, pubmed?: PubmedRetractionCheck): RetractionVerdict {
   if (isRetracted) return 'flagged';
+  if (pubmed?.status === 'marked_retracted') return 'disputed';
   return checked ? 'clean' : 'could_not_check';
 }
 
@@ -1487,6 +1516,8 @@ function xmlText(s: string): string {
 interface PubmedRecord {
   pmid: string;
   doi: string;
+  /** PubMed's own publication type "Retracted Publication" (MeSH D016441; a notice has another). */
+  retracted: boolean;
   links: Array<{ type: string; pmid?: string; dois: string[] }>;
 }
 
@@ -1504,7 +1535,7 @@ function readPubmedArticles(xml: string): PubmedRecord[] {
       const dois = [...source.matchAll(/10\.\d{3,9}(?:\.\d+)*\/\S+/g)].map((m) => cleanDoiInput(m[0])).filter(Boolean);
       links.push({ type, pmid: /<PMID[^>]*>(\d+)<\/PMID>/.exec(body)?.[1], dois });
     }
-    if (pmid) out.push({ pmid, doi, links });
+    if (pmid) out.push({ pmid, doi, retracted: /<PublicationType UI="D016441"/.test(article), links });
   }
   return out;
 }
@@ -1516,6 +1547,78 @@ function pubmedFailure(step: string, error: any): string {
   if (fault) return `pubmed ${step}: internal_error ${fault}`;
   if (error?.code === 'ECONNABORTED' || /timeout/i.test(String(error?.message ?? ''))) return `pubmed ${step}: timeout`;
   return `pubmed ${step}: network ${error?.code ?? ''}`.trim();
+}
+
+/** The PubMed records of these DOIs: one esearch and, when it finds any, one efetch. */
+async function fetchPubmedRecords(
+  dois: string[],
+  creds?: MetadataCredentials
+): Promise<{ records: PubmedRecord[] } | { problem: string; error?: any }> {
+  const mail = encodeURIComponent(creds?.crossrefEmail || DEFAULT_POLITE_EMAIL);
+  const common = `tool=referencecheck&email=${mail}`;
+  let pmids: string[];
+  try {
+    const term = dois.map((d) => `"${d.replace(/"/g, '')}"[doi]`).join(' OR ');
+    const res = await axios.get(
+      `${PUBMED_EUTILS}/esearch.fcgi?db=pubmed&retmode=json&retmax=20&term=${encodeURIComponent(term)}&${common}`,
+      { timeout: 10000 }
+    );
+    const ids = res?.data?.esearchresult?.idlist;
+    if (res?.status !== 200 || !Array.isArray(ids) || !ids.every((x: unknown) => typeof x === 'string' && /^\d+$/.test(x))) {
+      return { problem: 'pubmed esearch: malformed_response' };
+    }
+    pmids = ids;
+  } catch (error: any) {
+    return { problem: pubmedFailure('esearch', error), error };
+  }
+  // An answer: PubMed holds none of them (not a failure).
+  if (pmids.length === 0) return { records: [] };
+  try {
+    const res = await axios.get(
+      `${PUBMED_EUTILS}/efetch.fcgi?db=pubmed&retmode=xml&id=${pmids.join(',')}&${common}`,
+      { timeout: 10000, responseType: 'text' }
+    );
+    const xml = res?.data;
+    if (res?.status !== 200 || typeof xml !== 'string' || !/<PubmedArticleSet[\s>]/.test(xml)) {
+      return { problem: 'pubmed efetch: malformed_response' };
+    }
+    return { records: readPubmedArticles(xml) };
+  } catch (error: any) {
+    return { problem: pubmedFailure('efetch', error), error };
+  }
+}
+
+const PUBMED_RETRACTED_IN = new Set(['RetractionIn', 'PartialRetractionIn', 'RetractedandRepublishedIn']);
+
+/**
+ * Does PubMed mark the work itself retracted? (0.13.0, owner decision 2026-12-22.) Asked when Crossref's
+ * only retraction entries withdraw a CORRECTION of the work. Real case: 10.1016/j.jhazmat.2023.133313,
+ * which PubMed (PMID 38147745) marks through that same withdrawn corrigendum.
+ */
+async function askPubmed(
+  doi: string,
+  creds?: MetadataCredentials
+): Promise<{ check: PubmedRetractionCheck; unavailable?: RetractionSourceUnavailable }> {
+  const answer = await fetchPubmedRecords([doi], creds);
+  if ('problem' in answer) {
+    const reason = answer.error ? classifyRequestFailure('pubmed', answer.error)?.reason ?? 'network' : 'malformed_response';
+    return { check: { status: 'could_not_check', detail: answer.problem }, unavailable: { source: 'pubmed', reason, detail: answer.problem } };
+  }
+  const own = answer.records.filter((r) => r.doi && sameDoiLoose(r.doi, doi));
+  if (own.length === 0) return { check: { status: 'no_record' } };
+  for (const r of own) {
+    const link = r.links.find((l) => PUBMED_RETRACTED_IN.has(l.type));
+    if (!r.retracted && !link) continue;
+    return {
+      check: {
+        status: 'marked_retracted',
+        pmid: r.pmid,
+        ...(link?.dois[0] ? { noticeDOI: link.dois[0] } : {}),
+        ...(link?.pmid ? { noticePMID: link.pmid } : {}),
+      },
+    };
+  }
+  return { check: { status: 'not_marked', pmid: own[0].pmid } };
 }
 
 /**
@@ -1572,40 +1675,11 @@ async function discoverReplacement(
   // 10.7326/annals-25-03959 carries RetractedandRepublishedIn 10.7326/ANNALS-26-02144 while
   // Labs is stale and the replacement's title differs; consult 2026-12-20).
   const terms = [ownDOI, ...candidates.flat()].filter(Boolean).slice(0, MAX_PUBMED_DOI_TERMS);
-  const mail = encodeURIComponent(options.creds?.crossrefEmail || DEFAULT_POLITE_EMAIL);
-  const common = `tool=referencecheck&email=${mail}`;
-  let pmids: string[];
-  try {
-    const term = terms.map((d) => `"${d.replace(/"/g, '')}"[doi]`).join(' OR ');
-    const res = await axios.get(
-      `${PUBMED_EUTILS}/esearch.fcgi?db=pubmed&retmode=json&retmax=20&term=${encodeURIComponent(term)}&${common}`,
-      { timeout: 10000 }
-    );
-    const ids = res?.data?.esearchresult?.idlist;
-    if (res?.status !== 200 || !Array.isArray(ids) || !ids.every((x: unknown) => typeof x === 'string' && /^\d+$/.test(x))) {
-      return { problems: [...problems, 'pubmed esearch: malformed_response'] };
-    }
-    pmids = ids;
-  } catch (error: any) {
-    return { problems: [...problems, pubmedFailure('esearch', error)] };
-  }
+  const answer = await fetchPubmedRecords(terms, options.creds);
+  if ('problem' in answer) return { problems: [...problems, answer.problem] };
   // An answer: PubMed holds none of them, so nothing is confirmed (not a failure).
-  if (pmids.length === 0) return { problems };
-
-  let records: PubmedRecord[];
-  try {
-    const res = await axios.get(
-      `${PUBMED_EUTILS}/efetch.fcgi?db=pubmed&retmode=xml&id=${pmids.join(',')}&${common}`,
-      { timeout: 10000, responseType: 'text' }
-    );
-    const xml = res?.data;
-    if (res?.status !== 200 || typeof xml !== 'string' || !/<PubmedArticleSet[\s>]/.test(xml)) {
-      return { problems: [...problems, 'pubmed efetch: malformed_response'] };
-    }
-    records = readPubmedArticles(xml);
-  } catch (error: any) {
-    return { problems: [...problems, pubmedFailure('efetch', error)] };
-  }
+  if (answer.records.length === 0) return { problems };
+  const { records } = answer;
 
   const originalRecord = records.find((r) => r.doi && sameDoiLoose(r.doi, ownDOI));
   // PubMed sometimes links the republished article to the retraction NOTICE, not to the article
@@ -1924,7 +1998,15 @@ async function checkWithResolver(
 ): Promise<RetractionInfo> {
   const notices: NoticeRecords = new Map();
   const { info, crossrefMessage } = await lookupRetraction(doi, options, notices);
-  const verdict = verdictOf(info.isRetracted, info.checked);
+  if (!info.isRetracted && info.withdrawnCorrections && info.originalPaperDOI) {
+    const { check, unavailable } = await askPubmed(info.originalPaperDOI, options.creds);
+    info.pubmedCheck = check;
+    if (unavailable) {
+      info.checked = false;
+      info.sourcesUnavailable = [...info.sourcesUnavailable, unavailable];
+    } else if (check.status !== 'no_record') info.sourcesChecked = [...info.sourcesChecked, 'pubmed'];
+  }
+  const verdict = verdictOf(info.isRetracted, info.checked, info.pubmedCheck);
   if (verdict !== 'flagged') return { ...info, verdict };
   return {
     ...info,
@@ -1972,7 +2054,7 @@ async function lookupRetraction(
   /** The DOI as given, for reporting: not known to be the DOI meant while `looked.unexpanded`. */
   const written = looked.unexpanded ? looked.written : looked.doi;
   const shortUnavailable = { reason: 'not_indexed' as const, detail: 'shortDOI not expanded' };
-  const sourcesChecked: RetractionSourceName[] = [];
+  const sourcesChecked: RetractionAnswerSource[] = [];
   const sourcesUnavailable: RetractionSourceUnavailable[] = [];
 
   // Nothing DOI-shaped to ask about. Every requested source is recorded as

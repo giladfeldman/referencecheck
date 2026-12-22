@@ -52,7 +52,11 @@ beforeEach(() => {
   down = [];
   crossrefGetMock.mockReset();
   axiosGetMock.mockReset();
-  axiosGetMock.mockResolvedValue({ status: 200, data: { hitCount: 0, resultList: { result: [] } } });
+  // PubMed (asked since 0.13.0 about these works) holds none of them; Europe PMC neither.
+  axiosGetMock.mockImplementation(async (url: string) => ({
+    status: 200,
+    data: url.includes('eutils') ? { esearchresult: { idlist: [] } } : { hitCount: 0, resultList: { result: [] } },
+  }));
   crossrefGetMock.mockImplementation(async (url: string) => {
     const doi = decodeURIComponent(url.split('/works/')[1].split('?')[0]);
     const record = RECORDS.find((r) => r.DOI === doi);

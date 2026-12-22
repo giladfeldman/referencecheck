@@ -67,14 +67,14 @@ tag:
 ```jsonc
 // package.json
 "dependencies": {
-  "referencecheck": "github:giladfeldman/referencecheck#v0.12.0"
+  "referencecheck": "github:giladfeldman/referencecheck#v0.13.0"
 }
 ```
 
 or from the command line:
 
 ```bash
-npm install github:giladfeldman/referencecheck#v0.12.0
+npm install github:giladfeldman/referencecheck#v0.13.0
 ```
 
 npm clones the repository and runs the `prepare` script, which compiles `dist/` and copies the
@@ -204,9 +204,11 @@ checks.
   ordinary reference" and covers `retraction`, `partial_retraction`, `removal` and
   `withdrawal`. **Read `retractionType` before using the word "retracted"** in anything a
   person reads: a withdrawn preprint is not a retracted paper. `isRetracted: false` is only a
-  clean answer when `checked` is `true`; `verdict` (`clean`, `flagged`, `could_not_check`)
-  says which in one field. An article whose only entry is a withdrawn *correction* of it
+  clean answer when `checked` is `true`; `verdict` (`clean`, `flagged`, `could_not_check`,
+  `disputed`) says which in one field. An article whose only entry is a withdrawn *correction* of it
   (`WITHDRAWN: Corrigendum to ...`) is not flagged; the notice is named in `withdrawnCorrections`.
+  When PubMed nevertheless marks that article retracted, the verdict is `disputed` (0.13.0): show it as
+  "sources disagree", neither clean nor retracted (`pubmedCheck` says what PubMed holds).
 - **Retraction timing:** pass `{ citing: { publishedDate } }` or `{ citing: { doi } }` and every
   flagged result carries `timing.timing`: `before_citing` (the work was already retracted when
   the citing paper was published), `after_citing` (retracted after the citing paper was
@@ -346,7 +348,7 @@ If you use referencecheck in research, please cite the software (see
 [CITATION.cff](./CITATION.cff)):
 
 > Feldman, G. (2026). *referencecheck: Reference-integrity checks for academic papers*
-> (Version 0.12.0) [Computer software]. https://github.com/giladfeldman/referencecheck
+> (Version 0.13.0) [Computer software]. https://github.com/giladfeldman/referencecheck
 
 Please also cite the data sources your results depend on (see [Method](#method)).
 
@@ -368,6 +370,6 @@ Versions released before 2026-11-06 were licensed under MIT and remain available
 
 **How to cite.** If you use this software in research, please cite it. GitHub's *Cite this repository* button (from [CITATION.cff](CITATION.cff)) gives APA and BibTeX. In APA style:
 
-> Feldman, G. (2026). *referencecheck: Reference-integrity checks for academic papers* (Version 0.12.0) [Computer software]. https://github.com/giladfeldman/referencecheck#readme
+> Feldman, G. (2026). *referencecheck: Reference-integrity checks for academic papers* (Version 0.13.0) [Computer software]. https://github.com/giladfeldman/referencecheck#readme
 
 <!-- license-citation:end -->
