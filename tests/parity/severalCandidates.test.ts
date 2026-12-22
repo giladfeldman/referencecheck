@@ -55,6 +55,15 @@ describe('several candidates pass', () => {
     expect(others(r)).toEqual([NOTICE.DOI]);
   });
 
+  it('control: the book a cited chapter is in passes too, and is not flagged', async () => {
+    // Real: 10.1037/0000198-002 and its book 10.1037/0000198-000 (a live search, 2026-12-22).
+    const ch = rec('10.1037/0000198-002', 'Liberation psychology: Origins and development.', 'Liberation psychology: Theory, method, practice, and social justice.', undefined, undefined, '17-40', [2020], [['Mark', 'Burton'], ['Raquel', 'Guzzo']], { type: 'book-chapter' });
+    const book = { ...rec('10.1037/0000198-000', 'Liberation psychology: Theory, method, practice, and social justice.', '', undefined, undefined, undefined, [2020], [], { type: 'edited-book' }), author: undefined };
+    const r = await find('Burton, M., & Guzzo, R. (2020). Liberation psychology: Origins and development. In L. Comas Díaz, & E. Torres Rivera (Eds.), Liberation psychology: Theory, method, practice, and social justice (pp. 17–34). American Psychological Association.', [ch, book]);
+    expect(r.result?.doi).toBe(ch.DOI);
+    expect(r.flags).toBeUndefined();
+  });
+
   it('control: one candidate passes: nothing is flagged', async () => {
     const r = await find('Schulz JB, Falkenburger BH. Neuronal pathology in Parkinson’s disease. Cell Tissue Res. 2004;318(1):135-147.', [NOTICE, SCHULZ]);
     expect(r.result?.doi).toBe(SCHULZ.DOI);

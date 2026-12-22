@@ -235,7 +235,7 @@ checks.
   cited first initial: a likely typo in the reference, a name the author also goes by, or a wrong record; with the candidate `doi` and `author`
   `{ surname, citedInitial, recordGiven }`; dropped when a later candidate is accepted), `ambiguous_author_list` (a comma-only author list
   such as `Smith, Jones, Brown, Lee` that cannot be read one way; the authors were not compared),
-  `other_candidate_fits` (another record fits as well as the DOI found, or is at the cited volume and
+  `other_candidate_fits` (another record with the same title fits as well as the DOI found, or is at the cited volume and
   page while the DOI found is not),
   and `published_version_of_cited_preprint` (the reference cites only a preprint and the DOI found
   is the published version; the DOI is kept and named in `doi`).

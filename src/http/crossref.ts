@@ -2107,8 +2107,8 @@ export interface DoiSearchOutcome {
  *   kept (the published version) and the author is told the two are different versions. `doi` is
  *   the DOI found.
  * - `other_candidate_fits` (0.12.0, d-0999e2): the DOI found may not be the only one, or the one
- *   meant. `doi` is another candidate: it passes the same checks and the cited volume and page do
- *   not decide, or it is at the cited volume and page and failed another check, while the DOI
+ *   meant. `doi` is another candidate: it has the same title, passes the same checks and the cited
+ *   volume and page do not decide, or it is at the cited volume and page and failed another check, while the DOI
  *   found is not there. One flag per such candidate.
  */
 export interface DoiSearchFlag {
@@ -2315,10 +2315,13 @@ async function findDOIFromSearchAPI(
       }
       // What the choice leaves open: others that fit as well, or, when the record taken is not at the
       // cited volume and page, a rejected one that is.
-      const others = (placed.length > 0 ? placed : passed).filter((p) => p !== chosen)
+      // A record with another title is not as good a fit: the book a cited chapter is in, or another
+      // chapter of it, passes too (8 of 9 such flags in 125 real searches, none of them the work cited).
+      const titleKey = (r: any) => foldForMatch(crossrefTitle(r)).replace(/[^\p{L}\p{N}]+/gu, '');
+      const others = (placed.length > 0 ? placed : passed).filter((p) => p !== chosen && titleKey(p.item) === titleKey(item))
         .map((p) => cleanDoiInput(p.item.DOI)).filter((d) => doiIdentityKey(d) !== doiIdentityKey(item.DOI));
       for (const d of others) {
-        addFlag(outcome, { code: 'other_candidate_fits', detail: `${d} passes the same author, year and title checks as ${cleanDoiInput(item.DOI)}, and the reference's volume and page do not decide between them.`, doi: d });
+        addFlag(outcome, { code: 'other_candidate_fits', detail: `${d} has the same title and passes the same author, year and title checks as ${cleanDoiInput(item.DOI)}, and the reference's volume and page do not decide between them.`, doi: d });
       }
       if (placed.length === 0) {
         for (const d of atCitedPlace) {
