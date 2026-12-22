@@ -1747,10 +1747,22 @@ const JOURNAL_DROPPED: ReadonlySet<string> = new Set(['the', 'of', 'and', 'for',
  *   (Fournier and Boroukhovskaia 2004, ref. 22: "Almeida LM, Perdew JP, Fiolhais C (2002) 66: 075115").
  */
 function locatorMatches(referenceText: string, record: any, authorNames: readonly string[]): boolean {
+  const at = locatorAt(referenceText, record);
+  if (at < 0) return false;
+  const names = new Set(authorNames.flatMap((n) => foldForMatch(n).split(' ')));
+  const own = withoutInvisibleInWord(referenceText.slice(0, at)).split(/[^\p{L}\p{M}'’-]+/u)
+    .filter((w) => /^\p{Ll}/u.test(w) && matchLength(w) >= 4)
+    .map((w) => foldForMatch(w))
+    .filter((w) => !TITLE_STOPWORDS.has(w) && !JOURNAL_DROPPED.has(w) && !names.has(w) && w !== 'et' && w !== 'al');
+  return own.length < 2;
+}
+
+/** Where the reference writes the record's volume and first page (and issue, when both give one) together, or -1. */
+function locatorAt(referenceText: string, record: any): number {
   const volume = typeof record?.volume === 'string' || typeof record?.volume === 'number' ? String(record.volume).trim() : '';
   const pageField = typeof record?.page === 'string' ? record.page : typeof record?.['article-number'] === 'string' ? record['article-number'] : '';
   const first = pageField.split(/[-–—,]/u)[0].trim();
-  if (!/^\d{1,4}$/u.test(volume) || !/^[A-Za-z]?\d{2,8}$/u.test(first)) return false;
+  if (!/^\d{1,4}$/u.test(volume) || !/^[A-Za-z]?\d{2,8}$/u.test(first)) return -1;
   const recordIssue = typeof record?.issue === 'string' || typeof record?.issue === 'number' ? String(record.issue).trim() : '';
   const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const page = String.raw`(?:pp?\.?\s*)?0*${esc(first)}(?![\p{L}\p{N}])`;
@@ -1774,13 +1786,7 @@ function locatorMatches(referenceText: string, record: any, authorNames: readonl
     const q = at < 0 ? issuePage.exec(referenceText) : null;
     if (q) at = q.index;
   }
-  if (at < 0) return false;
-  const names = new Set(authorNames.flatMap((n) => foldForMatch(n).split(' ')));
-  const own = withoutInvisibleInWord(referenceText.slice(0, at)).split(/[^\p{L}\p{M}'’-]+/u)
-    .filter((w) => /^\p{Ll}/u.test(w) && matchLength(w) >= 4)
-    .map((w) => foldForMatch(w))
-    .filter((w) => !TITLE_STOPWORDS.has(w) && !JOURNAL_DROPPED.has(w) && !names.has(w) && w !== 'et' && w !== 'al');
-  return own.length < 2;
+  return at;
 }
 
 /**
@@ -2100,9 +2106,13 @@ export interface DoiSearchOutcome {
  *   other venue, and the DOI found is a journal article, chapter or proceedings paper: the DOI is
  *   kept (the published version) and the author is told the two are different versions. `doi` is
  *   the DOI found.
+ * - `other_candidate_fits` (0.12.0, d-0999e2): the DOI found may not be the only one, or the one
+ *   meant. `doi` is another candidate: it passes the same checks and the cited volume and page do
+ *   not decide, or it is at the cited volume and page and failed another check, while the DOI
+ *   found is not there. One flag per such candidate.
  */
 export interface DoiSearchFlag {
-  code: 'author_initial_conflict' | 'ambiguous_author_list' | 'published_version_of_cited_preprint';
+  code: 'author_initial_conflict' | 'ambiguous_author_list' | 'published_version_of_cited_preprint' | 'other_candidate_fits';
   /** A sentence for a report. */
   detail: string;
   /** The candidate DOI the flag is about (author_initial_conflict). */
@@ -2231,7 +2241,12 @@ async function findDOIFromSearchAPI(
     // DOI (`10.<digits>/<suffix>`; deliberately looser than DOI_SHAPE, which also checks the
     // prefix length) cannot be a match and is counted (review round 2: before, one with no
     // DOI could be accepted, and `found` came back with no DOI).
+    // Every candidate is checked before one is taken (0.12.0, d-0999e2): a preprint and its article, a
+    // retraction notice repeating the article's title, or the two parts of one paper all pass the
+    // author, year and title checks, and the first in Crossref's order was returned.
     let unreadable = 0;
+    const passed: Array<{ item: any; validation: MatchValidation; unreadableBefore: number }> = [];
+    const atCitedPlace: string[] = [];
     for (const item of items) {
       // Under the score threshold a candidate could never be accepted, readable or not: it is
       // below threshold, not unreadable (round 4: a nameless score-49 row made the search fail).
@@ -2252,6 +2267,7 @@ async function findDOIFromSearchAPI(
       if (!matchValidation.isValid) {
         log.debug(`DOI ${item.DOI} rejected (score: ${item.score}): ${matchValidation.reason}`);
         outcome.rejected.push({ doi: cleanDoiInput(item.DOI), stage: 'search', reason: matchValidation.reason ?? 'mismatch', ...checksOf(matchValidation) });
+        if (locatorAt(referenceText, item) >= 0) atCitedPlace.push(cleanDoiInput(item.DOI));
         for (const c of matchValidation.initialOnly ?? []) {
           addFlag(outcome, {
             code: 'author_initial_conflict',
@@ -2263,7 +2279,16 @@ async function findDOIFromSearchAPI(
         continue;
       }
 
-      // Found a valid match! An unreadable candidate met on the way is still recorded (round 3).
+      passed.push({ item, validation: matchValidation, unreadableBefore: unreadable });
+    }
+
+    if (passed.length > 0) {
+      // The one at the volume and page the reference cites; else the first, in Crossref's order.
+      const placed = passed.filter((p) => locatorAt(referenceText, p.item) >= 0);
+      const chosen = placed[0] ?? passed[0];
+      const { item, validation: matchValidation } = chosen;
+      // An unreadable candidate ranked above the one taken is still recorded (round 3).
+      const unreadable = chosen.unreadableBefore;
       if (unreadable > 0) outcome.errors.push(`search: ${unreadable} unreadable candidate(s) (no readable DOI or score)`);
       log.debug(`DOI ${item.DOI} accepted (score: ${item.score})`);
       outcome.result = { ...toCrossrefResult(item, item.score), ...checksOf(matchValidation) };
@@ -2287,6 +2312,18 @@ async function findDOIFromSearchAPI(
           detail: `The reference cites a preprint ("${cited}"); ${cleanDoiInput(item.DOI)} is the ${String(item.type ?? 'published').replace(/-/g, ' ')} version: a different version of the work.`,
           doi: cleanDoiInput(item.DOI),
         });
+      }
+      // What the choice leaves open: others that fit as well, or, when the record taken is not at the
+      // cited volume and page, a rejected one that is.
+      const others = (placed.length > 0 ? placed : passed).filter((p) => p !== chosen)
+        .map((p) => cleanDoiInput(p.item.DOI)).filter((d) => doiIdentityKey(d) !== doiIdentityKey(item.DOI));
+      for (const d of others) {
+        addFlag(outcome, { code: 'other_candidate_fits', detail: `${d} passes the same author, year and title checks as ${cleanDoiInput(item.DOI)}, and the reference's volume and page do not decide between them.`, doi: d });
+      }
+      if (placed.length === 0) {
+        for (const d of atCitedPlace) {
+          addFlag(outcome, { code: 'other_candidate_fits', detail: `${d} is at the volume and page the reference cites, but failed another check; ${cleanDoiInput(item.DOI)} passed the checks and is not at that volume and page.`, doi: d });
+        }
       }
       return;
     }

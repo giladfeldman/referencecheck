@@ -116,7 +116,7 @@ describe('a 206 is could-not-check, never the answer (d-e1d716)', () => {
   });
   it('control: the same answers at 200 are read', async () => {
     route([['api.unpaywall.org', () => ok({ doi: DOI, is_oa: false })]]);
-    expect(await lib.checkReferenceForOpenAccessDetailed(ref())).toEqual({ issues: [], complete: true });
+    expect(await lib.checkReferenceForOpenAccessDetailed(ref())).toEqual({ issues: [], complete: true, doiRead: { doi: DOI, field: 'doi', written: DOI } });
   });
 });
 

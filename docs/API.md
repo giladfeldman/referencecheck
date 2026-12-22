@@ -374,7 +374,7 @@ interface CitedPreprintNotFlagged {
 }
 
 interface DoiSearchFlag {
-  code: 'author_initial_conflict' | 'ambiguous_author_list' | 'published_version_of_cited_preprint';
+  code: 'author_initial_conflict' | 'ambiguous_author_list' | 'published_version_of_cited_preprint' | 'other_candidate_fits';
   detail: string;                     // a sentence for a report
   doi?: string;                       // author_initial_conflict: the candidate rejected
   author?: { surname: string; citedInitial: string; recordGiven: string }; // author_initial_conflict
@@ -405,7 +405,11 @@ authors agree with the reference (the rejection stays). `ambiguous_author_list`:
 of three or more single words with no initials, so the authors were not compared and
 title and year decided; set even when the search finds no candidate, but not when the record
 found opens the reference with its title (a title-first reference whose title is a comma list:
-`News, Notes, and Queries.`, 10.1017/S0025727300064759). `published_version_of_cited_preprint`
+`News, Notes, and Queries.`, 10.1017/S0025727300064759). `other_candidate_fits` (0.12.0): every candidate is now checked before
+one is taken; when several pass, the one at the volume and page the reference cites is taken, else
+Crossref's first, and `doi` names each other candidate that fits as well, or a rejected one that is
+at the cited volume and page when the DOI found is not (a retraction notice repeating the article's
+title, 10.1007/s00441-005-1081-0). Show it as "may be another work". `published_version_of_cited_preprint`
 (0.11.0): the reference cites a preprint (`arXiv preprint`, `Preprint at arXiv`, a `…rXiv` server,
 `SSRN`, `Research Square`, `Authorea`, `Qeios`) and names no other venue, and the DOI found is a
 journal article, chapter or proceedings paper: the DOI is kept (it is the published version) and
