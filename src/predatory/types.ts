@@ -66,7 +66,31 @@ export interface HeuristicsResult {
   details: string[];
 }
 
+/** Where the venue returned came from (0.12.0): the DOI's Crossref record, its OpenAlex record, or the reference text alone. */
+export type VenueSource = 'crossref' | 'openalex' | 'text';
+
+/** A source that names another venue than the one returned (0.12.0). */
+export interface VenueConflict {
+  source: VenueSource;
+  /**
+   * `no_issn_in_common`: both list ISSNs and share none (it can be one journal's print and online
+   * editions, deposited apart). `another_name`: the names differ and no ISSN settles it; for `text`
+   * it can be the same journal written short ("J Exp Psychol Gen").
+   */
+  reason: 'no_issn_in_common' | 'another_name';
+  journal?: string;
+  issns: string[];
+}
+
 export interface JournalMetadata {
+  /**
+   * The source of the venue returned (0.12.0): every field below describes that source's journal.
+   * `text` means the journal was read from the reference alone, no record confirmed it. Absent when
+   * nothing named a journal or ISSN.
+   */
+  venueSource?: VenueSource;
+  /** The sources that name another venue, with what they name (0.12.0). Present only when one does. */
+  venueConflicts?: VenueConflict[];
   /** The DOI fields written before the one checked and not read as its DOI (0.12.0, d-d13463; `skippedDoiFields`). */
   doiSkipped?: SkippedDoiField[];
   journal?: string;

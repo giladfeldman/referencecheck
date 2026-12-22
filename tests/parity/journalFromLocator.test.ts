@@ -26,6 +26,21 @@ describe('the journal before the volume and page', () => {
     expect(await journal(text)).toBe(want);
   });
 
+  // Found on 4,953 more real references: a name written in dotted abbreviations kept only its last
+  // words ("Environ" for "Atmos. Environ"). 156 names became right, 4 worse. A section
+  // letter before the volume ("Phys. Rev. D 10") is read as part of the volume, as before.
+  it.each([
+    ['Rathore, A. et al. Atmos. Environ 309 (2023) 119959', 'Atmos. Environ'],
+    ['Kumar, R. et al. npj Clim. Atmos. Sci. 6, 164 (2023)', 'npj Clim. Atmos. Sci'],
+    ['Pesnell, W.D., Thompson, B.J., Chamberlin, P.C.: 2012, The Solar Dynamics Observatory (SDO). Sol. Phys. 275, 3. DOI. ADS.', 'Sol. Phys'],
+    ['Kanishke, G., Taeyoung, L. & Murray, S. Quadrotor state estimation with imu and delayed real-time kinematic gps. IEEE Trans. Aerosp. Electron. Syst. 57, 2661–2673. (2021).', 'IEEE Trans. Aerosp. Electron. Syst'],
+    ['Foot, R., Lew, H., He, X. G. & Joshi, G. C. Seesaw neutrino masses induced by a triplet of leptons. Z. Phys. C 44, 441 (1989).', 'Z. Phys'],
+    ['Pati, J. C. & Salam, A. Lepton number as the fourth color. Phys. Rev. D 10, 275–289 (1974) (Erratum: Phys. Rev. D 11, 703–703 (1975)).', 'Phys. Rev'],
+    ['Chen, Z. Phys. Rev. Phys. Educ. Res. 18, 010126 (2022).', 'Phys. Rev. Phys. Educ. Res'],
+  ])('a dotted abbreviated name is read whole: %s', async (text, want) => {
+    expect(await journal(text)).toBe(want);
+  });
+
   it('a one-word title is not joined to the journal', async () => {
     expect(await journal('Owen MJ, Sawa A, Mortensen PB. Schizophrenia. Lancet. 2016;388(10039):86-97.')).toBe('Lancet');
   });

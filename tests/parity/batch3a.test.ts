@@ -954,7 +954,7 @@ describe('name search and publisher spellings (consult v0.7.0 round 7)', () => {
   it('a Crossref name with no ISSN gets no ISSN from the name search (Journal of Risk Research)', async () => {
     sources({ display_name: 'Journal of Risk Research', issn_l: '1366-9877', host_organization_name: 'Taylor & Francis' });
     const m = await lib.extractJournalMetadata({ id: 'r', raw_text: 'Smith, J. (2020). A work.', doi_crossref_data: { 'container-title': ['Journal of Risk Research'], publisher: 'Informa UK Limited' } });
-    expect(m).toEqual({ journal: 'Journal of Risk Research', publisher: 'Informa UK Limited' });
+    expect(m).toEqual({ venueSource: 'crossref', journal: 'Journal of Risk Research', publisher: 'Informa UK Limited' });
   });
   it('a text name and publisher with no ISSN get no ISSN from the name search', async () => {
     sources({ display_name: 'Alpha Review', issn_l: '1932-6203', host_organization_name: 'Wiley-Blackwell' });
@@ -999,7 +999,7 @@ describe('venue evidence passed over is named (v0.7.0 release review)', () => {
   it('a name-search hit listing the held ISSN gives the publisher, whatever its name', async () => {
     sources({ display_name: 'Alpha Reviews (Online)', issn_l: '1932-6203', host_organization_name: 'Beta Press' });
     const m = await lib.extractJournalMetadata({ id: 'r', raw_text: 'Smith, J. (2020). A work. Alpha Review. ISSN 1932-6203.', parsed_data: { source: 'Alpha Review' } });
-    expect(m).toEqual({ journal: 'Alpha Review', issn: '1932-6203', publisher: 'Beta Press' });
+    expect(m).toEqual({ venueSource: 'text', journal: 'Alpha Review', issn: '1932-6203', publisher: 'Beta Press' });
   });
   it('a text publisher already held: the name search is not asked', async () => {
     sources({ display_name: 'Alpha Review', issn_l: '1932-6203', host_organization_name: 'Beta Press' });
@@ -1034,7 +1034,7 @@ describe('a leading The, same-name ties and real location lists (consult v0.7.0 
   it('a citation with only a journal name gets no ISSN from the name search (Behrman 2004, owner decision 2026-12-11)', async () => {
     sources({ display_name: 'The Review of Economics and Statistics', issn_l: '0034-6535', host_organization_name: 'The MIT Press' });
     const m = await lib.extractJournalMetadata({ id: 'behrman', raw_text: 'Behrman, J. R., & Rosenzweig, M. R. (2004). The Returns to Birthweight. Review of Economics and Statistics, 86(2), 586-601.', parsed_data: { source: 'Review of Economics and Statistics' } });
-    expect(m).toEqual({ journal: 'Review of Economics and Statistics' });
+    expect(m).toEqual({ venueSource: 'text', journal: 'Review of Economics and Statistics' });
     expect(axiosGetMock.mock.calls.some((c: any[]) => String(c[0]).includes('/sources'))).toBe(false);
   });
   it('two journals of the same name with no ISSN in common give no hit by name alone (Annals of Internal Medicine, round 10)', async () => {
@@ -1046,12 +1046,12 @@ describe('a leading The, same-name ties and real location lists (consult v0.7.0 
     sources({ display_name: 'The Annals of Internal Medicine', issn_l: '3064-6650', host_organization_name: 'Directive Publications' },
       { display_name: 'Annals of Internal Medicine', issn_l: '0003-4819', host_organization_name: 'American College of Physicians' });
     const m = await lib.extractJournalMetadata({ id: 'berkman', raw_text: 'Berkman, N. D., et al. (2011). Low health literacy and health outcomes. Annals of Internal Medicine, 155(2), 97-107. ISSN 0003-4819.', parsed_data: { source: 'Annals of Internal Medicine' } });
-    expect(m).toEqual({ journal: 'Annals of Internal Medicine', issn: '0003-4819', publisher: 'American College of Physicians' });
+    expect(m).toEqual({ venueSource: 'text', journal: 'Annals of Internal Medicine', issn: '0003-4819', publisher: 'American College of Physicians' });
   });
   it('a look-alike alone in the results gives nothing to a name-only citation (round 11)', async () => {
     sources({ display_name: 'The Annals of Internal Medicine', issn_l: '3064-6650', host_organization_name: 'Directive Publications' });
     const m = await lib.extractJournalMetadata({ id: 'berkman', raw_text: 'Berkman, N. D., et al. (2011). Low health literacy and health outcomes. Annals of Internal Medicine, 155(2), 97-107.', parsed_data: { source: 'Annals of Internal Medicine' } });
-    expect(m).toEqual({ journal: 'Annals of Internal Medicine' });
+    expect(m).toEqual({ venueSource: 'text', journal: 'Annals of Internal Medicine' });
   });
   it('control: two records of one journal sharing an ISSN are one hit, and a record with an ISSN beats a stub', async () => {
     sources({ display_name: 'Annals of Internal Medicine' }, { display_name: 'Annals of Internal Medicine', issn_l: '0003-4819' }, { display_name: 'Annals of internal medicine', issn: ['0003-4819'] });

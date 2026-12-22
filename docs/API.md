@@ -1044,6 +1044,11 @@ also on Beall's List. Heuristics flagging → lowers a legitimate verdict's conf
 least 0.6), raises a predatory one (at most 0.95), or on their own give `predatory` with the
 heuristic confidence. Otherwise `unknown`.
 
+The confidence numbers are fixed ranks for the kind of evidence, not measured probabilities: no
+set of journals with an agreed verdict exists to calibrate them against. A verdict is about the one
+venue `extractJournalMetadata` returns. When its `venueSource` is `text`, or `venueConflicts` is
+present, the venue itself is unsure: say so, or give no verdict.
+
 `checkHeuristics` sensitivity: `high` flags on any indicator; `medium` (default) on 2+ or
 `guaranteed_acceptance`; `low` on 3+ or `guaranteed_acceptance`. Confidence is
 `0.25 × indicators` (at most 1), scaled down when not flagged.
@@ -1064,7 +1069,18 @@ interface BeallsList {
   knownLegitimatePublishers: string[];
 }
 
+type VenueSource = 'crossref' | 'openalex' | 'text';
+
+interface VenueConflict {          // a source that names another venue than the one returned (0.12.0)
+  source: VenueSource;
+  reason: 'no_issn_in_common' | 'another_name';   // no_issn_in_common can be one journal's print and online editions deposited apart
+  journal?: string;                // what that source names
+  issns: string[];
+}
+
 interface JournalMetadata {
+  venueSource?: VenueSource;       // whose journal every field below describes; 'text' = read from the reference alone, no record confirmed it (0.12.0)
+  venueConflicts?: VenueConflict[]; // the sources that name another venue; a short form of the same name ("J Exp Psychol Gen") is not one (0.12.0)
   journal?: string; issn?: string; issnRejected?: string[]; publisher?: string;
   issnTextRejected?: string[];     // ISSN-shaped text not taken as its ISSN: an unlabelled number, a failing check digit, a labelled ISSN not among the ISSNs retained for this extraction (a print-only record does not list the online edition)
   venuePassedOver?: string[];      // evidence not used, by name: "text: no ISSN in common" (relative to the ISSNs retained for this extraction, not every ISSN the journal has: a record listing only the print edition), "text: another name", "text: does not confirm the journal", "openalex doi record: ...", "openalex name search: none of the top 5 results lists these ISSNs" (the search reads 5 results), "text: over 20 ISSN labels", "text: over 10 ISSNs in a list" (0.7.0)

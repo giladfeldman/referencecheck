@@ -42,7 +42,7 @@ const SMALL = /^(?:of|the|and|for|in|on|to|de|la|le|les|des|du|der|die|das|für|
 const nameWord = (w: string): boolean => SMALL.test(w) || /^[(["“‘]?(?:\p{Lu}|\d|(?:e|m|i|npj|bio|med)\p{Lu}|npj$)/u.test(w);
 
 /** Words that open or continue an abbreviated journal name, whatever stands before them. */
-const ABBREVIATED_WORD = /^(?:J|U|S|N|Acad|Adv|Am|Amer|Ann|Annu|Appl|Arch|Biol|Br|Brit|Bull|Can|Chem|Clin|Commun|Comput|Curr|Educ|Engl|Environ|Eur|Exp|Front|Hum|Int|Lett|Med|Mol|Nat|Natl|Neurol|Nucl|Pharmacol|Phys|Proc|Psychol|Q|Rep|Res|Rev|Sci|Soc|Theor|Trans)$/u;
+const ABBREVIATED_WORD = /^(?:J|U|S|N|Acad|Adv|Am|Amer|Ann|Annu|Appl|Arch|Biol|Br|Brit|Bull|Can|Chem|Clin|Commun|Comput|Curr|Dis|Educ|Engl|Environ|Eur|Exp|Front|Hum|Int|Lett|Med|Mol|Nat|Natl|Neurol|Nucl|Opt|Pharmacol|Phys|Proc|Psychol|Q|R|Rep|Res|Rev|Sci|Soc|Theor|Trans|Z)$/u;
 
 /** Words written in lower case, as a title in sentence case has ("Origins of the belief in ..."). */
 const lowerWords = (s: string): number => (s.match(/(?<![\p{L}'’-])\p{Ll}{3,}/gu) ?? []).length;
@@ -54,13 +54,24 @@ const lowerWords = (s: string): number => (s.match(/(?<![\p{L}'’-])\p{Ll}{3,}/
  * selves. Trends Cogn. Sci.").
  */
 function abbreviated(segment: string, after: string, before: string): boolean {
-  const words = segment.split(/\s+/u);
-  if (words.length > 3 || !words.every((w) => /^\p{Lu}[\p{L}-]{0,12}$/u.test(w))) return false;
-  if (words.length > 1) return lowerWords(before) >= 2;
+  if (!shortSegment(segment)) return false;
+  // The title stands before it: in sentence case, or four words or more ("The Solar Dynamics
+  // Observatory (SDO). Sol. Phys."), not an author list.
+  const titled = lowerWords(before) >= 2 || (before.split(/\s+/u).length >= 4 && !/(?:^|[\s,])\p{Lu}{1,3}(?:,|$)|\bet al$/u.test(before));
+  // With no title at all, a word cut short is one ("Rathore, A. et al. Atmos. Environ 309").
+  const untitled = /\bet al$/u.test(before) && /[^aeiouy]$/u.test(segment) && !/(?:sm|on|ss|er|is)$/u.test(segment);
+  if (/\s/u.test(segment)) return titled || untitled;
   // A one-word title after the authors is not one: "... Mortensen PB. Schizophrenia. Lancet."
-  if (!ABBREVIATED_WORD.test(segment) && lowerWords(before) < 2) return false;
-  if (segment.length === 1 && !/^[JUSN]$/u.test(segment)) return false;
-  return after.replace(/\([^()]*\)/gu, '').split(/\.\s+/u)[0].trim().split(/\s+/u).length <= 2;
+  if (!ABBREVIATED_WORD.test(segment) && !titled && !untitled) return false;
+  // "Proc. R. Soc. Lond.": the one "R." that is no initial.
+  if (segment.length === 1 && !/^[JUSNQ]$/u.test(segment) && !(segment === 'Z' && titled) && !(segment === 'R' && /^Soc\b/u.test(after))) return false;
+  return after.replace(/\([^()]*\)/gu, '').split(/\.\s+/u)[0].trim().split(/\s+/u).length <= 3;
+}
+
+/** One to three capitalised words with nothing else between full stops: "Aerosp", "IEEE Trans", "Models Methods Appl". */
+function shortSegment(segment: string): boolean {
+  const words = segment.split(/\s+/u);
+  return words.length <= 3 && words.every((w) => /^(?:\p{Lu}[\p{L}-]{0,12}|npj)$/u.test(w));
 }
 
 /** The name ending at `end`: back to the title's end, over the full stops of abbreviated words. */
@@ -76,11 +87,11 @@ function nameBefore(text: string, end: number): string | undefined {
     if (!/^\.\s+$/u.test(head.slice(cut.from, cut.to))) break;
     const from = i > 0 ? cuts[i - 1].to : 0;
     const segment = head.slice(from, cut.from);
-    const before = i > 0 ? head.slice(0, cuts[i - 1].from).split(/[.?!]\s+/u).filter((x) => !abbreviated(x, '', '')).pop() ?? '' : '';
+    const before = i > 0 ? head.slice(0, cuts[i - 1].from).split(/[.?!]\s+/u).filter((x) => !shortSegment(x)).pop() ?? '' : '';
     if (abbreviated(segment, head.slice(start), before)) {
       start = from;
       // "J." opens a name, unless a short word such as "Am." stands before it; else it is an initial.
-      if (segment === 'J' && !/(?:^|\s)(?:Am|Int|Eur|Br|Brit|Can|Aust|Scand|Clin|Engl|Cancer)$/u.test(i > 0 ? head.slice(0, cuts[i - 1].from) : '')) break;
+      if (segment === 'J' && !/(?:^|\s)(?:Am|Int|Eur|Br|Brit|Can|Aust|Scand|Clin|Engl|Cancer|Afr|Arab|Chin|Indian|Iran|Jpn|Korean|Russ|Turk)$/u.test(i > 0 ? head.slice(0, cuts[i - 1].from) : '')) break;
       continue;
     }
     // "..., Tools for supersymmetry, Ann. U. Craiova Phys.": the name opens after a comma.
@@ -122,7 +133,11 @@ export function journalFromLocator(raw: string): string | undefined {
   const text = raw.slice(0, 3000).replace(/\s+/gu, ' ').replace(/(?<=\S)\s+(?=[,.;:)])/gu, '').replace(/(?<=\()\s+/gu, '');
   // A chapter's or proceedings' "In A. Editor (Ed.), Title" names a book, not a journal.
   const link = text.search(/\bhttps?:\/\/|\bdoi:?\s*10\.|\b10\.\d{4,9}\//iu);
-  const body = link > 0 ? text.slice(0, link) : text;
+  const main = link > 0 ? text.slice(0, link) : text;
+  // "... Phys. Rev. Lett. 120, 191801 (2018) (Erratum: Phys. Rev. Lett. 124, 219901 (2020))": the
+  // notice's citation is not the work's.
+  const note = main.search(/\s\((?:Erratum|Errata|Addendum|Corrigendum|Correction)\b/iu);
+  const body = note > 0 ? main.slice(0, note) : main;
   const found = [...body.matchAll(LOCATOR)];
   for (const m of found.reverse()) {
     const name = nameBefore(body, m.index ?? 0);
