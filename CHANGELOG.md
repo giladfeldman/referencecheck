@@ -59,7 +59,8 @@ no real example known.
 - **A data set, review, figure, grant or working-paper record with no volume is not taken for a reference that gives a
   journal, volume and page**: the Protein Data Bank entry 10.2210/pdb4ci1/pdb was returned for "Nature 512, 49-53", the
   NBER paper 10.3386/w4509 for "American Economic Review, 84(4), 772–793".
-- **"(Erratum: Phys. Rev. D 11, 703 (1975))" after a reference is a note**, as its square-bracketed form was: the erratum
+- **"(Erratum: Phys. Rev. D 11, 703 (1975))" after a reference is a note**, as "[Erratum: ...]" was; so are the same with
+  Addendum or Corrigendum, and "[Erratum ibid. ...]": the erratum
   10.1103/physrevd.11.703.2 was returned for 10.1103/physrevd.10.275.
 - **With no author to compare, every distinctive word of the record's title must be in the reference**, unless
   the record is at the cited volume and page (10.1136/bmj.l94 passed for another Global Burden of Disease study).

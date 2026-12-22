@@ -1767,8 +1767,12 @@ function locatorMatches(referenceText: string, record: any, authorNames: readonl
  * article (0.12.0).
  */
 function recordAboutAnArticle(referenceText: string, record: any): boolean {
-  return ['dataset', 'peer-review', 'component', 'grant', 'report'].includes(record?.type) && !record.volume
-    && /\d\s*(?:\([^()]{1,25}\)\s*)?[,:;.]\s*(?:no\.?\s*\d+\s*,?\s*)?(?:pp?\.?\s*)?[A-Za-z]?\d/u.test(referenceText) && journalFromLocator(referenceText) !== undefined;
+  if (!['dataset', 'peer-review', 'component', 'grant', 'report'].includes(record?.type) || record.volume) return false;
+  // "NBER Working Paper No. 4509, 1993" is the paper's own number and year, no volume and page.
+  const cited = referenceText.replace(new RegExp(String.raw`(?<!\d)(?:${YEAR_SRC})[a-z]?(?!\d)`, 'gu'), ' ');
+  const journal = journalFromLocator(referenceText);
+  return journal !== undefined && !/\b(?:papers?|reports?|memorandum|data\s?(?:sets?|bank|base)|PsycTESTS|repository)\b/iu.test(journal)
+    && /\d\s*(?:\([^()]{1,25}\)\s*)?[,:;.]\s*(?:no\.?\s*\d+\s*,?\s*)?(?:pp?\.?\s*)?[A-Za-z]?\d/u.test(cited);
 }
 
 /**

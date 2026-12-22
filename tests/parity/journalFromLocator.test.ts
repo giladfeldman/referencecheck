@@ -75,6 +75,8 @@ describe('the journal before the volume and page', () => {
     ['Smith, J. (2020) ‘Deep Learning for Health’, npj Digital Medicine, 3(1), pp. 17–20.', 'npj Digital Medicine'],
     ['Smith, J. (2020) ‘Deep Learning for Health,’ Digital Medicine, 3(1), pp. 17–20.', 'Digital Medicine'],
     ['S. Ren, K. He, R. Girshick and J. Sun, "Faster R-CNN: Towards Real-Time Object Detection with Region Proposal Networks," in IEEE Transactions on Pattern Analysis and Machine Intelligence, vol. 39, no. 6, pp. 1137-1149, 1 June 2017.', 'IEEE Transactions on Pattern Analysis and Machine Intelligence'],
+    ['Z. Wang, A. C. Bovik, H. R. Sheikh and E. P. Simoncelli, "Image quality assessment: from error visibility to structural similarity," in IEEE Transactions on Image Processing, vol. 13, no. 4, pp. 600-612, April 2004.', 'IEEE Transactions on Image Processing'],
+    ['Y. LeCun, L. Bottou, Y. Bengio and P. Haffner, "Gradient-based learning applied to document recognition," in Proceedings of the IEEE, vol. 86, no. 11, pp. 2278-2324, Nov. 1998.', 'Proceedings of the IEEE'],
   ])('a single-quoted title ends before the journal, and a name with commas stays whole: %s', async (text, want) => {
     expect(await journal(text)).toBe(want);
   });

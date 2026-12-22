@@ -80,6 +80,10 @@ describe('several candidates pass', () => {
     expect(article.result).toBeNull();
     const own = await find('Card, D., & Krueger, A. B. (1993). Minimum wages and employment: A case study of the fast-food industry in New Jersey and Pennsylvania (Working Paper No. 4509). National Bureau of Economic Research.', [NBER]);
     expect(own.result?.doi).toBe(NBER.DOI);
+    for (const tail of ['NBER Working Paper No. 4509, 1993.', 'NBER Working Paper 4509, 1993.', 'NBER Working Paper No. 4509, pp. 1-42.']) {
+      const r = await find(`Card, D., & Krueger, A. B. Minimum wages and employment: A case study of the fast-food industry in New Jersey and Pennsylvania. ${tail}`, [{ ...NBER }]);
+      expect([tail, r.result?.doi]).toEqual([tail, NBER.DOI]);
+    }
   });
   // Real references and records, in Crossref's order: the notice first.
   it.each([
@@ -92,6 +96,12 @@ describe('several candidates pass', () => {
   ])('an erratum noted after the work in round brackets is not the work: %s', async (text, notice, work) => {
     const r = await find(text as string, [notice, work]);
     expect(r.result?.doi).toBe((work as any).DOI);
+    // The same note as INSPIRE, JHEP and Elsevier write it (CONSTRUCTED from the real one).
+    const t = text as string;
+    for (const form of [t.replace(/ \((Erratum|Addendum): (.*)\)\.$/u, ' [$1: $2].'), t.replace(/ \((Erratum|Addendum): Phys\. Rev\. D (.*)\)\.$/u, ' [$1 ibid. $2] [INSPIRE].'), t.replace(/ \((Erratum|Addendum): (.*)\)\.$/u, ', $1: $2.')]) {
+      expect(form).not.toBe(t);
+      expect([form, (await find(form, [notice, work])).result?.doi]).toEqual([form, (work as any).DOI]);
+    }
     expect((await find(text as string, [notice])).result).toBeNull();
   });
   it('CONSTRUCTED: a reference to the erratum itself still finds it', async () => {

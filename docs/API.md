@@ -171,7 +171,7 @@ type DoiMatchCheck = 'matched' | 'mismatched' | 'not_comparable';
 
 Finds the DOI of a free-text reference, or `null`, with Crossref's bibliographic search (top 5; a relevance score of at least 50, or, from 0.12.0, the volume and first page the reference cites). A record of
 type `dataset`, `peer-review`, `component`, `grant` or `report` with no volume is rejected when the reference cites a
-journal's volume and page (0.12.0). Each candidate gets three
+journal's volume and page (0.12.0; not when what stands there is a working paper, report or data set series). Each candidate gets three
 checks, each `matched`, `mismatched` or `not_comparable` (`DoiMatchCheck`); a candidate is
 rejected if any check is `mismatched`, in this order:
 
@@ -320,7 +320,9 @@ notice matches only a reference that writes its notice word as a whole word (a p
 and `corrigenda` count; `Correctional` does not), more often than the record's title does apart
 from its notice mark, outside a linked-notice note (`Erratum in: ...`, `Published correction
 appears in ...`, `[published correction appears in ...]`, `[Erratum in: ...]`, `[errata in West J
-Med ...]`, `[Erratum: Phys. Rev. Lett. 113, 119901 (2014)]`, or a closing `. Erratum: Phys. Rev.
+Med ...]`, `[Erratum: Phys. Rev. Lett. 113, 119901 (2014)]`; from 0.12.0 also `(Erratum: Phys. Rev. D 11, 703
+(1975))`, `(Addendum: ...)`, `[Corrigendum: ...]` and `[Erratum ibid. 11 (1975) 703]` after a number other
+than a year; or a closing `. Erratum: Phys. Rev.
 Lett. 113, 119901 (2014)`, `. Erratum: Phys. Rev. Lett. 113 (2014) 119901.` or `. Erratum- ibid.
 71:129901(2005).`, when the text before it already cites something (holds a number) and what
 follows, once brackets, `ibid.` and an issue `no.` are set aside, has no word starting in lowercase,

@@ -146,7 +146,7 @@ export const PUBLISHER = /\b(?:Press|Publish(?:ers?|ing)|Verlag|Books|Wiley|Spri
  * and Machine Intelligence, vol. 39, no. 6'.
  */
 const QUOTED_IN = /(?:[”"]|’’|''|[’'](?=,)|,[’'])\s*,?\s+in:?\s+(?=(?:Proc\b|\p{Lu}|\d{1,4}(?:st|nd|rd|th)?\s+(?:[Aa]nnual\s+)?\p{Lu}))/u;
-const JOURNAL_VOLUME = /^(?![^"”]{0,200}?\b(?:Proc|Conf|Symp|Worksh|Congr|Meeting|Annual))\p{Lu}[^"”]{2,200}?,\s+vol\.\s*\d/u;
+const JOURNAL_VOLUME = /^(?![^"”]{0,200}?\b(?:Proc(?:eedings(?!\s+of\s+the\s+IEEE,))?\b|Conf|Symp|Worksh|Congr|Meeting|Annual\b(?!\s+Rev)|Lecture\s+Notes|Advances\s+in\s+[Nn]eural))\p{Lu}[^"”]{2,200}?,\s+vol\.\s*\d/u;
 export function namesBookOrProceedings(raw: string): boolean {
   const text = raw.slice(0, 3000).replace(/\s+/gu, ' ');
   const quotedIn = QUOTED_IN.exec(text);

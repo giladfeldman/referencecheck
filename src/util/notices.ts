@@ -90,7 +90,7 @@ const LINKED_NOTE = /(?:[.;]\s*(?:Erratum|Errata|Corrigendum|Retraction|Retracte
  * no lowercase word, so an erratum's own reference ("Erratum: Eddington's theory ...") is kept; and
  * what comes before it must already cite something (a number), so an erratum titled just "Erratum"
  * ("WYSESSION, M. Erratum. Nature 381, 562 (1996).", 10.1038/381562b0) is kept too (consult round 8). */
-const PHYSICS_ERRATUM = /(?:[.;]|(?<=\p{N}|(?<!\(\p{L})\))\s)\s*(?:Erratum|Errata|Corrigendum|Addend(?:um|a))\s*[:-]?\s*/gu;
+const PHYSICS_ERRATUM = /(?:[.,;]|(?<=\p{N}|(?<!\(\p{L})\))\s)\s*(?:Erratum|Errata|Corrigendum|Addend(?:um|a))\s*[:-]?\s*/gu;
 function physicsErratumAt(t: string): number {
   for (const m of t.matchAll(PHYSICS_ERRATUM)) {
     // "105 (2010) 011101 Erratum: [Phys. Rev. Lett. 113 (2014) no.11, 119901]" (EPJ C 2018, consult
@@ -118,14 +118,16 @@ const BRACKETED_NOTE = /\s*\[\s*(?:published\s+)?(?:errat(?:um|a)|correction|ret
 const BRACKETED_NOTE_JOURNAL = /\s*\[\s*(?:[Pp]ublished\s+)?(?:[Ee]rrat(?:um|a)|[Cc]orrection|[Rr]etraction)s?\s+in\s+\p{Lu}[^\]]*\]/gu;
 
 /**
- * The physics note in round brackets: "Phys. Rev. D 10, 275–289 (1974) (Erratum: Phys. Rev. D 11,
- * 703–703 (1975))", "(Addendum: Phys. Rev. D 104, 055020 (2021))". What stands before it must cite
+ * The physics note in round or square brackets: "Phys. Rev. D 10, 275–289 (1974) (Erratum: Phys. Rev. D 11,
+ * 703–703 (1975))", "(Addendum: Phys. Rev. D 104, 055020 (2021))", JHEP's "[Erratum ibid. 11 (1975) 703]". What stands before it must cite
  * something, a year alone does not, and what is in it must hold a number. Read as part of the reference
  * it made the reference one to the erratum: 10.1103/physrevd.11.703.2 was returned for
  * 10.1103/physrevd.10.275 (0.12.0).
  */
-const ROUND_NOTE = /(?<=[\p{N})\]])[.,;]?\s*\(\s*(?:[Ee]rrat(?:um|a)|[Cc]orrigend(?:um|a)|[Aa]ddend(?:um|a)|[Cc]orrection)\s*(?::|-|–|in\b:?|ibid\b|(?=\p{Lu}))(?:[^()]|\([^()]{0,40}\)){1,300}\)/gu;
-const withoutRoundNote = (t: string): string => t.replace(ROUND_NOTE, (note: string, at: number) =>
+const NOTE_WORD = String.raw`\s*(?:[Ee]rrat(?:um|a)|[Cc]orrigend(?:um|a)|[Aa]ddend(?:um|a)|[Cc]orrection)\s*`;
+// In square brackets "in" alone opens a translated title ("[Correction in article by ...]").
+const CITED_NOTE = new RegExp(String.raw`(?<=[\p{N})\]])[.,;]?\s*(?:\(${NOTE_WORD}(?::|-|–|in\b:?|ibid\b|(?=\p{Lu}))(?:[^()]|\([^()]{0,40}\)){1,300}\)|\[${NOTE_WORD}(?::|-|–|ibid\b|(?=\p{Lu}))[^\[\]]{1,300}\])`, 'gu');
+const withoutCitedNote = (t: string): string => t.replace(CITED_NOTE, (note: string, at: number) =>
   /\d/u.test(note) && /\d/u.test(t.slice(0, at).replace(/(?<!\d)(?:1[89]|20)\d{2}[a-z]?(?!\d)/gu, '')) ? '' : note);
 
 /**
@@ -165,7 +167,7 @@ function appendedNoticeAt(t: string): number {
 export function withoutLinkedNotes(text: string): string {
   if (typeof text !== 'string') return '';
   // A long run of spaces made the patterns below quadratic (40,000 spaces took 10 s).
-  const t = withoutRoundNote(text.replace(/\s{20,}/gu, ' ').replace(BRACKETED_NOTE, '').replace(BRACKETED_NOTE_JOURNAL, ''));
+  const t = withoutCitedNote(text.replace(/\s{20,}/gu, ' ').replace(BRACKETED_NOTE, '').replace(BRACKETED_NOTE_JOURNAL, ''));
   const m = LINKED_NOTE.exec(t);
   const cut = m ? t.slice(0, m.index + 1) : t;
   const at = physicsErratumAt(cut);
